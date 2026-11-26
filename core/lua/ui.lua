@@ -2,7 +2,7 @@
 -- Embedded into d3d8.dll; ONE instance shared by every mod (built once by lua_host.c with mem, sym, hook, log).
 --
 -- Hosts (both use retail's shared config-panel render 0x49c050(slide_x, base_y, row, saving); openrecet
--- docs/findings/title-settings-submenu.md + mod-ui-options-hosts.md):
+-- docs/findings/title-settings-submenu.md + options-page-hosts.md):
 --   title  — title logic 0x49a59e (sim_a), options sub-page 0x9643524 == 2, ramp 0x9643520 (10 = open), modal
 --            0x9643548, exit state 0x9643560, cursor 0x9643530 (6 rows); panel from the title render 0x49c644
 --   pause  — options logic 0x47fc44 (from the pause update 0x47fa76), cursor dword [0x74b2834 + 4·level 0x74b288c]
@@ -88,7 +88,7 @@ local function slot(path)
   return s
 end
 N.slot = function(path) return slot(path) end
-local ART = {   -- texel rects (findings: mod-ui-options-hosts.md)
+local ART = {   -- texel rects (findings: options-page-hosts.md)
   panel  = { 'bmp/dungeonbord.tga', 0, 0, 320, 360 },
   plate_l = { 'bmp/item_win.tga', 448, 736, 520, 816 },    -- the arrow oval, 3-sliced: left cap with its ◀
   plate_m = { 'bmp/item_win.tga', 520, 736, 616, 816 },
@@ -303,12 +303,19 @@ local function render_page(h, sx, by)
     if r.center or not r.value then
       N.text(sx + 320, y, r.label, col, 1, 'c')
     else
-      N.text(sx + 208, y, r.label, col, 0.9)
+      local ls = 0.9
+      N.text(sx + 208, y, r.label, col, ls)
       local v = value_of(r)
       if v then
-        N.text(sx + 440, y, v, col, 0.9, 'r')
+        v = tostring(v)
+        -- the value shrinks to fit between the label (+ room for the ◀) and the right edge
+        local room = 440 - (208 + N.measure(r.label, ls) + 30)
+        local vs = 0.9
+        local w = N.measure(v, vs)
+        if w > room and w > 0 then vs = math.max(0.6, vs * room / w); w = N.measure(v, vs) end
+        local dy = (0.9 - vs) * 21 * 0.5   -- keep the baseline centred on the row
+        N.text(sx + 440, y + dy, v, col, vs, 'r')
         if i == st.row and enabled(r) and r.step then
-          local w = N.measure(v, 0.9)
           N.art('arrow_l', sx + 440 - w - 19, y + 4, 15, 11)
           N.art('arrow_r', sx + 444, y + 4, 15, 11)
         end
