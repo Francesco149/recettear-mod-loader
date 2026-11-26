@@ -188,7 +188,7 @@ local PRESSED, REPEAT = 0x73dddd4, 0x73dddd6
 local H = {
   title = { rows = 6, cursor = function() return 0x9643530 end, logic = 'title_logic', open = function()
               return mem.read_i32(0x438b1c0) == 0 and mem.read_i32(0x9643524) == 2 and mem.read_i32(0x9643520) == 10
-                 and mem.read_i32(0x9643548) == 0 and mem.read_i32(0x9643560) == 0 end },
+                 and mem.read_i32(0x9643548) == 0 and (mem.read_i32(0x9643560) or 0) < 2 end },   -- 1 = changed (dirty), 2 / 3 = leaving
   pause = { rows = 5, cursor = function() return 0x74b2834 + 4 * (mem.read_i32(0x74b288c) or 0) end,
             open = function() return (mem.read_i32(0x74b2880) or 0) >= 10 end },
 }
