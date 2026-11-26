@@ -13,6 +13,9 @@
 #include "executor.h"
 #include "hooks.h"
 #include "loader_internal.h"
+#include "callsite.h"
+#include "sym.h"
+#include "input.h"
 
 #include <windows.h>
 #include <string.h>
@@ -30,6 +33,13 @@ static int api_mem_write(void *dst, const void *src, size_t n) {
     return 1;
 }
 
+static void api_on_tick(RmlJobFn fn, void *u)        { exec_on_ev_c(EXEC_EV_TICK, fn, u); }
+static void api_on_render_post(RmlJobFn fn, void *u) { exec_on_ev_c(EXEC_EV_RENDER_POST, fn, u); }
+static void api_on_present(RmlJobFn fn, void *u)     { exec_on_ev_c(EXEC_EV_PRESENT, fn, u); }
+static int  api_callsite_add(uintptr_t site, int (*pre)(uint32_t *, void *), void (*post)(uint32_t *, void *), void *u) {
+    return cs_add_c(site, pre, post, u, 0);
+}
+
 static const RmlApi g_api = {
     .abi_version  = RML_ABI_VERSION,
     .struct_size  = sizeof(RmlApi),
@@ -45,6 +55,15 @@ static const RmlApi g_api = {
     .on_frame     = exec_on_frame_c,
     .hook_entry   = hooks_entry_c,
     .hook_remove  = hooks_remove,
+    .on_tick        = api_on_tick,
+    .on_render_post = api_on_render_post,
+    .on_present     = api_on_present,
+    .callsite_add   = api_callsite_add,
+    .calls_to       = cs_find_calls,
+    .sym_va         = sym_va,
+    .input_pad      = input_real_mask,
+    .input_consume  = input_consume,
+    .input_inject   = input_inject,
 };
 
 const RmlApi *rml_api(void) { return &g_api; }

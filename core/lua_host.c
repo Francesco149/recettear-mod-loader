@@ -15,6 +15,7 @@
 #include "lua_host.h"
 #include "mem.h"
 #include "game_bindings.h"
+void recet_bindings_register(void);
 #include "executor.h"
 #include "hooks.h"
 #include "config.h"
@@ -264,6 +265,7 @@ int lh_init(void) {
 
     mem_init();                 // host base / PE ImageBase / ASLR delta
     mem_install_lua(g_L);       // the shared mod.mem table
+    recet_bindings_register();  // mod.game.title / save / scene (core/lua/game.lua)
     gb_finalize_lua(g_L);       // the shared mod.game table (bindings registered before this)
     exec_init(g_L);             // the main-thread executor (mod.main / mod.on_frame)
     hooks_init(g_L);

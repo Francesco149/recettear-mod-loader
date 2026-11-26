@@ -392,6 +392,25 @@ def cmd_tap(a):
     print(txt)
 
 
+def cmd_test(a):
+    """run a Lua test file in the dev env; it sets TEST = {done, pass, fail, log}; exit 1 on any failure"""
+    m = meta(a.run)
+    ok, txt = lua(m, open(a.file).read())
+    if not ok:
+        die(txt)
+    t0 = time.time()
+    while time.time() - t0 < a.timeout:
+        ok, txt = lua(m, "return TEST and TEST.done and TEST")
+        if ok and txt not in ("null", "false"):
+            t = json.loads(txt)
+            for line in t.get("log", []):
+                print(line)
+            print(f"{a.file}: {t['pass']} passed, {t['fail']} failed")
+            sys.exit(1 if t["fail"] else 0)
+        time.sleep(0.25)
+    die(f"{a.file}: not done after {a.timeout}s", 4)
+
+
 def cmd_log(a):
     lines = read_log(meta(a.run)["dir"]).splitlines()
     print("\n".join(lines[-a.n:]))
@@ -642,6 +661,8 @@ def main():
     p.add_argument("--x", action="store_true", help="the X screen instead of the back buffer"); p.set_defaults(f=cmd_shot)
     p = sp.add_parser("tap"); p.add_argument("run"); p.add_argument("spec", nargs="+"); p.add_argument("--wait", action="store_true")
     p.add_argument("--timeout", type=float, default=120); p.set_defaults(f=cmd_tap)
+    p = sp.add_parser("test"); p.add_argument("run"); p.add_argument("file"); p.add_argument("--timeout", type=float, default=60)
+    p.set_defaults(f=cmd_test)
     p = sp.add_parser("log"); p.add_argument("run"); p.add_argument("-n", type=int, default=40); p.set_defaults(f=cmd_log)
     p = sp.add_parser("down"); p.add_argument("run", nargs="?"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_down)
     p = sp.add_parser("ls"); p.set_defaults(f=cmd_ls)

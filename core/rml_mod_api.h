@@ -33,6 +33,7 @@ typedef struct RmlHookCtx {
     uint32_t ret;             // return address (= *(uint32_t*)esp)
     uint32_t va;              // the hooked target VA
 } RmlHookCtx;
+// hook_remove also removes callsite_add handles (shared handle space).
 
 typedef void (*RmlJobFn)(void *user);                              // main_enqueue / on_frame
 typedef void (*RmlHookEntryFn)(const RmlHookCtx *ctx, void *user); // hook_entry observer
@@ -60,6 +61,20 @@ typedef struct RmlApi {
     // ── Tier-1 hooks (entry observers; multi-mod chain; shared with Lua mods) ──
     int  (*hook_entry)(uintptr_t va, RmlHookEntryFn fn, void *user);  // -> handle (0 = fail)
     void (*hook_remove)(int handle);
+
+    // ── appended in API 1.1 (S2) — check struct_size >= offsetof(RmlApi, <field>) + sizeof(void*) ──
+    void (*on_tick)(RmlJobFn fn, void *user);                  // after each sim_a (game tick, 60 Hz × (speed+1))
+    void (*on_render_post)(RmlJobFn fn, void *user);           // after each render (pre = on_frame)
+    void (*on_present)(RmlJobFn fn, void *user);               // before each Present
+    // call-site redirection (one E8 rel32 → a per-site thunk): pre returns 1 to skip the call (then set
+    // regs[7] = eax); regs are pushad order {edi, esi, ebp, esp, ebx, edx, ecx, eax}, writable.
+    int  (*callsite_add)(uintptr_t site, int (*pre)(uint32_t *regs, void *user),
+                         void (*post)(uint32_t *regs, void *user), void *user);   // -> handle (0 = fail)
+    int  (*calls_to)(uintptr_t target, uintptr_t *out, int max);  // direct E8 sites in .text -> count
+    uint32_t (*sym_va)(const char *name);                      // mod.sym.va (0 = unknown / unverified)
+    uint16_t (*input_pad)(void);                               // the last poll's real pad mask
+    void (*input_consume)(uint16_t bits);                      // next poll only
+    void (*input_inject)(uint16_t bits);                       // next poll only
 } RmlApi;
 
 // The entry a native mod exports (resolved by name RML_MOD_INIT_NAME).

@@ -17,7 +17,7 @@ LJ_INC := $(LJ_DIR)/src
 LJ_HOSTCC ?= $(LUAJIT_HOST_CC)
 
 CSRC    := loader.c d3d8_wrap.c edition.c lua_host.c mem.c game_bindings.c executor.c config.c hooks.c \
-           native_bridge.c crashlog.c devserver.c callsite.c input.c lockstep.c sym.c gen/recet_syms.c
+           native_bridge.c crashlog.c devserver.c callsite.c input.c lockstep.c sym.c gen/recet_syms.c recet_bindings.c
 MINHOOK := minhook/src/hook.c minhook/src/buffer.c minhook/src/trampoline.c \
            minhook/src/hde/hde32.c minhook/src/hde/hde64.c
 COBJ    := $(addprefix $(OBJ)/, $(CSRC:.c=.o)) $(addprefix $(OBJ)/, $(notdir $(MINHOOK:.c=.o))) $(OBJ)/embed.o
