@@ -8,3 +8,13 @@
 073de268
 073de26c
 00605208-00647e08
+# Widescreen (S4, aspect=): the projection's x scale (m00 = cot(fov/2) / aspect) and what is derived from it — the
+# projection 0x73de2dc, the 0x452f58 / 0x451790 matrices 0x6a498b8 / 0x6a498f8, the 0x49065b / 0x490cc6 copies and
+# the marker scale 0x95d37c8 (openrecet widescreen-2d-and-projection.md).  Measured: market-buy-display f300/f900/
+# f1640, 640x480 vs 854x480 aspect=fill — nothing else differs (RNG 754817b6 both).
+06a498b8
+06a498f8
+073de2dc
+095d3730
+095d37b0
+095d37c8

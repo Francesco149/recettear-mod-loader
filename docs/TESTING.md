@@ -42,3 +42,21 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 - Under wine the renderer is llvmpipe: a 2880×2160 game buffer replays at ~10 fps (pick short movies:
   `day2-shop` 4.4k frames, `dungeon0-wipe` 6k).
 
+
+## Commands (S4)
+
+- `tools/rml up R --cfg width=854 height=480 aspect=fill [hud=0..100] [fullbg=stretch] [clip2d=0]` — widescreen
+  (core/gfx.h, core/wide.h); `aspect=16:9 | 21:9 | 2.39 | fill | 4:3` (4:3 = retail, the default).
+- `tools/rml test R tests/lua/wide.lua` — wide geometry, retail's 4:3 view globals, Hor+ projection (`m11/m00` =
+  aspect), the 2D remap (5 checks; needs an output wider than 4:3). `gfx.lua` / `hooks.lua` also pass wide.
+- `tools/rml lua R 'return mod.screen.draws(nil, true)'` — the previous frame's 2D quads by texture (virtual
+  640×480, action C/S/L/R): the inventory behind `profiles/en-1.108/hud.txt`. Iterate on a table without a rebuild:
+  `rml_hud.txt` in the run's game dir + `mod.screen.reload_hud()`.
+- `tests/mods/wide_inv` + `frames.txt` (frame per line, or `every N`) — shot + `inv_<f>.txt` per frame of a movie;
+  `tools/sheet.py OUT.png IMG…` — contact sheet. The S4 gate set: 23 frames over day2-shop, dungeon0-wipe,
+  pause-encyclopedia, pause-equip-dungeon, town-rounds-week3, tear-menu-pages, title-options at 640×480 / 854×480 /
+  1120×480 (sheets under `/mnt/ephemeral/recettear-mod-loader/s4-sheets/`).
+- `tools/rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480
+  aspect=fill` — widescreen is render-only (`tests/lockstep/env-size.txt` masks the render-state fields when the
+  sides' cfg differ).
+- 854×480 (view 640×480, offset 107) is the fast wine size: ~25 fps per run on llvmpipe; 7 runs in parallel fit.

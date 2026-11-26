@@ -3,30 +3,32 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-26, S3 done)
+## Where we are (2026-11-26, S4 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
-- Graphics: `backend=d3d9` (default) = game → d3d8_wrap → d3d8to9 → `d3d9_shim` → system d3d9; `backend=d3d8` =
-  passthrough. Settings in `rml_loader.cfg`, documented in `core/gfx.h`: `display width height scale vsync refresh
-  depth menubar overlay chain chain9`. F10 = dev overlay.
-- Mod API 1.2 (MOD-FORMAT.md ✅ rows). `tools/rml` + `tools/win_steam.py` (cutestation one-shots) — TESTING.md
-  "Commands (S3)".
-- Gates to rerun after touching graphics: `rml test R tests/lua/gfx.lua` (any cfg), `rml det market-buy-display
-  --end-at 1640 --cfg-a backend=d3d8 --cfg-b backend=d3d9 [width=… scale=…]`.
+- Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
+  `backend=d3d8` = passthrough. Settings in `rml_loader.cfg`, documented in `core/gfx.h`: `display width height scale
+  vsync refresh depth menubar overlay aspect hud fullbg clip2d chain chain9`. F10 = dev overlay.
+- Widescreen (`core/wide.h`): `aspect=fill|16:9|21:9|…` — retail sees a 4:3 view, Hor+ 3D, 2D remapped, HUD table
+  `profiles/en-1.108/hud.txt`. Asset layer seed `core/assets.h` (UI texture → path).
+- Mod API 1.3 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3)" / "(S4)".
+- Gates after touching graphics: `rml test R tests/lua/{gfx,wide,hooks}.lua`, `rml det market-buy-display --end-at
+  1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill` (and `--cfg-a backend=d3d8 --cfg-b
+  backend=d3d9`).
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Next: S4 — widescreen + HUD
+## Next: S5 — native UI kit + Display Settings
 
-Per SESSIONS.md S4. Notes from S3:
-- The shim already letterboxes: S4 makes the picture the full output — `gfx.c geometry()` stops forcing 4:3 when
-  `aspect=` asks for it; the game buffer becomes out × scale (retail's 2D then needs the remap: it scales x **and** y
-  by `w/640`).
-- `rml det` masks `tests/lockstep/env-size.txt` when the sides' cfg differ; S4's 2D remap writes the same quad
-  array (`0x605208..`), so the mask stays valid — keep checking that nothing else differs.
-- Screens at 2× under wine are slow (llvmpipe); use `day2-shop` / `dungeon0-wipe` + `tests/mods/shot_frames`.
-- Owner feel check due on cutestation: borderless / exclusive 1080p 2×, alt-tab, F10 overlay (one command:
-  `tools/win_steam.py feel --cfg display=borderless scale=2 --secs 600` runs it for 10 min on the desktop).
+Per SESSIONS.md S5. Notes from S4:
+- The display mod needs **live apply**: `g_gfx` + `wide_install()` run once at bring-up; S5 adds a re-apply path
+  through retail's Reset (the shim already rebuilds from `g_gfx` on Reset; wide.c must recompute offsets, the RT
+  texture is recreated by retail's own reload `0x47ae65`, the projection hooks read `g_gfx` per call).
+- Native UI draws go through the same quad path: a mod page drawn at 640×480 virtual is centred like the game's
+  (or anchor it with a table group).
+- Owner checks due: the S4 sheets (`/mnt/ephemeral/recettear-mod-loader/s4-sheets/s4-*.png`), and a feel check on
+  cutestation: `tools/win_steam.py feel --cfg display=borderless scale=2 aspect=fill --secs 600`
+  (borderless 1080p 2×, widescreen, alt-tab, F10).
 - Open owner decision still: unlock-menu option (b).
 
 ## Owner's desktop shortcut (2026-11-26)
@@ -41,6 +43,12 @@ edit afterwards; `VERSION.txt` says which commits are installed.
 `tools/win_steam.py TAG --cfg … [--frames F,F] [--alttab S]` (the S1 recipe as one command: stage →
 rhost-runner job in the interactive session with `SteamAppId=SteamGameId=70400` → fetch → remove what it added).
 RAM on that box still provisional (memslammer).
+
+## S4 notes (reference)
+- Every 2D draw is `DrawPrimitiveUP` FVF `0x1c4`; HUD widgets are atlas plates; pause background = scene RT
+  (stretched) + a transparent full-screen overlay (`pause_bg_rete.tga`) — openrecet `widescreen-2d-and-projection.md`.
+- `rml det` across aspects: the projection x-scale dwords are render state (`tests/lockstep/env-size.txt`).
+- Fast wine size for wide work: 854×480 (view 640×480); `tests/mods/wide_inv` + `tools/sheet.py` for sheets.
 
 ## S3 notes (reference)
 - Retail reaches its back buffer only through GetBackBuffer / GetRenderTarget; any 4:3 `0x5cbc04/08` scales the

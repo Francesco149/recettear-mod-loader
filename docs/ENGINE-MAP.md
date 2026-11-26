@@ -45,14 +45,24 @@ from decompile/docs only, **[?]** unknown / to RE.
 
 ## Projection / 2D
 
-- Projection: `D3DXMatrixPerspectiveFovRH 0x4a3ee8`, 19 callers, aspect literal 4/3 at 18; near 1.0; far
-  2000/350/50/500/50000/59000 per pass. Matrix `0x73de2dc`. Per-site FOV table [?].
-- No `SetViewport` calls found (device default viewport) [doc].
-- 2D: pre-transformed FVF `0x1c4` quads into `0x605208` (count `0x647e0c`) via `0x404efc` (mirror
-  `0x404e61`, unscaled `0x404e98`), flushed by `0x405354`, states `0x49b425`. Virtual 640-wide space;
-  x **and** y scaled by `w/640` (assumes 4:3; port `src/render_quad.c:174`). Shake `0x438cc18/1c`. Some
-  draws build vertex fans by hand (EXP gauge `0x4072f5`). ~30 refs to `0x5cbc04/08`; ~432 float literals
-  640/480/320/240 — full inventory [?].
+Full write-up: `../openrecet/docs/findings/widescreen-2d-and-projection.md` (S4).
+
+- Projection: `D3DXMatrixPerspectiveFovRH 0x4a3ee8`, 18 direct callers, all pass aspect 4/3 (hooked per call site
+  by `core/wide.c` for Hor+) [probe]; near 1.0; far 2000/350/50/500/50000/59000 per pass. Matrix `0x73de2dc`.
+  Per-site FOV table [?].
+- 3D→2D markers: `0x490d29` (sole caller `0x490c78`, 10 callers) projects to the 640×480 virtual screen with scales
+  `0x95d37c8/cc` from the projection — damage numbers, bubbles. [doc + probe]
+- No `SetViewport` calls (device default viewport) [doc].
+- 2D: pre-transformed FVF `0x1c4` quads into `0x605208` (count `0x647e0c`) via `0x404efc` (mirror `0x404e61`,
+  unscaled `0x404e98`), flushed by `0x405354` = `DrawPrimitiveUP(TRIANGLELIST)` — **every** 2D draw seen in S4's
+  scenarios [probe]. Virtual 640-wide space; x **and** y scaled by `0x5cbc04/640` (assumes 4:3). Shake
+  `0x438cc18/1c`. Glyph text: one SetTexture + quad + flush per glyph (`0x47ca05`, generated textures).
+  `0x5cbc04/08` readers: the finding's list (14 functions).
+- HUD widgets are atlas plates: `bmp/item_win.tga` (money / day dial, merchant level, floor name), `hpmp_base.tga` /
+  `hpmp_exp.tga` (party), `map.bmp` (marker), `data_win.tga` (button hints) — table `profiles/en-1.108/hud.txt`.
+  Full-screen fades = `bmp/system.bmp` pieces stretched; pictures = one quad over (0,0)–(640,480). [probe]
+- Scene RT `0x73de648`/`0x73de630` at `0x5cbc04/08` (transitions, radial blur, pause background, composited by
+  `0x454191` with full-screen quads); blur RT fixed 1280×256 [doc + probe].
 
 ## Textures
 

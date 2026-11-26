@@ -107,11 +107,22 @@ Services (settings in the `display` mod; mechanism in the loader):
 | VSYNC | present interval (fullscreen retail forces ONE; windowed retail = immediate) |
 | Frame rate | 60 paced (default); "Auto (refresh)" = interpolated presentation, see below |
 | Render scale | render at k× then filtered downsample at present (SSAA); also the 640×480-only RTs |
-| Aspect | Hor+: projection aspect = back-buffer aspect (hook PerspectiveFovRH `0x4a3ee8`, 18/19 sites pass 4/3) |
-| HUD anchor | 2D quad remap: centre 4:3 space, push edge-anchored elements out by `anchor%` |
+| Aspect | Hor+ (S4, `core/wide.h`): retail keeps a 4:3 view (`0x5cbc04` = view_w); the render target is wider; the 18 PerspectiveFovRH call sites get the real aspect; 2D remapped in the D3D8 wrapper |
+| HUD anchor | the 2D remap: centre the 4:3 view (+ clip to it), stretch fills, pillarbox full-screen pictures, push HUD widgets (key atlas quads, `profiles/en-1.108/hud.txt`) toward the edges by `hud=%` |
 | HD textures | asset layer replacement, logical size kept (UVs divide by slot w/h) |
 | Depth | D24S8 instead of D16 |
 | Device reset | retail's own reset path (`TestCooperativeLevel` → `0x474e7a` → `Reset` → reload); we patch the cached present params `0x73de268` |
+
+**Widescreen (S4, `core/wide.h`).** Retail's logic, layout and RT math keep seeing a 4:3 back buffer of `view_w ×
+game_h` (a size class it already supports); only the real render target is `game_w` wide. Three hooks make the picture
+wide: the projection aspect at the 18 `0x4a3ee8` call sites (Hor+: same vertical FOV), the scene RT texture created at
+the real size (CreateTexture), and a copy-and-remap of every pre-transformed (XYZRHW) `DrawPrimitiveUP` into a
+game-sized target, per quad: full-width fills (no texture / RT / tiny or a few atlas texels stretched) → stretched;
+full-screen pictures → centred with the margins cleared black (`fullbg=stretch` to stretch); HUD widgets matched by
+the anchor table → pushed toward the edge (`hud=` %); everything else → centred and clipped to the 4:3 column (no
+off-screen layout leaks into the margins; `clip2d=0` off). 3D→2D markers (`0x490d29`) are widened so they stay on
+their actor. The 2D vertex copy is ours; what does change in game memory is render state (the projection matrices,
+the marker outputs) — `rml det` across aspects is the render-only proof (TESTING "Commands (S4)").
 
 **> 60 FPS.** The sim is locked at 60 Hz (`0x47be92`: N sims then one render). A higher refresh can only
 show new information by **interpolated rendering**: snapshot the render-relevant state after each sim tick

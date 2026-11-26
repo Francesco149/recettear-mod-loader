@@ -17,7 +17,7 @@ the showcase screenshots exist (S12).
 | S1 ✅ | Loader boots | [L] fork sotes core (`core/UPSTREAM.md`), `flake.nix`, `d3d8.dll` passthrough proxy, Direct3DCreate8 bring-up, edition hash (Steam + unpacked), LuaJIT + `examples/hello`, crash log, cfg; `tools/rml up/lua/shot/log/down` (wine, own prefix per run, Xvfb) | hello logs on BOTH exes under wine; title reached (screenshot looked at); no proxy ⇒ identical |
 | S2 ✅ | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
 | S3 ✅ | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
-| S4 | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
+| S4 ✅ | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
 | S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
@@ -41,6 +41,41 @@ wine attach only (SteamStub needs a Steam client); on cutestation via Steam: ful
 (HANDOFF "Steam exe on cutestation"). Deviation: `on_frame` hooks render `0x4547ab`,
 not the loop tick (busy-spins ~40k calls/s — ENGINE-MAP). Not done (moved): the ImGui snapshot pipeline
 (`ui.cpp`) → S3 with the DX9 backend; flake carries no ImGui build yet.
+
+## S4 result (2026-11-26)
+
+Gate: 23 scenes (title, load, options, shop, haggle, Tear's lecture + haggle tutorial, town map, events, guild hire,
+dungeon title / HUD / failure, pause item + equip, encyclopedia) at 4:3 / 16:9 / 21:9 under wine — sheets in
+`/mnt/ephemeral/recettear-mod-loader/s4-sheets/` (owner eyes pending); looked at by the agent: nothing clipped or
+misplaced that retail shows at 4:3, HUD widgets at the screen edges, pictures pillarboxed black, fades / scene RT /
+blurred pause background full width ✅. `rml det market-buy-display --cfg-a 640x480 --cfg-b 854x480 aspect=fill`
+IDENTICAL (RNG `754817b6`) once the projection x-scale dwords are masked (`tests/lockstep/env-size.txt`) ✅;
+`rml det dungeon0-wipe --end-at 2400` (combat: damage markers through `0x490d29`) IDENTICAL too (RNG `e7d3847d`;
+only heap texture pointers differ) ✅. `tests/lua/wide.lua` 6/6, `gfx.lua` 14/14, `hooks.lua` 11/11 at 16:9 ✅.
+
+Built: `core/wide.c` (call-site hooks on the 18 PerspectiveFovRH sites + the marker projection `0x490d29`; the scene
+RT texture at the real size; XYZRHW `DrawPrimitiveUP` remap on a copy: stretch fills, pillarbox pictures (margins
+cleared black unless something was already drawn there), centre + clip to the 4:3 column, HUD anchors), the HUD table
+`profiles/en-1.108/hud.txt` (key atlas quads + same-atlas followers, slide offsets followed), `core/assets.c` (asset
+layer seed: the UI loader `0x47193c` → texture → path, any thread), cfg `aspect / hud / fullbg / clip2d`, API 1.3
+(`mod.screen.draws / reload_hud`, `info.view_w / aspect / wide`), `tests/mods/wide_inv`, `tools/sheet.py`. RE:
+openrecet `docs/findings/widescreen-2d-and-projection.md`.
+
+Design choice: retail keeps seeing a **4:3 back buffer** (`0x5cbc04` = view_w) — all its layout / RT / 2D math is
+untouched; only the real target is wider. Every 2D draw is one FVF (`0x1c4` DPUP), so one remap point covers it all
+(no per-site patches of the ~430 virtual-space literals).
+
+Deviations / moved:
+- **HUD anchoring is table-driven** (no heuristic): widgets seen in the S4 scenarios only (shop money / level, dungeon
+  party / floor / marker, button hints). Unlisted widgets stay centred (correct, just not at the edge) — extend the
+  table as scenes turn up (`mod.screen.draws(nil, true)`).
+- **Off-screen layout is clipped** to the 4:3 column (load-game neighbours, slide-ins, standees cut where retail cuts
+  them); `clip2d=0` shows it. Non-quad 2D (EXP gauge fans) is not clipped.
+- **Event / menu backdrops stay 4:3** (pillarbox); `fullbg=stretch` stretches them. The 3D behind them shows the
+  diorama void at the sides (as S0 expected).
+- `backend=d3d8` gets the same remap (it lives in the D3D8 wrapper) but no letterbox around it.
+- Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
+- Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
 
 ## S3 result (2026-11-26)
 
