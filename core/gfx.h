@@ -18,7 +18,8 @@
 //   fullbg  = auto | pillar | cover | stretch   widescreen: full-screen 2D pictures (title / event / menu backgrounds).
 //                              auto (default) = the HUD table's per-picture choice (cover / stretch / extend), else
 //                              pillarbox (centred at 4:3, black margins); pillar = every picture pillarboxed (table
-//                              ignored); cover = every picture zoomed to the full width, rows cropped evenly; stretch =
+//                              ignored); cover = every picture zoomed to the full width, rows cropped evenly, except
+//                              the table's per-picture choices (C = keep it as a picture, e.g. the pause art); stretch =
 //                              every picture stretched.  Fades, solid fills and the scene RT always stretch
 //
 // Geometry: base = the largest rect of the picture aspect in the output, centred (pillar/letterbox); game buffer

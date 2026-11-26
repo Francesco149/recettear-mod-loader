@@ -1,13 +1,13 @@
 # HUD anchor table (core/wide.c) — widescreen only.  One rule per line:
 #   group  side  texture  x0 y0 x1 y1  [key]
 # side: L / R (pushed toward that screen edge by `hud=` % of the margin) or C (stays centred: an exception);
-#       full-width pictures only (used with fullbg=auto, the default): S (stretched to the full width), F (cover: full
+#       full-width pictures only (used with fullbg=auto, the default, and fullbg=cover): S (stretched to the full width), F (cover: full
 #       width, rows cropped evenly) or X (extend: left / right halves at native scale on the screen edges, the
 #       centre column stretched between — frames / borders uniform along x).
 # texture: the UI loader's path (lower case, '/'; `*` = any run, `#` = one digit), or `*` = any texture (incl. the glyph atlas).
 # Coordinates: retail's virtual 640×480.
 #   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
-#           group live for this frame and the next, and moves.
+#           group live for this frame and the next, and moves.  keyy = the same with the y matching too (±3).
 #   other — a quad whose centre is inside the rect, shifted by where the key is now (its slide offset), moves while
 #           its group is live (a group without keys: always).  HUD widgets are pure atlas pieces (no glyph text), so
 #           followers name the widget's own atlas: `*` would also catch dialogue text drawn next to a widget.
@@ -56,3 +56,18 @@ standr  R  bmp/ivent/tameiki.tga  320 -1000 1640 1480
 # frame over it (title_waku.tga) is extended procedurally (X).  An outpainted wide picture → SESSIONS "S9" (built last).
 titlebg F  bmp/title_bg2.bmp   -10 -10 650 490
 titlewk X  bmp/title_waku.tga  -10 -10 650 490
+
+# pause menu art (pause_bg_rete.tga: Recette + Tear over the blurred scene, a full-screen 640×480 picture): never
+# zoomed by fullbg=cover — C keeps it as a picture (centred).  Add other pictures that crop badly here.
+pauseart C bmp/pause_bg_rete.tga -10 -10 650 490
+
+# enemy HP (dungeon, top-right): the ene_hp2 plate keys it (slides in from above); the enemy's mini icon, the bar
+# pieces and the HP digits (hpmp_base) follow
+enehp   R  bmp/ene_hp2.tga     360   0 640  64  key
+enehp   R  bmp/ene_hp2.tga     340 -16 660  80
+enehp   R  bmp/en/*_mini.tga   340 -16 660  80
+enehp   R  bmp/hpmp_base.tga   440  24 660  80
+# chain counter (dungeon, left, 0x407cac: digits 32×40 from x 16 + the "Chain" label at (96,160)–(192,200) of
+# item_win.tga, drawn while DAT_0438b90c > 0); the label keys it at its exact y (96×40 item_win pieces exist in menus)
+chain   L  bmp/item_win.tga     96 160 192 200  keyy
+chain   L  bmp/item_win.tga      0 150 100 210

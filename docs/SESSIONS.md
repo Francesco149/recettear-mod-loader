@@ -79,6 +79,21 @@ Deviations / moved:
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
 
+## S4.3 result (2026-11-26) — owner feedback on S4.2
+
+- **Enemy HP** (dungeon, top-right `ene_hp2.tga` plate, slides in from above) → R group: the plate keys it; bar
+  pieces, the enemy's `bmp/en/*_mini.tga` icon, "Lv" and the HP digits (`hpmp_base`) follow. dungeon2-run f17000–19600.
+- **Chain counter** ("N Chain!", `0x407cac`, shown while `0x438b90c > 0`: digits from x 16 + label (96,160)–(192,200)
+  of `item_win.tga`) → L group; new key keyword `keyy` (y must match too: 96×40 item_win pieces exist in menus).
+  Checked by setting `0x438b90c` in a dungeon0-wipe run.
+- **fullbg=cover exceptions**: the table's per-picture choices now apply under cover too, and a `C` rule keeps a
+  picture as is — fixes the title frame (`title_waku`, X) being zoomed to its side edges, and keeps the pause art
+  (`pause_bg_rete.tga`: Recette + Tear) unzoomed. More exceptions = one `C` line in `hud.txt` each.
+- Not seen yet: the "LEVEL-UP!" banner under the chain counter (no recording reaches it at 16:9 yet) — likely needs
+  the chain group too.
+- Gates: `wide.lua` 6/6, `gfx.lua` 14/14 (cover), `hooks.lua` 11/11, `rml det market-buy-display` 640×480 vs
+  854×480 fill + cover IDENTICAL (RNG `754817b6`).
+
 ## S4.2 result (2026-11-26) — interim pictures until S9 (owner: AI upscale + extension built last)
 
 - `fullbg = auto | pillar | cover | stretch` (core/gfx.h): **auto** (default) = the HUD table's per-picture choice,

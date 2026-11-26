@@ -44,7 +44,7 @@ static uint32_t g_frames;
 // ── HUD anchor rules ────────────────────────────────────────────────────────
 #define MAX_RULES 256
 #define MAX_GROUPS 64
-typedef struct { int group; char side, key; char tex[80]; float x0, y0, x1, y1; } rule_t;
+typedef struct { int group; char side, key, keyy; char tex[80]; float x0, y0, x1, y1; } rule_t;
 static rule_t g_rule[MAX_RULES];
 static int    g_nrule;
 static char   g_gname[MAX_GROUPS][24];
@@ -94,7 +94,8 @@ static void parse_rules(const char *txt, const char *src) {
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
-        r->key = !strcmp(kw, "key") && strcmp(tex, "*");
+        r->key = (!strcmp(kw, "key") || !strcmp(kw, "keyy")) && strcmp(tex, "*");
+        r->keyy = r->key && !strcmp(kw, "keyy");   // the key's y must match too (a widget that never slides)
         if (r->key) g_gkeyed[gi] = 1;
     }
     ml_log("[wide] HUD table %s: %d rule(s)", src, g_nrule - n0);
@@ -200,7 +201,8 @@ static const rule_t *match(float x0, float y0, float x1, float y1) {
         const rule_t *r = &g_rule[i];
         if (!g_rule_tex[i]) continue;
         if (r->key) {
-            if (fabsf(x0 - r->x0) <= 3 && fabsf(x1 - r->x1) <= 3 && fabsf((y1 - y0) - (r->y1 - r->y0)) <= 3) {
+            if (fabsf(x0 - r->x0) <= 3 && fabsf(x1 - r->x1) <= 3 && fabsf((y1 - y0) - (r->y1 - r->y0)) <= 3 &&
+                (!r->keyy || fabsf(y0 - r->y0) <= 3)) {
                 g_ghit[g_cur][r->group] = 1;
                 g_gdy[g_cur][r->group] = y0 - r->y0;
                 return r;
@@ -271,10 +273,12 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         }
         int fill = g_tex_kind != 3 || (uhi - ulo) * g_tex_w < 32.0f;
         int screen = ylo <= 0.5f && yhi >= g_h - 0.5f;
-        const rule_t *r = (!fill && g_nrule && g_fullbg == BG_AUTO) ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
+        // the table's per-picture choice applies in auto and cover (cover's exceptions: a C rule keeps the picture)
+        const rule_t *r = (!fill && g_nrule && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER))
+                        ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
         if (fill || g_fullbg == BG_STRETCH) act = A_STRETCH;
         else if (r && (r->side == A_STRETCH || r->side == A_COVER || r->side == A_EXTEND)) act = r->side;
-        else if (g_fullbg == BG_COVER && screen) act = A_COVER;
+        else if (g_fullbg == BG_COVER && screen && !(r && r->side == A_CENTRE)) act = A_COVER;
         else if (screen && !g_margins_used) g_need_clear = 1;
     }
     if (act == A_EXTEND) {   // positions stay retail's (+ centre offset); wide_remap splits the quad in three
