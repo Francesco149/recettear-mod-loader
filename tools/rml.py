@@ -161,6 +161,8 @@ def movie_save(path):
     for line in open(path):
         if line.startswith("{") and '"savefile"' in line:
             rel = json.loads(line)["savefile"]
+            if rel == "@fresh":
+                return "@fresh"
             p = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), rel))
             return p if os.path.exists(p) else find_save(os.path.basename(rel).split(".")[0])
     return None

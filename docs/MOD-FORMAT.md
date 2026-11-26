@@ -17,8 +17,9 @@ target_games = ["recettear_steam_en_1108"]
 render_only  = true        # NEW: held to the lockstep gate (no sim-state change)
 
 [loader]
-api          = "1.2"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
+api          = "1.3"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
                            # 1.2 = S3 (mod.screen.info / shot(path, which) / lose_device / resets)
+                           # 1.3 = S4 (mod.screen.draws / reload_hud; info.view_w / aspect / wide)
 min_version  = "0.1.0"
 
 [config.fov]               # schema → mod.config + the launcher + native options pages
@@ -39,7 +40,9 @@ Native mods: `rml_mod_api.h` (`RmlApi`, append-only; API 1.1 added `on_tick/on_r
 | `mod.edition`, `mod.packaging` | `"en-1.108"` (hash of the live `.text`) / `"unknown"`; `"steam"` \| `"unpacked"` | S1 |
 | `mod.on_frame(fn)`, `mod.main(fn)`, `mod.frame()` | per rendered frame (render call site, pre); one-shot queue; frames since armed | S1 ✅ |
 | `mod.screen.shot(path [, "output"\|"game"])`, `mod.screen.presents()` | the next Present → 24-bit BMP: the output (default; what the user sees, incl. the overlay) or the game buffer (render-scale resolution; d3d9); Present count | S1, S3 ✅ |
-| `mod.screen.info()` | the graphics layer's resolved settings: `backend` 8/9, `display`, `out_w/h` (real back buffer), `base_w/h` + `off_x/y` (the 4:3 picture in it), `scale`, `game_w/h` (= retail `0x5cbc04/08`), `vsync`, `refresh`, `depth24`, `overlay`, `retail_w/h` | S3 ✅ |
+| `mod.screen.info()` | the graphics layer's resolved settings: `backend` 8/9, `display`, `out_w/h` (real back buffer), `base_w/h` + `off_x/y` (the picture in it), `scale`, `game_w/h` (the game buffer), `view_w` (retail's 4:3 view width = `0x5cbc04`; `0x5cbc08` = `game_h`), `aspect`, `wide` (widescreen remap on), `vsync`, `refresh`, `depth24`, `overlay`, `retail_w/h` | S3, S4 ✅ |
+| `mod.screen.draws([filter [, raw]])` | widescreen: the previous frame's 2D quads `{path, kind, act, n, x0, y0, x1, y1}` (virtual 640×480, before the remap; `act` C centred / S stretched / L R anchored; consecutive same-texture quads merged unless `raw`; `filter` = path substring) — the HUD-table inventory tool | S4 ✅ |
+| `mod.screen.reload_hud()` | re-read the HUD anchor table (`rml_hud.txt` in the game dir, else the built-in `profiles/en-1.108/hud.txt`) | S4 ✅ |
 | `mod.screen.lose_device()`, `mod.screen.resets()` | test hook (d3d9): the device reports lost until retail's own path Resets it; Reset count | S3 ✅ |
 | `mod.mem` | guarded `read_/write_{u8,u16,u32,i8,i16,i32,f32,f64,ptr}`, `read_bytes/read_cstr/write_bytes`, `readable/writable`, `patch`, `scan`, `module/reloc/base` | S2 ✅ |
 | `mod.sym` | `va(name)` (nil = unknown / hash mismatch), `info(name)`, `find(lua_pattern)`, `name_at(va)` → name, offset, `get/set(var)` typed; 48 functions (profiles/en-1.108/functions.tsv, body hash checked at bring-up) + 260 vars (openrecet vars.json) — `tools/symgen.py` | S2 ✅ |

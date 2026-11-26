@@ -25,11 +25,11 @@ end
 local co = coroutine.create(function()
   local g = mod.screen.info()
   check('backend d3d9', g.backend == 9, tostring(g.backend))
-  check('picture is 4:3', g.base_w * 3 == g.base_h * 4 or math.abs(g.base_w * 3 - g.base_h * 4) <= 4, g.base_w .. 'x' .. g.base_h)
+  check('picture is 4:3 or wider (aspect=)', g.base_w * 3 >= g.base_h * 4 - 4, g.base_w .. 'x' .. g.base_h)
   check('picture fits the output', g.base_w <= g.out_w and g.base_h <= g.out_h and g.off_x * 2 + g.base_w <= g.out_w + 1,
         ('%dx%d in %dx%d @%d,%d'):format(g.base_w, g.base_h, g.out_w, g.out_h, g.off_x, g.off_y))
   check('game buffer = picture x scale', g.game_w == g.base_w * g.scale and g.game_h == g.base_h * g.scale)
-  check('retail globals 0x5cbc04/08 = game buffer', mod.mem.read_u32(0x5cbc04) == g.game_w and mod.mem.read_u32(0x5cbc08) == g.game_h,
+  check('retail globals 0x5cbc04/08 = 4:3 view of the game buffer', mod.mem.read_u32(0x5cbc04) == g.view_w and mod.mem.read_u32(0x5cbc08) == g.game_h,
         mod.mem.read_u32(0x5cbc04) .. 'x' .. mod.mem.read_u32(0x5cbc08))
   check('depth D24S8', g.depth24 == 1)
 
