@@ -29,6 +29,9 @@
 #include "edition.h"
 #include "d3d8_wrap.h"
 #include "crashlog.h"
+#include "lockstep.h"
+#include "sym.h"
+#include "input.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -171,7 +174,10 @@ static void bring_up(void) {
     if (lh_init() != 0) ml_log("[loader] Lua host down — Lua mods skipped, native still load");
     int nn = 0, nl = 0;
     scan_mods(&nn, &nl);
+    if (known) sym_verify();              // code hashes BEFORE any hook patches code (invariant 11)
+    if (known) ls_bringup();              // lockstep=1: deterministic run (clock / threads / time / movie)
     if (known && exec_bringup()) {
+        input_bringup();
         ml_log("[loader] executor armed — %d native + %d Lua mod(s) init on the first frame", nn, nl);
     } else {
         ml_log("[loader] executor NOT armed (%s) — running %d native + %d Lua mod(s) now, no on_frame",

@@ -12,6 +12,7 @@
 
 #include "d3d8_wrap.h"
 #include "loader_internal.h"
+#include "executor.h"
 
 typedef struct WrapD3D { const IDirect3D8Vtbl       *lpVtbl; IDirect3D8       *real; } WrapD3D;
 typedef struct WrapDev { const IDirect3DDevice8Vtbl *lpVtbl; IDirect3DDevice8 *real; WrapD3D *d3d; } WrapDev;
@@ -168,6 +169,7 @@ out:
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Present(IDirect3DDevice8 *This, const RECT *src, const RECT *dst,
                                                              HWND wnd, const RGNDATA *dirty) {
     WrapDev *d = (WrapDev *)This;
+    exec_on_present();
     if (g_shot_path[0]) { write_shot(d, g_shot_path); g_shot_path[0] = 0; }
     g_presents++;
     return IDirect3DDevice8_Present(d->real, src, dst, wnd, dirty);

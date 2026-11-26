@@ -8,13 +8,13 @@
 #include "config.h"
 #include "native_bridge.h"
 #include "loader_internal.h"
+#include "callsite.h"
 
 #include <windows.h>
 #include <string.h>
 
 #include "lua.h"
 #include "lauxlib.h"
-#include "MinHook.h"
 
 static lua_State *g_L;
 static int g_armed;
@@ -23,42 +23,32 @@ static uint32_t g_main_tid;   // engine thread id (set at bring-up)
 uint32_t exec_main_tid(void) { return g_main_tid; }
 uint32_t *exec_main_tid_ptr(void) { return &g_main_tid; }   // hooks.c bakes this addr into the typed-hook gate
 
-// ── the frame hook ───────────────────────────────────────────────────────────
-// The render function 0x4547ab (ENGINE-MAP "Main loop"): one call per rendered frame, from its only
-// caller, the loop tick 0x47be92, after the frame's sim steps and before EndScene/Present.  (Not the
-// tick itself: it busy-polls in the last ~3 ms of each frame budget, ~40k calls/s.)  Observer only:
-// pushal → drain → popal → tail-jump to the trampoline (stack intact; the fn is __usercall).
-#define TICK_VA 0x4547abu
-static const unsigned char TICK_BYTES[] = { 0x51, 0x56, 0x57, 0xe8, 0xf3, 0x86, 0xfb, 0xff, 0x84, 0xc0, 0x0f, 0x85 };
+// ── the engine hooks (call-site redirects, callsite.c) ──────────────────────
+// render 0x4547ab: one call per rendered frame from its only caller, the loop tick 0x47be92, after the
+// frame's sim steps and before EndScene/Present.  (Not the tick itself: it busy-polls in the last ~3 ms
+// of each frame budget, ~40k calls/s.)  pre = the safepoint (jobs, mod init, on_frame) + on_render pre;
+// post = on_render post.  sim_a 0x4536cb post = on_tick (once per game tick, ×(speed+1) per frame).
+#define VA_RENDER 0x4547abu
+#define VA_SIM_A  0x4536cbu
+static volatile uint32_t g_frames, g_ticks;
+uintptr_t g_site_render, g_site_sim_a;
 
-void  tick_c(void)       asm("rml_tick_c");
-void *g_tick_orig        asm("rml_tick_orig");
-static volatile uint32_t g_frames;
+static void run_list(int ev);
+static int  g_inited_flag(void);
+static int  render_pre(uint32_t *regs, void *u)  { (void)regs; (void)u; g_frames++; exec_on_safepoint(); return 0; }
+static void render_post(uint32_t *regs, void *u) { (void)regs; (void)u; run_list(EXEC_EV_RENDER_POST); }
+static void sim_a_post(uint32_t *regs, void *u)  { (void)regs; (void)u; g_ticks++; if (g_inited_flag()) run_list(EXEC_EV_TICK); }
 
-__asm__(
-    ".text\n"
-    ".globl rml_tick_detour\n"
-    "rml_tick_detour:\n"
-    "  pushal\n"
-    "  pushfl\n"
-    "  call rml_tick_c\n"
-    "  popfl\n"
-    "  popal\n"
-    "  jmp *rml_tick_orig\n"
-);
-extern void rml_tick_detour(void) asm("rml_tick_detour");
-
-void tick_c(void) {
-    g_frames++;
-    exec_on_safepoint();
-}
 uint32_t exec_frame(void) { return g_frames; }
+uint32_t exec_tick(void)  { return g_ticks; }
 int      exec_armed(void) { return g_armed; }
+void     exec_on_present(void) { if (g_armed && GetCurrentThreadId() == g_main_tid && g_inited_flag()) run_list(EXEC_EV_PRESENT); }
 
 // ── deferred mod inits (run on the main thread at the first safepoint) ───────
 #define MAX_DEFER 64
 static struct { char name[64], dir[MAX_PATH], path[MAX_PATH]; } g_defer[MAX_DEFER];
 static int g_ndefer, g_inited;
+static int g_inited_flag(void) { return g_inited; }
 // native mods: RmlModInit is deferred here too, so it runs on the engine thread (like Lua init).
 #define MAX_NDEFER 64
 static struct { char name[64]; RmlModInitFn init; } g_ndef[MAX_NDEFER];
@@ -106,7 +96,8 @@ static CRITICAL_SECTION g_lock;
 static int g_lock_init;
 
 #define MAX_ONFRAME 128
-static exec_cb g_onframe[MAX_ONFRAME]; static int g_nonframe;
+static exec_cb g_list[EXEC_EV_N][MAX_ONFRAME]; static int g_nlist[EXEC_EV_N];
+static const char *const EV_NAME[EXEC_EV_N] = { "on_frame", "on_render(pre)", "on_render(post)", "on_tick", "on_present" };
 
 static void run_ref_once(int ref) {   // rawgeti -> pcall -> unref (main thread)
     lua_rawgeti(g_L, LUA_REGISTRYINDEX, ref);
@@ -130,18 +121,24 @@ static void drain_jobs(void) {
         if (j.is_c) { if (j.cfn) j.cfn(j.user); } else run_ref_once(j.ref);   // outside the lock: may enqueue more
     }
 }
-static void run_onframe(void) {
-    for (int i = 0; i < g_nonframe; ) {
-        exec_cb *c = &g_onframe[i];
+static void run_list(int ev) {
+    exec_cb *l = g_list[ev];
+    for (int i = 0; i < g_nlist[ev]; ) {
+        exec_cb *c = &l[i];
         if (c->is_c) { if (c->cfn) c->cfn(c->user); i++; continue; }   // native cb (not pcall-isolated — see note)
         lua_rawgeti(g_L, LUA_REGISTRYINDEX, c->ref);
         if (lua_pcall(g_L, 0, 0, 0) != 0) {   // a faulting Lua callback is DISABLED, not propagated (invariant #7)
-            ml_log("[exec] on_frame error (disabling cb): %s", lua_tostring(g_L, -1));
+            ml_log("[exec] %s error (disabling cb): %s", EV_NAME[ev], lua_tostring(g_L, -1));
             lua_pop(g_L, 1);
             luaL_unref(g_L, LUA_REGISTRYINDEX, c->ref);
-            g_onframe[i] = g_onframe[--g_nonframe];
+            memmove(&l[i], &l[i + 1], (size_t)(g_nlist[ev] - i - 1) * sizeof *l);   // keep registration order
+            g_nlist[ev]--;
         } else i++;
     }
+}
+static void list_add(int ev, exec_cb c) {
+    if (g_nlist[ev] < MAX_ONFRAME) g_list[ev][g_nlist[ev]++] = c;
+    else { if (!c.is_c) luaL_unref(g_L, LUA_REGISTRYINDEX, c.ref); ml_log("[exec] %s list full", EV_NAME[ev]); }
 }
 
 // MAIN THREAD, every tick (via the tick hook, or a test harness).
@@ -151,7 +148,8 @@ void exec_on_safepoint(void) {
     if (!g_main_tid) g_main_tid = GetCurrentThreadId();
     if (!g_inited) { g_inited = 1; run_deferred(); }   // mods init here — on the main thread
     drain_jobs();
-    run_onframe();
+    run_list(EXEC_EV_FRAME);
+    run_list(EXEC_EV_RENDER_PRE);
     config_mod_flush(0);   // debounced: persist mod-config changes once a burst settles
     InterlockedExchange(&in_sp, 0);
 }
@@ -166,12 +164,17 @@ static int l_main(lua_State *L) {
     job_push(j);
     return 0;
 }
-static int l_on_frame(lua_State *L) {
+static int l_on_ev(lua_State *L) {   // upvalue 1 = the event
+    int ev = (int)lua_tointeger(L, lua_upvalueindex(1));
     if (!lua_isfunction(L, 1)) return 0;
     lua_pushvalue(L, 1);
-    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    if (g_nonframe < MAX_ONFRAME) { exec_cb c = { 0, ref, NULL, NULL }; g_onframe[g_nonframe++] = c; }
-    else { luaL_unref(L, LUA_REGISTRYINDEX, ref); ml_log("[exec] on_frame list full"); }
+    exec_cb c = { 0, luaL_ref(L, LUA_REGISTRYINDEX), NULL, NULL };
+    list_add(ev, c);
+    return 0;
+}
+static int l_on_render(lua_State *L) {   // mod.on_render(pre, post) — either may be nil
+    if (lua_isfunction(L, 1)) { lua_pushvalue(L, 1); exec_cb c = { 0, luaL_ref(L, LUA_REGISTRYINDEX), NULL, NULL }; list_add(EXEC_EV_RENDER_PRE, c); }
+    if (lua_isfunction(L, 2)) { lua_pushvalue(L, 2); exec_cb c = { 0, luaL_ref(L, LUA_REGISTRYINDEX), NULL, NULL }; list_add(EXEC_EV_RENDER_POST, c); }
     return 0;
 }
 
@@ -182,10 +185,11 @@ void exec_enqueue_c(RmlJobFn fn, void *user) {
     exec_cb j = { 1, 0, fn, user };
     job_push(j);                                       // thread-safe (locked): a worker may enqueue engine work
 }
-void exec_on_frame_c(RmlJobFn fn, void *user) {
-    if (!fn) return;                                   // register on the main thread (the list is unlocked, like Lua's)
-    if (g_nonframe < MAX_ONFRAME) { exec_cb c = { 1, 0, fn, user }; g_onframe[g_nonframe++] = c; }
-    else ml_log("[exec] on_frame list full (native)");
+void exec_on_frame_c(RmlJobFn fn, void *user) { exec_on_ev_c(EXEC_EV_FRAME, fn, user); }
+void exec_on_ev_c(int ev, RmlJobFn fn, void *user) {
+    if (!fn || ev < 0 || ev >= EXEC_EV_N) return;      // register on the main thread (the lists are unlocked, like Lua's)
+    exec_cb c = { 1, 0, fn, user };
+    list_add(ev, c);
 }
 
 void exec_init(lua_State *L) {
@@ -193,22 +197,23 @@ void exec_init(lua_State *L) {
     if (!g_lock_init) { InitializeCriticalSection(&g_lock); g_lock_init = 1; }
 }
 void exec_push_main(lua_State *L)     { lua_pushcfunction(L, l_main); }
-void exec_push_on_frame(lua_State *L) { lua_pushcfunction(L, l_on_frame); }
+void exec_push_on_ev(lua_State *L, int ev) { lua_pushinteger(L, ev); lua_pushcclosure(L, l_on_ev, 1); }
+void exec_push_on_frame(lua_State *L) { exec_push_on_ev(L, EXEC_EV_FRAME); }
+void exec_push_on_render(lua_State *L) { lua_pushcfunction(L, l_on_render); }
 
-// ── bring-up: verify the tick's code bytes, hook it ──────────────────────────
+// ── bring-up: find the single call sites, redirect them ──────────────────────
 int exec_bringup(void) {
     g_main_tid = GetCurrentThreadId();   // bring-up runs inside the game's Direct3DCreate8: the main thread
-    const void *va = (const void *)(uintptr_t)TICK_VA;
-    if (!mem_readable(va, sizeof TICK_BYTES) || memcmp(va, TICK_BYTES, sizeof TICK_BYTES) != 0) {
-        ml_log("[exec] tick 0x%08x: code bytes differ — executor NOT armed (frame hook)", TICK_VA);
+    g_site_render = cs_unique_site(VA_RENDER);
+    g_site_sim_a  = cs_unique_site(VA_SIM_A);
+    if (!g_site_render || !g_site_sim_a) {
+        ml_log("[exec] render/sim_a call sites not unique (%p/%p) — executor NOT armed", (void *)g_site_render, (void *)g_site_sim_a);
         return 0;
     }
-    MH_STATUS s = MH_Initialize();
-    if (s != MH_OK && s != MH_ERROR_ALREADY_INITIALIZED) { ml_log("[exec] MH_Initialize failed (%d)", s); return 0; }
-    s = MH_CreateHook((LPVOID)va, (LPVOID)&rml_tick_detour, &g_tick_orig);
-    if (s != MH_OK) { ml_log("[exec] MH_CreateHook(tick) failed (%d)", s); return 0; }
-    if (MH_EnableHook((LPVOID)va) != MH_OK) { ml_log("[exec] MH_EnableHook(tick) failed"); return 0; }
+    if (!cs_add_c(g_site_render, render_pre, render_post, NULL, -100)) return 0;
+    if (!cs_add_c(g_site_sim_a, NULL, sim_a_post, NULL, -100)) return 0;
     g_armed = 1;
-    ml_log("[exec] frame hook armed @ 0x%08x (main thread %lu)", TICK_VA, (unsigned long)g_main_tid);
+    ml_log("[exec] armed: render site 0x%08x, sim_a site 0x%08x (main thread %lu)", (unsigned)g_site_render,
+           (unsigned)g_site_sim_a, (unsigned long)g_main_tid);
     return 1;
 }

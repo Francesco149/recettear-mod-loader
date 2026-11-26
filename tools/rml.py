@@ -156,6 +156,26 @@ def find_save(spec):
     return hits[0]
 
 
+def movie_save(path):
+    """a flat trace's {"savefile": "../_saves/<sha>.sav.gz"} (relative to the trace) -> a save path"""
+    for line in open(path):
+        if line.startswith("{") and '"savefile"' in line:
+            rel = json.loads(line)["savefile"]
+            p = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), rel))
+            return p if os.path.exists(p) else find_save(os.path.basename(rel).split(".")[0])
+    return None
+
+
+def resolve_movie(spec):
+    """a path, or an openrecet scenario name (tests/scenarios/<name>/trace.jsonl)"""
+    if os.path.exists(spec):
+        return spec
+    p = os.path.join(OPENRECET, "tests", "scenarios", spec, "trace.jsonl")
+    if os.path.exists(p):
+        return p
+    die(f"movie {spec}: no such file or openrecet scenario")
+
+
 # ── the dev-server client ─────────────────────────────────────────────────────
 def request(m, line, timeout=30):
     s = socket.create_connection(("127.0.0.1", m["port"]), timeout=timeout)
@@ -225,12 +245,29 @@ def cmd_up(a):
             else:
                 die(f"mod {mname}: not in {MODS_REPO}/mods, examples/ or tests/mods/")
         cfg = {}
+        if a.lockstep or a.movie or a.record:
+            cfg.update(lockstep="1", pace=a.pace or ("realtime" if a.record else "turbo"))
+            if a.end_at: cfg["end_at"] = str(a.end_at)
+            if a.hash_every: cfg["hash_every"] = str(a.hash_every)
+            if a.dump_at: cfg["dump_at"] = a.dump_at
+            if a.movie:
+                shutil.copy(a.movie, os.path.join(d, "movie.jsonl"))
+                cfg["movie"] = "movie.jsonl"
+            if a.record:
+                cfg["record"] = "record.jsonl"
+            if a.volatile:
+                shutil.copy(a.volatile, os.path.join(d, "volatile.txt"))
+                cfg["volatile"] = "volatile.txt"
         for kv in a.cfg or []:
             k, _, v = kv.partition("=")
             cfg[k] = v
         with open(os.path.join(d, "rml_loader.cfg"), "w") as f:
             for k, v in cfg.items():
                 f.write(f"{k}={v}\n")
+    if a.save is None and a.movie:
+        a.save = movie_save(a.movie) or "@fresh"
+    if a.save is None:
+        a.save = "@fresh"
     if a.save != "@fresh":
         src = find_save(a.save)
         raw = gzip.open(src).read() if src.endswith(".gz") else open(src, "rb").read()
@@ -388,14 +425,178 @@ def cmd_ls(a):
                   f"{'UP' if alive(m['game_pid']) else 'down':5} {m['display']} port {m['port']}")
 
 
+def lockstep_args(p):
+    p.add_argument("--lockstep", action="store_true", help="deterministic run (core/lockstep.h)")
+    p.add_argument("--movie", type=lambda v: resolve_movie(v), help="flat trace to replay (path or openrecet scenario); implies --lockstep")
+    p.add_argument("--record", action="store_true", help="record the real input to <run>/record.jsonl (lockstep, realtime)")
+    p.add_argument("--pace", choices=["turbo", "realtime"])
+    p.add_argument("--end-at", type=int); p.add_argument("--hash-every", type=int); p.add_argument("--dump-at")
+    p.add_argument("--volatile", help="dword addresses masked in the state hash")
+
+
+# ── state dumps (core/lockstep.c dump_state: "RMLD" v1 frame lo hi, then {va, 4096 B} per non-zero page) ──
+def read_dump(path):
+    import struct
+    b = open(path, "rb").read()
+    magic, ver, frame, lo, hi = struct.unpack_from("<5I", b, 0)
+    if magic != 0x444C4D52:
+        die(f"{path}: not an RMLD dump")
+    pages, o = {}, 20
+    while o + 4100 <= len(b):
+        va = struct.unpack_from("<I", b, o)[0]
+        pages[va] = b[o + 4:o + 4100]
+        o += 4100
+    return frame, lo, hi, pages
+
+
+def diff_dumps(pa, pb, vol=()):
+    """-> sorted list of (addr, a, b) dword diffs outside `vol`"""
+    import struct
+    _, _, _, A = read_dump(pa)
+    _, _, _, B = read_dump(pb)
+    z = bytes(4096)
+    out = []
+    for va in sorted(set(A) | set(B)):
+        x, y = A.get(va, z), B.get(va, z)
+        if x == y:
+            continue
+        xa, ya = struct.unpack("<1024I", x), struct.unpack("<1024I", y)
+        for i in range(1024):
+            if xa[i] != ya[i] and va + 4 * i not in vol:
+                out.append((va + 4 * i, xa[i], ya[i]))
+    return out
+
+
+def read_volatile(path):
+    if not path or not os.path.exists(path):
+        return set()
+    return {int(l.split()[0], 16) & ~3 for l in open(path) if l.strip() and not l.startswith("#")}
+
+
+def ranges(diffs, gap=16):
+    """group dword diffs into address ranges"""
+    out = []
+    for a, x, y in diffs:
+        if out and a - out[-1][1] <= gap:
+            out[-1][1] = a; out[-1][2] += 1
+        else:
+            out.append([a, a, 1])
+    return out
+
+
+def cmd_diffdump(a):
+    vol = read_volatile(a.volatile)
+    d = diff_dumps(a.a, a.b, vol)
+    print(f"{len(d)} dword diff(s) outside {len(vol)} volatile")
+    for lo, hi, n in ranges(d)[:a.n]:
+        ex = next(t for t in d if t[0] == lo)
+        print(f"  {lo:08x}..{hi + 4:08x} {n:6d} dw   e.g. {ex[1]:08x} vs {ex[2]:08x}")
+
+
+VOLATILE = os.path.join(ROOT, "tests", "lockstep", "volatile.txt")
+
+
+def wait_result(m, timeout):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        for line in read_log(m["dir"]).splitlines():
+            if line.startswith("RESULT "):
+                return dict(kv.split("=", 1) for kv in line.split()[1:])
+        if not alive(m["game_pid"]):
+            die(f"{m['run']}: game exited before RESULT — rml log {m['run']}", 2)
+        time.sleep(0.5)
+    die(f"{m['run']}: no RESULT after {timeout}s", 3)
+
+
+def det_run(name, a, mods, save):
+    ns = argparse.Namespace(run=name, exe="unpacked", mods=mods, save=save, cfg=a.cfg, no_proxy=False, settle=0,
+                            timeout=120, lockstep=True, movie=a.movie, record=False, pace="turbo", end_at=a.end_at,
+                            hash_every=a.hash_every, dump_at=",".join([str(a.end_at)] + [str(x) for x in a.also_dump]), volatile=VOLATILE if os.path.exists(VOLATILE) else None)
+    with open(os.devnull, "w") as dn:
+        old = sys.stdout; sys.stdout = dn
+        try:
+            cmd_up(ns)
+        finally:
+            sys.stdout = old
+    m = meta(name)
+    res = wait_result(m, a.timeout)
+    hashes = [l for l in read_log(m["dir"]).splitlines() if l.startswith("hash f")]
+    dump = os.path.join(m["dir"], f"state_f{a.end_at:06d}.rmld")
+    t0 = time.time()
+    while not os.path.exists(dump) and time.time() - t0 < 30:
+        time.sleep(0.2)
+    cmd_down(argparse.Namespace(run=name, all=False))
+    keep = os.path.join(RUNS, "det-out")
+    os.makedirs(keep, exist_ok=True)
+    kept = os.path.join(keep, f"{a.tag}.rmld")
+    shutil.move(dump, kept)
+    for f in a.also_dump:
+        x = os.path.join(m["dir"], f"state_f{f:06d}.rmld")
+        if os.path.exists(x):
+            shutil.move(x, os.path.join(keep, f"{a.tag}_f{f}.rmld"))
+    shutil.copy(os.path.join(m["dir"], LOG), os.path.join(keep, f"{a.tag}.log"))
+    return res, hashes, kept
+
+
+def cmd_det(a):
+    """replay MOVIE with and without --mods (or twice the same: --calibrate / no --mods) and compare state"""
+    save = a.save or (movie_save(a.movie) if a.movie else None) or "@fresh"
+    sides = [("base", a.base or ""), ("mod", a.mods or a.base or "")]
+    if a.calibrate:
+        sides = [("cal1", a.base or ""), ("cal2", a.base or "")]
+    out = {}
+    for tag, mods in sides:
+        name = "det"            # one run dir for both sides: the game keeps its path in memory
+        a.tag = tag
+        print(f"{name}: mods={mods or '-'} movie={a.movie or '-'} save={save} end_at={a.end_at} ...", flush=True)
+        out[tag] = det_run(name, a, mods, save)
+        print(f"  RESULT {out[tag][0]}")
+    (ra, ha, da), (rb, hb, db) = out[sides[0][0]], out[sides[1][0]]
+    vol = read_volatile(VOLATILE)
+    d = diff_dumps(da, db, vol)
+    if a.calibrate:
+        new = vol | {x[0] for x in d}
+        for f in a.also_dump:
+            pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _ in sides)
+            if os.path.exists(pa) and os.path.exists(pb):
+                new |= {x[0] for x in diff_dumps(pa, pb, vol)}
+        os.makedirs(os.path.dirname(VOLATILE), exist_ok=True)
+        with open(VOLATILE, "w") as f:
+            f.write("# rml lockstep volatile dwords: differ between two identical runs (pointers / handles / env).\n"
+                    "# Learned by `rml det --calibrate`; masked in the state hash + dump diff.\n")
+            for x in sorted(new):
+                f.write(f"{x:08x}\n")
+        print(f"calibrated {VOLATILE}: {len(vol)} -> {len(new)} address(es)")
+        for lo, hi, n in ranges(d)[:20]:
+            print(f"  {lo:08x}..{hi + 4:08x} {n} dw")
+        return
+    first = next((x for x, y in zip(ha, hb) if x != y), None)
+    for f in a.also_dump:
+        pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _ in sides)
+        if os.path.exists(pa) and os.path.exists(pb):
+            dd = diff_dumps(pa, pb, vol)
+            print(f"  f{f}: {len(dd)} dword diff(s)")
+            for lo, hi, n in ranges(dd)[:12]:
+                ex = next(t for t in dd if t[0] == lo)
+                print(f"    {lo:08x}..{hi + 4:08x} {n:6d} dw   e.g. {ex[1]:08x} vs {ex[2]:08x}")
+    same = not d and ra.get("sem") == rb.get("sem")
+    print(f"{'IDENTICAL' if same else 'DIFFERENT'}: {len(d)} dword diff(s) at f{a.end_at} (outside {len(vol)} volatile); "
+          f"hash lines {len(ha)}/{len(hb)}, first differing: {first or '-'}")
+    for lo, hi, n in ranges(d)[:20]:
+        ex = next(t for t in d if t[0] == lo)
+        print(f"  {lo:08x}..{hi + 4:08x} {n:6d} dw   e.g. {ex[1]:08x} vs {ex[2]:08x}")
+    sys.exit(0 if same else 1)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="rml", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("up"); p.add_argument("run"); p.add_argument("--exe", default="unpacked")
-    p.add_argument("--mods"); p.add_argument("--save", default="@fresh"); p.add_argument("--cfg", nargs="*")
+    p.add_argument("--mods"); p.add_argument("--save"); p.add_argument("--cfg", nargs="*")
     p.add_argument("--no-proxy", action="store_true", help="vanilla: no d3d8.dll (baseline)")
     p.add_argument("--settle", type=float, default=20, help="--no-proxy: seconds to wait before returning")
-    p.add_argument("--timeout", type=float, default=90); p.set_defaults(f=cmd_up)
+    p.add_argument("--timeout", type=float, default=90)
+    lockstep_args(p); p.set_defaults(f=cmd_up)
     p = sp.add_parser("ping"); p.add_argument("run"); p.set_defaults(f=cmd_ping)
     p = sp.add_parser("lua"); p.add_argument("run"); p.add_argument("code", nargs="*"); p.add_argument("-f", "--file")
     p.add_argument("--timeout", type=float, default=30); p.set_defaults(f=cmd_lua)
@@ -406,6 +607,14 @@ def main():
     p = sp.add_parser("log"); p.add_argument("run"); p.add_argument("-n", type=int, default=40); p.set_defaults(f=cmd_log)
     p = sp.add_parser("down"); p.add_argument("run", nargs="?"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_down)
     p = sp.add_parser("ls"); p.set_defaults(f=cmd_ls)
+    p = sp.add_parser("diffdump"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--volatile", default=VOLATILE)
+    p.add_argument("-n", type=int, default=40); p.set_defaults(f=cmd_diffdump)
+    p = sp.add_parser("det", help="render-only proof: replay with/without --mods, compare state")
+    p.add_argument("movie", nargs="?", type=lambda v: resolve_movie(v)); p.add_argument("--mods"); p.add_argument("--base", help="mods on both sides")
+    p.add_argument("--save"); p.add_argument("--end-at", type=int, default=1800); p.add_argument("--hash-every", type=int, default=60)
+    p.add_argument("--cfg", nargs="*"); p.add_argument("--calibrate", action="store_true")
+    p.add_argument("--also-dump", type=lambda v: [int(x) for x in v.split(",")], default=[], help="F,F: extra dumps diffed too")
+    p.add_argument("--timeout", type=float, default=900); p.set_defaults(f=cmd_det)
     a = ap.parse_args()
     a.f(a)
 

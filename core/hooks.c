@@ -2,6 +2,7 @@
 
 #include "hooks.h"
 #include "executor.h"
+#include "callsite.h"
 #include "loader_internal.h"
 
 #include <windows.h>
@@ -199,6 +200,7 @@ int hooks_entry_c(uintptr_t va, RmlHookEntryFn fn, void *user) {
     return chain_handle(rec, slot);
 }
 static void hooks_remove_handle(int handle) {
+    if (cs_is_handle(handle)) { cs_remove(handle); return; }
     int ri = (handle >> 8) & 0xff, slot = handle & 0xff;
     if (ri < 0 || ri >= MAX_HOOKS || slot < 0 || slot >= MAX_CB) return;
     hookrec *rec = &g_hk[ri];
@@ -357,6 +359,7 @@ void hooks_init(lua_State *L) {
     lua_pushcfunction(L, l_hook_count);   lua_setfield(L, -2, "count");
     lua_pushcfunction(L, l_mh_install);   lua_setfield(L, -2, "__mh_install");   // Tier-2 primitives,
     lua_pushcfunction(L, l_hook_log);     lua_setfield(L, -2, "__log");          // hidden by TIER2_LUA
+    cs_install_lua(L, lua_gettop(L));                                            // callsite / calls_to
     // Augment with the Tier-2 layer (adds `typed`, wraps `remove`, hides the primitives).
     if (luaL_loadstring(L, TIER2_LUA) == 0) {
         lua_pushvalue(L, -2);                                     // the hook table -> the chunk's arg

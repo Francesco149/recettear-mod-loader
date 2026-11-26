@@ -1,0 +1,51 @@
+# Named retail functions for mod.sym (RECETTEAR Ver 1.108, en).  name  va  evidence  note
+# Sizes come from the IDA export (functions_ida.tsv); tools/symgen.py hashes each body from the exe.
+# Source of every row: docs/ENGINE-MAP.md (pointers to ../openrecet findings).  Add rows as engine facts land.
+winmain	0x47bfb3	doc	WinMain
+wndproc	0x47b2e7	doc	the game window proc (ESC -> pause 0x452911; WM_ACTIVATE -> 0x73dfca0)
+ini_read	0x47a474	doc	recet.ini [setup]
+window_create	0x47aa8b	doc	"Azumanga Main Window"
+device_create	0x47ac6a	doc	Direct3DCreate8 + CreateDevice (present params 0x73de268)
+dinput_init	0x47af52	doc	keyboard + <=4 pads
+rt_create	0x47ae65	doc	render targets
+device_release	0x474e7a	doc	device-lost free (30 slots + RTs)
+loop_tick	0x47be92	probe	clock -> poll -> N sims -> render; busy-spins ~43k calls/s
+clock_ms	0x47be2f	probe	QPC ms clock (1 call site; lockstep replaces it)
+input_poll	0x47b73c	probe	DInput -> held mask 0x73dddd0 (1 call site)
+sim_a	0x4536cb	probe	sim step A + the button ring (edges 0x73dddd4/6)
+sim_b	0x49966a	probe	sim step B
+render	0x4547ab	probe	the frame (EndScene + Present inside)
+perspective_fov	0x4a3ee8	doc	D3DXMatrixPerspectiveFovRH (19 callers)
+quad2d	0x404efc	doc	2D quad into 0x605208 (640-wide virtual space)
+quad2d_mirror	0x404e61	doc	mirrored 2D quad
+quad2d_unscaled	0x404e98	doc	unscaled 2D quad
+quad2d_flush	0x405354	doc	flush the 2D batch
+quad2d_states	0x49b425	doc	2D render states
+exp_gauge	0x4072f5	doc	EXP gauge (hand-built fan)
+tex_load	0x47193c	doc	UI/sprite texture loader (colorkey, slot, path, w, h)
+tex_load_mesh	0x471b24	doc	mesh texture loader (slot, path)
+d3dx_tex_from_mem	0x4cd30e	doc	D3DXCreateTextureFromFileInMemoryEx (static D3DX)
+glyph_atlas	0x47cf22	doc	generated glyph atlas
+archive_read	0x4346bf	doc	bmpdata.bin / lnkdatas.bin lookup
+reload_textures	0x472f5d	doc	boot / device-reset texture reload
+field_walker	0x4552d0	doc	field sprite walker
+billboard_leaf	0x45a56f	doc	billboard builder
+title_build	0x49a43d	port	title menu rows -> codes 0x9643358[8], count 0x9643510
+title_unlock_mask	0x49a324	port	bit0 cleared save, bit1 + clear item
+title_logic	0x49a59e	port	title menu logic
+title_render	0x49c644	port	title menu render
+title_picker_filter	0x49b4f4	port	NG+/Survival bank filter
+new_game_plus	0x4864fd	doc	NG+ carry-over
+camera_pose	0x441c3e	doc	eye from target/yaw/R/H, room clamp
+camera_view	0x40120c	doc	LookAtRH -> 0x73de29c
+billboard_basis	0x4424e7	doc	billboard matrix 0x438cdf8
+house_camera	0x45bbf9	doc	house camera step + projection
+house_freeroam_tick	0x48670f	doc	house free roam (camera cycle on Button 4)
+pause_open	0x452911	doc	ESC -> pause
+rand	0x5041f6	probe	retail rand (state 0x6023a0)
+load_start_a	0x452cde	probe	loader handshake -> worker 0x45293d
+load_worker_a	0x45293d	probe	worker thread (cdecl, plain ret)
+load_start_b	0x452d07	probe	loader handshake -> worker 0x452aab
+load_worker_b	0x452aab	probe	worker thread
+event_standee	0x46bf38	doc	dialogue standees
+haggle_decide	0x460672	port	haggle accept/counter (reads 0x730b588, 0x5c6bb8)

@@ -25,7 +25,13 @@ extern "C" {
 
 void exec_init(struct lua_State *L);          // bind the Lua state + init the queue (call in lh_init)
 void exec_push_main(struct lua_State *L);      // push the mod.main closure
+enum { EXEC_EV_FRAME, EXEC_EV_RENDER_PRE, EXEC_EV_RENDER_POST, EXEC_EV_TICK, EXEC_EV_PRESENT, EXEC_EV_N };
 void exec_push_on_frame(struct lua_State *L);  // push the mod.on_frame closure
+void exec_push_on_ev(struct lua_State *L, int ev);  // mod.on_tick / mod.on_present
+void exec_push_on_render(struct lua_State *L); // mod.on_render(pre, post)
+void exec_on_ev_c(int ev, RmlJobFn fn, void *user); // native: any event list
+void exec_on_present(void);                    // d3d8_wrap Present (engine thread)
+uint32_t exec_tick(void);                      // sim_a calls since armed (game ticks)
 
 void exec_defer_mod(const char *name, const char *dir, const char *init_path);  // Lua mod init at the first frame
 void exec_defer_native(const char *name, RmlModInitFn init);    // native RmlModInit at the first frame

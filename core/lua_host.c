@@ -20,6 +20,9 @@
 #include "config.h"
 #include "edition.h"
 #include "d3d8_wrap.h"
+#include "input.h"
+#include "lockstep.h"
+#include "sym.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -64,6 +67,7 @@ static int l_mod_log(lua_State *L) {
 }
 
 static int l_frame(lua_State *L) { lua_pushnumber(L, exec_frame()); return 1; }
+static int l_tick(lua_State *L)  { lua_pushnumber(L, exec_tick()); return 1; }
 static int l_presents(lua_State *L) { lua_pushnumber(L, d3dw_presents()); return 1; }
 // mod.screen.shot(path) — the back buffer of the NEXT Present as a 24-bit BMP (engine thread only).
 // Returns true if queued; the file exists once mod.screen.presents() has advanced.
@@ -96,11 +100,18 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     mem_push_lua(L);                         lua_setfield(L, -2, "mem");      // guarded memory
     gb_push_lua(L);                          lua_setfield(L, -2, "game");     // game bindings (S2+)
     exec_push_main(L);                       lua_setfield(L, -2, "main");     // run on the main thread
-    exec_push_on_frame(L);                   lua_setfield(L, -2, "on_frame"); // per-tick callback
+    exec_push_on_frame(L);                   lua_setfield(L, -2, "on_frame"); // per rendered frame (render entry)
+    exec_push_on_render(L);                  lua_setfield(L, -2, "on_render");// (pre, post) around render
+    exec_push_on_ev(L, EXEC_EV_TICK);        lua_setfield(L, -2, "on_tick");  // after each sim_a (game tick)
+    exec_push_on_ev(L, EXEC_EV_PRESENT);     lua_setfield(L, -2, "on_present");// before each Present
     hooks_push_table(L);                     lua_setfield(L, -2, "hook");     // chained hook registry
     lua_pushstring(L, edition_tag());        lua_setfield(L, -2, "edition");  // "en-1.108" / "unknown"
     lua_pushstring(L, edition_packaging());  lua_setfield(L, -2, "packaging");// "steam" / "unpacked"
-    lua_pushcfunction(L, l_frame);           lua_setfield(L, -2, "frame");    // ticks since armed
+    lua_pushcfunction(L, l_frame);           lua_setfield(L, -2, "frame");    // rendered frames since armed
+    lua_pushcfunction(L, l_tick);            lua_setfield(L, -2, "tick");     // game ticks since armed
+    input_push_lua(L);                       lua_setfield(L, -2, "input");
+    sym_push_lua(L);                         lua_setfield(L, -2, "sym");      // named retail symbols    // keys / mouse / pad filter
+    ls_install_lua(L, lua_gettop(L));                                         // mod.lockstep
     lua_newtable(L);
     lua_pushcfunction(L, l_shot);            lua_setfield(L, -2, "shot");
     lua_pushcfunction(L, l_presents);        lua_setfield(L, -2, "presents");
@@ -255,7 +266,9 @@ int lh_init(void) {
     mem_install_lua(g_L);       // the shared mod.mem table
     gb_finalize_lua(g_L);       // the shared mod.game table (bindings registered before this)
     exec_init(g_L);             // the main-thread executor (mod.main / mod.on_frame)
-    hooks_init(g_L);            // the chained hook registry (mod.hook.entry / typed / remove)
+    hooks_init(g_L);
+    input_install_lua(g_L);     // the shared mod.input table
+    sym_install_lua(g_L);       // the shared mod.sym table            // the chained hook registry (mod.hook.entry / typed / remove)
     config_lua_init(g_L);       // the mod.config factory (mod.toml [config] schema + rml_mods.cfg)
 
     ml_log("[lua] LuaJIT up (%s, JIT off, FFI on)", LUAJIT_VERSION);
