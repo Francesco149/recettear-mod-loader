@@ -18,7 +18,7 @@
 #define VA_PROJECT     0x490d29u   // world → 640×480 virtual (out[0..2]), cdecl; sole caller 0x490c78
 
 enum { PT_POINTLIST = 1, PT_LINELIST, PT_LINESTRIP, PT_TRIANGLELIST, PT_TRIANGLESTRIP, PT_TRIANGLEFAN };
-enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R' };
+enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F' };
 
 static int   g_on;
 static float g_vw, g_h;      // retail's view (game px): view_w × game_h
@@ -54,7 +54,7 @@ static int    g_cur;
 static uint8_t g_rule_tex[MAX_RULES];           // per rule: the bound texture matches (recomputed on SetTexture)
 extern const char rml_hud_default[];
 
-static int glob(const char *p, const char *s) {   // '*' only
+static int glob(const char *p, const char *s) {   // '*' any run, '#' one digit
     if (!s) return 0;
     while (*p) {
         if (*p == '*') {
@@ -63,7 +63,7 @@ static int glob(const char *p, const char *s) {   // '*' only
             for (; *s; s++) if (glob(p, s)) return 1;
             return 0;
         }
-        if (*p != *s) return 0;
+        if (*p == '#' ? !(*s >= '0' && *s <= '9') : *p != *s) return 0;
         p++; s++;
     }
     return *s == 0;
@@ -77,7 +77,8 @@ static void parse_rules(const char *txt, const char *src) {
         if (k >= sizeof line) k = sizeof line - 1;
         memcpy(line, l, k); line[k] = 0;
         l = e ? e + 1 : NULL;
-        char *c = strchr(line, '#'); if (c) *c = 0;
+        for (char *c = line; *c; c++)   // a comment: '#' at the start or after a blank ('#' inside a path = a digit)
+            if (*c == '#' && (c == line || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; break; }
         char g[24], side[4], tex[80], kw[8] = ""; float x0, y0, x1, y1;
         if (sscanf(line, "%23s %3s %79s %f %f %f %f %7s", g, side, tex, &x0, &y0, &x1, &y1, kw) < 7) continue;
         if (g_nrule >= MAX_RULES) break;
@@ -86,7 +87,7 @@ static void parse_rules(const char *txt, const char *src) {
         if (gi == g_ngroup) { if (g_ngroup >= MAX_GROUPS) continue; strcpy(g_gname[g_ngroup++], g); }
         rule_t *r = &g_rule[g_nrule++];
         r->group = gi; r->side = (char)(side[0] & ~0x20);
-        if (r->side != A_LEFT && r->side != A_RIGHT) r->side = A_CENTRE;
+        if (r->side != A_LEFT && r->side != A_RIGHT && r->side != A_STRETCH && r->side != A_COVER) r->side = A_CENTRE;
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
@@ -266,8 +267,26 @@ static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         }
         int fill = g_tex_kind != 3 || (uhi - ulo) * g_tex_w < 32.0f;
         int screen = ylo <= 0.5f && yhi >= g_h - 0.5f;
-        if (fill || g_fullbg) act = A_STRETCH;
+        const rule_t *r = (!fill && g_nrule) ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
+        if (r && (r->side == A_STRETCH || r->side == A_COVER)) act = r->side;
+        else if (fill || g_fullbg) act = A_STRETCH;
         else if (screen && !g_margins_used) g_need_clear = 1;
+    }
+    if (act == A_COVER) {   // scale to the full width, crop rows evenly (v about its centre): no distortion
+        if (g_uv_off >= 0 && (uint32_t)g_uv_off + 8 <= stride) {
+            float vlo = 1e30f, vhi = -1e30f;
+            for (uint32_t i = 0; i < n; i++) {
+                float vv = *(float *)(v + i * stride + g_uv_off + 4);
+                if (vv < vlo) vlo = vv;
+                if (vv > vhi) vhi = vv;
+            }
+            float vc = (vlo + vhi) * 0.5f, vh = (vhi - vlo) * 0.5f / g_sx;
+            for (uint32_t i = 0; i < n; i++) {
+                float *vv = (float *)(v + i * stride + g_uv_off + 4);
+                *vv = vc + (*vv < vc ? -vh : vh);
+            }
+        }
+        act = A_STRETCH;
     }
     if (act == A_CENTRE && !full && g_nrule) {
         const rule_t *r = match(lo * kx, ylo * ky, hi * kx, yhi * ky);

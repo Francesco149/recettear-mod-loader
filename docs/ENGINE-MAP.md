@@ -59,7 +59,10 @@ Full write-up: `../openrecet/docs/findings/widescreen-2d-and-projection.md` (S4)
   `0x438cc18/1c`. Glyph text: one SetTexture + quad + flush per glyph (`0x47ca05`, generated textures).
   `0x5cbc04/08` readers: the finding's list (14 functions).
 - HUD widgets are atlas plates: `bmp/item_win.tga` (money / day dial, merchant level, floor name), `hpmp_base.tga` /
-  `hpmp_exp.tga` (party), `map.bmp` (marker), `data_win.tga` (button hints) — table `profiles/en-1.108/hud.txt`.
+  `hpmp_exp.tga` (party), `data_win.tga` (button hints) — table `profiles/en-1.108/hud.txt`. Minimap `0x407cac`:
+  `map.bmp` only, right-anchored by retail (origin x = 620 − 16·W, y = 432 − 16·H; grows leftward). Event standees
+  `bmp/ivent/NNname_NN.tga` (512 px, hang off the 4:3 column). Title backdrop `title_bg2.bmp` = 640×840 in a 1024²
+  texture, a 640×480 window scrolled down by the title render `0x49c644` (no columns past 640).
   Full-screen fades = `bmp/system.bmp` pieces stretched; pictures = one quad over (0,0)–(640,480). [probe]
 - Scene RT `0x73de648`/`0x73de630` at `0x5cbc04/08` (transitions, radial blur, pause background, composited by
   `0x454191` with full-screen quads); blur RT fixed 1280×256 [doc + probe].

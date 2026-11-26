@@ -22,7 +22,7 @@ the showcase screenshots exist (S12).
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
-| S9 | HD textures | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; lame = test bench, not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact |
+| S9 | HD textures + wide pictures | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; lame = test bench, not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
@@ -76,6 +76,26 @@ Deviations / moved:
 - `backend=d3d8` gets the same remap (it lives in the D3D8 wrapper) but no letterbox around it.
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
+
+## S4.1 result (2026-11-26) — owner feedback on the S4 build
+
+Owner tried the shortcut with `aspect=fill`: fill + UI layouts mostly fine. Fixed / added:
+- **Minimap split** (half shifted right, unjoined): the S4 `marker` key was a 16-px `map.bmp` tile at x 572 (just the
+  room under the player on 1F), whose follower rect dragged nearby tiles only. Retail right-anchors the whole minimap
+  (`0x407cac`, ENGINE-MAP) → one keyless rule: every `map.bmp` quad moves R. Checked on dungeon0-floors-save 1F–3F.
+- **Dialogue standees at the screen edges** (`bmp/ivent/NNname_NN.tga` + the emote marks `giku` / `tameiki`): L / R
+  by their centre (a 290–350 band stays C), so the picture is cut by the real screen edge as at 4:3, not by the 4:3
+  column. The table glob gained `#` = one digit (a comment now needs `#` at line start or after a blank).
+- **Title backdrop full width**: table action `F` (cover: full width, rows cropped evenly, no distortion) for
+  `title_bg2.bmp` (640 wide, nothing to reveal) + `S` (stretch) for its `title_waku.tga` frame. Soft at 21:9 (~1.75×
+  zoom): the outpainted picture is the S9 experiment.
+- **unlock-menu 0.2** (owner decision: "unlock the main menu regardless of saves"): 8 rows always; NG+ / Survival
+  from any slot, an empty slot = a fresh start (`../recettear-mods/docs/mods/unlock-menu.md`).
+- Gates: `wide.lua` 6/6, `gfx.lua` 14/14, `hooks.lua` 11/11 (fresh run; 10/11 when run after `gfx.lua` in the same run:
+  the entry observer on input_poll sees 0 hits after the lose_device test — to look at in S5), `rml det
+  market-buy-display` 640×480 vs 854×480 fill IDENTICAL (RNG `754817b6`).
+- Owner's first launch was slow, later ones normal: likely the play copy's files being new on disk (cold file cache,
+  Defender's first scan of the copied exe / data / d3d8.dll) — not measured; the loader has no first-run-only work.
 
 ## S3 result (2026-11-26)
 

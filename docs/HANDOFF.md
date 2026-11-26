@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-26, S4 done)
+## Where we are (2026-11-26, S4 + S4.1 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -29,7 +29,8 @@ Per SESSIONS.md S5. Notes from S4:
 - Owner checks due: the S4 sheets (`/mnt/ephemeral/recettear-mod-loader/s4-sheets/s4-*.png`), and a feel check on
   cutestation: `tools/win_steam.py feel --cfg display=borderless scale=2 aspect=fill --secs 600`
   (borderless 1080p 2×, widescreen, alt-tab, F10).
-- Open owner decision still: unlock-menu option (b).
+- unlock-menu decision taken (owner): menu unlocked regardless of saves (0.2, empty slot = fresh NG+ / Survival).
+- S4.1 (owner feedback) landed: minimap whole, standees at the edges, title backdrop cover — SESSIONS "S4.1 result".
 
 ## Owner's desktop shortcut (2026-11-26)
 
