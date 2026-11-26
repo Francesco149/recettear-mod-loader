@@ -15,7 +15,7 @@ the showcase screenshots exist (S12).
 |---|---|---|---|
 | S0 ✅ | Design | both repos, DESIGN / ENGINE-MAP / SESSIONS / MOD-FORMAT draft, mod specs | owner review |
 | S1 ✅ | Loader boots | [L] fork sotes core (`core/UPSTREAM.md`), `flake.nix`, `d3d8.dll` passthrough proxy, Direct3DCreate8 bring-up, edition hash (Steam + unpacked), LuaJIT + `examples/hello`, crash log, cfg; `tools/rml up/lua/shot/log/down` (wine, own prefix per run, Xvfb) | hello logs on BOTH exes under wine; title reached (screenshot looked at); no proxy ⇒ identical |
-| S2 | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
+| S2 ✅ | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
 | S3 | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
 | S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
@@ -41,6 +41,29 @@ wine attach only (SteamStub needs a Steam client); on cutestation via Steam: ful
 (HANDOFF "Steam exe on cutestation"). Deviation: `on_frame` hooks render `0x4547ab`,
 not the loop tick (busy-spins ~40k calls/s — ENGINE-MAP). Not done (moved): the ImGui snapshot pipeline
 (`ui.cpp`) → S3 with the DX9 backend; flake carries no ImGui build yet.
+
+## S2 result (2026-11-26)
+
+Gate: `rml det market-buy-display --mods hello --end-at 1640 --also-dump 300,900` → IDENTICAL ✅ (0 diffs at
+3 dumps, all per-60-tick hashes equal); unlock-menu ✅ with two documented deviations (below); NG+ save loads
+with no mod ✅; `tests/lua/hooks.lua` 11/11 ✅; native ABI 1.1 ✅ (native_hello). Lockstep reproduces rhost's RNG
+trajectory on `market-buy-display` (openrecet in-process-retail-host.md §13); record → replay verified
+(xdotool keys into Xvfb).
+
+Built: `core/callsite` (E8 redirects; the loader's own engine hooks all use it — the MinHook frame hook is
+gone), executor events, `core/input`, `core/lockstep`, `core/sym` + `tools/symgen.py`, `mod.game.title/save/
+scene`, `rml tap/test/det/diffdump`, `--movie/--record`. Mods now init at CreateDevice (the title rows are
+built before tick 1).
+
+Deviations / moved:
+- unlock-menu `@fresh` shows **7** rows, not 8: LOAD GAME stays hidden with no save (retail rule; a LOAD with
+  nothing to load is no feature). 8 rows with any save.
+- **Survival from a non-cleared save is not offered**: retail's Survival confirm re-checks GAME_MODE 3 on the
+  source bank; bypassing it means editing the save (invariant 8). NG+ from any save works. Option (b) (a fresh
+  NG+ / Survival with no source bank) still needs the owner's decision + RE of `0x4864fd` / `0x49d55c`.
+- Host unit tests (sotes `core/test/`) not forked: the real-exe `rml test` covers the registry instead.
+- Movies carry pad masks + ESC only; mouse / raw keys (S6–S7 input mods) are not recorded yet.
+- Steam exe + cutestation: not re-run this session (wine attach path unchanged; RAM still provisional).
 
 ## Risks to watch
 

@@ -3,17 +3,17 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-26, S1 done)
+## Where we are (2026-11-26, S2 done)
 
-- `nix develop --command make -C core` → `build/d3d8.dll` (proxy: wraps IDirect3D8 + device, forwards the rest
-  to `system32\d3d8.dll` or `rml_loader.cfg chain=`). Bring-up inside the first `Direct3DCreate8`: edition by
-  FNV-1a-64 of the live `.text` (`en-1.108`), cfg, LuaJIT, `mods\` scan, frame hook on render `0x4547ab`,
-  dev server. Provenance of the forked sotes core: [core/UPSTREAM.md](../core/UPSTREAM.md).
-- `tools/rml up R --mods hello [--exe steam] [--save SHA] [--no-proxy]`, `ping/lua/wait/shot/log/down/ls`
-  (wine, own prefix + Xvfb per run under `/mnt/ephemeral/recettear-mod-loader/`). `rml shot` = the back
-  buffer (look at it).
-- Examples: `examples/hello` (Lua), `examples/native_hello` (C, `make -C examples/native_hello`);
-  `tests/mods/bad_init`, `bad_frame` (isolation).
+- `nix develop --command make -C core` → `build/d3d8.dll`. Bring-up inside the first `Direct3DCreate8`: edition
+  hash, `mod.sym` code hashes (before any patch), lockstep (if `lockstep=1`), call-site redirects on the loop's
+  render / sim_a / poll (/ clock), WndProc subclass, Lua, `mods\` scan; mods init when CreateDevice returns.
+- Mod API 1.1 (MOD-FORMAT.md ✅ rows): hooks (entry / typed / callsite), on_tick / on_render / on_present,
+  `mod.input`, `mod.sym`, `mod.lockstep`, `mod.game.title/save/scene`; native `RmlApi` appended the same.
+- `tools/rml`: `up R [--mods a,b] [--save SHA|PATH] [--movie SCEN|PATH] [--record] [--end-at F --dump-at F]`,
+  `ping/lua/wait/tap/test/shot/log/down/ls`, `det` (render-only gate), `diffdump`. Runs under
+  `/mnt/ephemeral/recettear-mod-loader/` (wine, own prefix + Xvfb per run).
+- `../recettear-mods/mods/unlock-menu` — the first real mod (S2 result in SESSIONS.md).
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
@@ -27,12 +27,17 @@ queue a job in the rhost runner (`C:\orc-rhost\queue\<id>.job.ps1`, interactive 
 or a bare exe launch stops at Steam's launch-option chooser (two launch entries) and needs a click. Remove
 our files afterwards. RAM on that box still provisional (memslammer).
 
-## Next: S2 — hooks, symbols, input, lockstep
+## Next: S3 — graphics backend
 
-Per SESSIONS.md S2. Notes from S1:
-- The forked hook registry (`mod.hook.entry/typed`) is in but only the Tier-1 native path is exercised
-  (native_hello on `0x47b73c`); S2 adds the tests (sotes `core/test/` harnesses not forked yet).
-- `on_tick` = sim_a `0x4536cb`; `on_render` pre/post = `0x4547ab` entry/exit; the lockstep clock = `0x47be2f`
+Per SESSIONS.md S3. Notes from S2:
+- `rml det` is the backend's correctness gate too (state must not care which API draws it): it compares mod
+  sets today — add a per-side `--cfg` (backend=d3d8 vs d3d9) in S3. Re-calibrate (`rml det --calibrate --also-dump 300,900`) if a new
+  environmental slot shows up; heap/COM pointer diffs are already reported apart.
+- Present is wrapped in `core/d3d8_wrap.c` (`exec_on_present`, shots); S3 replaces the device side.
+- Owner decision still open: unlock-menu option (b) (fresh NG+ / Survival without a source save).
+- A Steam-exe / cutestation re-run of hello + unlock-menu is due (recipe above; RAM still provisional).
+
+## S2 notes (reference)
+- `on_tick` = sim_a `0x4536cb` post; `on_render` = render `0x4547ab` pre/post; clock `0x47be2f`
   (tick math in `../openrecet/docs/findings/winmain-and-bootstrap.md` "Dispatch order").
-- The game pauses its loop on `WM_ACTIVATE` inactive (`0x73dfca0`): under Xvfb (no WM) it stays active; a
-  keepactive like sotes' may be needed on a real desktop for `rml` on cutestation.
+- The game pauses its loop on `WM_ACTIVATE` inactive (`0x73dfca0`): `keepactive=1` (or lockstep) hides it.

@@ -117,14 +117,26 @@ pass, `0x45bbf9`, not all 19 sites).
 
 | callback | where | rate |
 |---|---|---|
-| `mod.on_frame` | render `0x4547ab` entry (S1; the loop tick `0x47be92` busy-spins ~40k calls/s, ENGINE-MAP) | one per rendered frame (60 Hz; none while paused) |
-| `mod.on_tick` | `sim_a 0x4536cb` exit | exactly one per game tick (60 Hz, ×(speed+1)) |
-| `mod.on_render(pre, post)` | `0x4547ab` entry / exit | one per rendered frame |
-| `mod.on_present` | our Present wrapper | per present (incl. interpolated frames) |
+| mod init (`init.lua`, `RmlModInit`) | the game's `CreateDevice` returning (main thread; window + device up, before the boot scene builds the title rows) | once |
+| `mod.on_frame` / `mod.on_render(pre, post)` | render `0x4547ab`'s one call site (`0x47bf50`), pre / post | one per rendered frame (60 Hz; none while paused) |
+| `mod.on_tick` | sim_a `0x4536cb`'s one call site (`0x47bf25`), post | one per game tick (60 Hz, ×(speed+1)) |
+| `mod.on_present` | our Present wrapper | per present (incl. interpolated frames later) |
 | `mod.main(fn)` | next `on_frame` | queue |
+
+All engine hooks of the loader itself are **call-site redirects** (`core/callsite.h`): the loop's single
+calls to the clock, the poll, sim_a and render are rewritten to per-site thunks (pre / post / skip); the
+functions' own bytes stay untouched, so mods can still MinHook their entries (both coexist — tested).
 
 `on_tick` is the only place a mod may change sim state; render-only mods use `on_render` / camera
 overrides and are held to invariant 10.
+
+### Lockstep (S2, `core/lockstep.h`)
+
+`lockstep=1` makes a run a pure function of (save, movie, seed) — openrecet's rhost recipe inside the game
+process: virtual clock on the clock's call site (one sim + one render per loop tick), deferred loader workers,
+virtualized time imports, seeded RNG, movie masks instead of the poll (openrecet's flat-trace format, so its
+scenarios replay here). Proven: same RNG trajectory as rhost on `market-buy-display`. `rml det` builds
+invariant 10 on it.
 
 ### Input layer
 

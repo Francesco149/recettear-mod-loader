@@ -35,6 +35,12 @@ from decompile/docs only, **[?]** unknown / to RE.
   IDA 55446).
 - Asset loads run on `CreateThread` workers (engine-quirks §119) → texture hooks may fire off-thread.
 
+- Call sites the loader redirects (all single, `rml` logs them): clock `0x47be9e`, poll `0x47becd`, sim_a
+  `0x47bf25`, render `0x47bf50`. The held mask `0x73dddd0` is OR-filled by the poll and cleared after each
+  render; sim_a derives pressed `0x73dddd4` / repeat `0x73dddd6` from it (openrecet engine-quirks §89) — so a
+  filter on the poll's post is complete. [probe]
+- Boot order: CreateDevice → the boot scene builds the title rows → loop tick 1. Mods init at CreateDevice. [probe]
+
 ## Projection / 2D
 
 - Projection: `D3DXMatrixPerspectiveFovRH 0x4a3ee8`, 19 callers, aspect literal 4/3 at 18; near 1.0; far
@@ -78,6 +84,9 @@ Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` build
 - Rows: 0 NEW GAME (bit0 clear) · 5 NEW GAME (bit0 set) · 4 NG+ (bit0) · 6 SURVIVAL (mask == 3) · 1 LOAD
   (any occupied) · 7 ENCYCLOPEDIA · 8 SURVIVAL SCORE (`0x56e5788` ≠ 0 or bit0) · 2 OPTIONS · 3 EXIT.
   mask = 3 + a save ⇒ exactly 8 rows (5 4 6 1 7 8 2 3).
+- Call sites: unlock scan ← build `0x49a46a` (only caller); picker filter ← `0x49b0b1`, `0x49b33c`. Picker
+  confirm: NG+ checks occupancy only; Survival re-checks GAME_MODE 3 + the clear-item byte
+  (`../openrecet/docs/findings/title-survival-RE.md` "NG+ / Survival picker"). [probe]
 - Logic `0x49a59e`, render `0x49c644`; cursor `0x9643540`; sub-page `0x9643524` (1 picker, 2 options,
   3 encyclopedia, 4 records); fade `0x9643520`; dispatch at select-count 15. Codes 4/6 → picker filter
   `0x49b4f4` (GAME_MODE 3 + `0x96432f4`) and `0x964354c = 1` (NG+/Survival flag).
@@ -109,6 +118,8 @@ Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` build
 
 ## Named retail state
 
+Exposed as `mod.sym` (`tools/symgen.py` → `core/gen/recet_syms.c`: the functions named in
+`profiles/en-1.108/functions.tsv`, body-hash-verified at bring-up, + every typed vars.json entry).
 `../openrecet/tools/drive/vars.json` — 300+ named globals (scene `0x438b1c0`, dlg, pause, stage, day,
 gold, merchant level, options, actors table `0x76b970 + i·0xba4`, …), most probe-validated. The binding
 generator (S2) imports it.

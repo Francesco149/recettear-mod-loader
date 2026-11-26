@@ -1,4 +1,4 @@
-# Testing (plan — S0)
+# Testing
 
 | layer | what | where |
 |---|---|---|
@@ -12,3 +12,17 @@
 
 Saves: openrecet's probe saves (`tests/scenarios/*/_saves`, `tools/drive/SAVES.md`) + `@fresh`; never committed.
 Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) + what to look for.
+
+## Commands (S2)
+
+- `tools/rml test R tests/lua/hooks.lua` — hook registry / executor / input / symbols on the real exe (11 checks).
+- `tools/rml tap R "D . A .*60 ~"` — rd-style input injected through the pad filter (one token per tick).
+- `tools/rml up R --movie SCEN|PATH [--end-at F --dump-at F,..]` — lockstep replay of an openrecet flat trace
+  (its `savefile` is staged); `--record` records the real input (lockstep, realtime) to `<run>/record.jsonl`.
+- `tools/rml det [MOVIE] --mods X [--base Y] --end-at F [--also-dump F,..]` — the render-only gate: the same
+  movie with and without X, sparse dumps diffed outside `tests/lockstep/volatile.txt`; heap/COM pointer
+  diffs (both values in non-exe mappings) are listed apart and don't fail it. `--calibrate` (no `--mods`) runs
+  the base twice and adds every diff to the volatile set. Both sides run in ONE run dir (`det`): the game keeps
+  its path in memory.
+- Lockstep fidelity: `market-buy-display` under the loader matches rhost's RNG trajectory (openrecet
+  `docs/findings/in-process-retail-host.md` §13).
