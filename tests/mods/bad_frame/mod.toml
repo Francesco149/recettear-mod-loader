@@ -1,0 +1,5 @@
+[mod]
+id = "bad_frame"
+
+[loader]
+api = "1.0"

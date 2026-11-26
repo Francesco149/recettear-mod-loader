@@ -1,0 +1,5 @@
+[mod]
+id = "bad_init"
+
+[loader]
+api = "1.0"

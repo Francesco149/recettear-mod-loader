@@ -17,7 +17,7 @@ target_games = ["recettear_steam_en_1108"]
 render_only  = true        # NEW: held to the lockstep gate (no sim-state change)
 
 [loader]
-api          = "0.1"
+api          = "1.0"
 min_version  = "0.1.0"
 
 [config.fov]               # schema → mod.config + the launcher + native options pages
@@ -32,11 +32,14 @@ label = "Field of view"
 | namespace | contents | S |
 |---|---|---|
 | `mod.log/name/dir/config` | logging, identity, settings | S1 |
-| `mod.edition` | `recettear_steam_en_1108` | S1 |
+| `mod.edition`, `mod.packaging` | `"en-1.108"` (hash of the live `.text`) / `"unknown"`; `"steam"` \| `"unpacked"` | S1 |
+| `mod.on_frame(fn)`, `mod.main(fn)`, `mod.frame()` | per rendered frame (render `0x4547ab` entry); one-shot queue; frames since armed | S1 |
+| `mod.screen.shot(path)`, `mod.screen.presents()` | back buffer of the next Present → 24-bit BMP; Present count | S1 |
+| `mod.hook.entry/typed/remove` (forked, untested here until S2) | sotes registry as-is | S1 (S2 verifies) |
 | `mod.mem` | guarded `u8..f64/bytes/cstr/ptr` r/w, `scan`, `alloc` | S2 |
 | `mod.sym` | `va(name)`, `info`, `find`, `name_at` (hash-verified) | S2 |
 | `mod.hook` | `entry(va, fn)` (Tier-1), `typed(va, "sig", {pre, post, replace})` (Tier-2), `callsite(site_va, fn)` | S2 |
-| `mod.on_frame/on_tick/on_render/on_present`, `mod.main` | executor | S2 |
+| `mod.on_tick/on_render/on_present` | executor | S2 |
 | `mod.input` | `key(vk)`, `mouse()` {x,y,dx,dy,buttons,wheel}, `capture(bool)`, `pad()` (real mask), `consume(bits)`, `inject(bits)`, `PAD.*` names | S2 |
 | `mod.gfx` | `display()` / `set_display{mode,w,h,scale,vsync,fps,aspect,hud_anchor}`, `refresh_rate()`, `on_device_reset` | S3–S4 |
 | `mod.assets` | `replace(path, file)`, `transform(path_glob, fn(rgba,w,h,path))`, `reload(path)`, `extract(path)` (bytes from the user's archives), `setup` | S8–S9 |

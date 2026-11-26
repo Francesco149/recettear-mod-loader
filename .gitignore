@@ -7,3 +7,4 @@ _save.dat
 *.dds
 __pycache__/
 result
+examples/*/*.dll

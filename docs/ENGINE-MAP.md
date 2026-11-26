@@ -24,7 +24,9 @@ from decompile/docs only, **[?]** unknown / to RE.
 
 ## Main loop / timing
 
-- Loop: PeekMessage idle → tick `0x47be92` (when not paused) / WaitMessage. [doc]
+- Loop: PeekMessage idle → tick `0x47be92` (when not paused) / WaitMessage. [doc] The tick is **not** one call
+  per frame: it busy-spins (no `Sleep`) in the last ~3.3 ms of each 16.67 ms budget — ~43k calls/s measured
+  under wine (S1, `rml`). Per-frame work hooks render `0x4547ab` (single caller = the tick) instead. [probe]
 - Tick: clock `0x47be2f` (QPC ms, `timeGetTime` fallback); frame table `0x5cbc58` = {50,100,150,250,500}
   thirds-of-ms (60/30/20/12/6 FPS); input poll `0x47b73c` when Δ ≥ 16.67 ms; under budget → `Sleep`;
   else `sim_a 0x4536cb` + `sim_b 0x49966a` × (speed+1), then render `0x4547ab` once. [doc, rhost-proven

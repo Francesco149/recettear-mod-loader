@@ -1,0 +1,16 @@
+[mod]
+id = "hello"
+name = "Hello"
+version = "0.1.0"
+description = "Smoke test: logs at init, then every 600 ticks (~10 s)."
+render_only = true
+
+[loader]
+api = "1.0"
+
+[config.every]
+type = "int"
+default = 600
+min = 60
+max = 36000
+label = "Log every N ticks"

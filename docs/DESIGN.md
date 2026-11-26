@@ -46,7 +46,7 @@ access guarded; crash-resilient log; single instance + clean unload; every mod c
    ├─ Hook registry    ── MinHook, one trampoline per VA → ordered per-mod chain;
    │                      Tier-1 observers / Tier-2 typed (FFI)      (sotes core, reused)
    │                      + call-site redirection (E8 rewrite) where a function-start hook is unsafe
-   ├─ Executor         ── engine-thread callbacks: on_frame (loop) / on_tick (sim 60 Hz) /
+   ├─ Executor         ── engine-thread callbacks: on_frame (render) / on_tick (sim 60 Hz) /
    │                      on_render (pre/post) / on_present; mod.main queue (sotes core, reused)
    ├─ Input layer      ── WndProc subclass (mouse, raw keys: the game has no mouse at all)
    │                      + pad-mask filter after the game's poll (mods consume / inject buttons)
@@ -117,9 +117,9 @@ pass, `0x45bbf9`, not all 19 sites).
 
 | callback | where | rate |
 |---|---|---|
-| `mod.on_frame` | main loop tick `0x47be92` entry | every loop iteration (≥ 60 Hz) |
+| `mod.on_frame` | render `0x4547ab` entry (S1; the loop tick `0x47be92` busy-spins ~40k calls/s, ENGINE-MAP) | one per rendered frame (60 Hz; none while paused) |
 | `mod.on_tick` | `sim_a 0x4536cb` exit | exactly one per game tick (60 Hz, ×(speed+1)) |
-| `mod.on_render(pre, post)` | `0x4547ab` | one per rendered frame |
+| `mod.on_render(pre, post)` | `0x4547ab` entry / exit | one per rendered frame |
 | `mod.on_present` | our Present wrapper | per present (incl. interpolated frames) |
 | `mod.main(fn)` | next `on_frame` | queue |
 

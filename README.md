@@ -13,10 +13,11 @@ pages look like the game's own menus.
 Mods built on it: **[recettear-mods](../recettear-mods)** (unlock-menu, display, free camera, first
 person, wardrobe, HD textures).
 
-## Status — S0 (design)
+## Status — S1 (loader boots)
 
-Design, engine map and session plan are written; no code yet. Start a session from
-[`docs/HANDOFF.md`](docs/HANDOFF.md) → [`docs/SESSIONS.md`](docs/SESSIONS.md).
+`d3d8.dll` proxy + LuaJIT + native mods come up in retail Recettear (Steam EN 1.108, checked under wine on
+the unpacked exe). No player-facing mods yet. Build: `nix develop --command make -C core`; run:
+`tools/rml up R --mods hello`. Next sessions: [`docs/SESSIONS.md`](docs/SESSIONS.md).
 
 ## Layout (planned)
 

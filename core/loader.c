@@ -1,0 +1,213 @@
+// core/loader.c — Recettear Mod Loader host (proxy d3d8.dll).
+//
+// The game imports d3d8.dll directly (both the Steam exe and the Steamless-unpacked one), so Windows
+// loads THIS from the game dir.  Two phases:
+//
+//   DllMain        logging + the crash tracer only.  On the Steam exe the imports resolve inside
+//                  SteamStub's `.bind` entry, BEFORE it decrypts .text: never read/hash/hook code here.
+//   bring-up       the game's first Direct3DCreate8 (device-creation fn 0x47ac6a, main thread, once;
+//                  the ini is read and the window exists; no texture or frame yet).  Load the real
+//                  d3d8 (or `chain=`), detect the edition, read the cfg, start Lua, scan mods\, arm the
+//                  executor (tick hook) and the dev server, then hand the game a wrapped factory.
+//
+// The other d3d8 exports forward to the real DLL through asm jump thunks (no signature needed).
+//
+//   nix develop --command make -C core        # -> ../build/d3d8.dll
+//
+// Install: d3d8.dll beside the exe (+ mods\).  Log: rml.log beside the exe.
+#define CINTERFACE
+#include <windows.h>
+#include <d3d8.h>
+
+#include "loader_internal.h"
+#include "lua_host.h"
+#include "executor.h"
+#include "config.h"
+#include "mem.h"
+#include "native_bridge.h"
+#include "devserver.h"
+#include "edition.h"
+#include "d3d8_wrap.h"
+#include "crashlog.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdarg.h>
+
+char        g_gamedir[MAX_PATH];   // our dir (= game dir), trailing '\'
+static char g_logpath[MAX_PATH];
+
+// ml_log is called from several threads (main, dev server).  It re-opens the file per line (survives a
+// crash), so serialize the append.
+static CRITICAL_SECTION g_log_cs;
+static int              g_log_cs_init;
+
+void ml_log(const char *fmt, ...) {
+    if (g_log_cs_init) EnterCriticalSection(&g_log_cs);
+    FILE *f = fopen(g_logpath, "a");
+    if (f) {
+        va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
+        fputc('\n', f); fclose(f);
+    }
+    if (g_log_cs_init) LeaveCriticalSection(&g_log_cs);
+}
+
+// ── the real d3d8 ────────────────────────────────────────────────────────────
+typedef IDirect3D8 *(WINAPI *PFN_Create8)(UINT);
+static HMODULE g_real;
+static const char *const FWD_NAMES[] = { "ValidatePixelShader", "ValidateVertexShader", "DebugSetMute",
+                                         "Direct3D8EnableMaximizedWindowedModeShim" };
+#define NFWD (sizeof FWD_NAMES / sizeof FWD_NAMES[0])
+void *g_fwd_ptr[NFWD] asm("rml_fwd_ptr");
+
+// Load the system d3d8 by full path (or rml_loader.cfg `chain=` — another proxy such as DXVK's or
+// ReShade's, relative to the game dir or absolute).  Idempotent.  Called from the first export call
+// (never DllMain: LoadLibrary under the loader lock).
+static int g_cfg_loaded;
+static void cfg_once(void) { if (!g_cfg_loaded) { g_cfg_loaded = 1; config_load(g_gamedir); } }
+
+static HMODULE load_real(void) {
+    if (g_real) return g_real;
+    cfg_once();
+    char path[MAX_PATH] = "";
+    const char *chain = config_get_str("chain", "");
+    if (chain && *chain) {
+        if (chain[1] == ':' || chain[0] == '\\') _snprintf(path, MAX_PATH, "%s", chain);
+        else _snprintf(path, MAX_PATH, "%s%s", g_gamedir, chain);
+    } else {
+        UINT n = GetSystemDirectoryA(path, MAX_PATH);
+        _snprintf(path + n, MAX_PATH - n, "\\d3d8.dll");
+    }
+    g_real = LoadLibraryA(path);
+    ml_log("[d3d] real d3d8: %s -> %p", path, (void *)g_real);
+    if (g_real)
+        for (unsigned i = 0; i < NFWD; i++) g_fwd_ptr[i] = (void *)GetProcAddress(g_real, FWD_NAMES[i]);
+    return g_real;
+}
+void rml_fwd_resolve(void) asm("rml_fwd_resolve");
+void rml_fwd_resolve(void) { load_real(); }
+
+// Jump thunks for the exports we don't wrap: resolve once (registers preserved), then tail-jump with
+// the caller's stack untouched.  A missing target returns 0 (E_FAIL-ish for the HRESULT ones).
+#define FWD_THUNK(i, name)                                   \
+    __asm__(".text\n.globl _rml_fwd_" #name "\n"             \
+            "_rml_fwd_" #name ":\n"                          \
+            "  cmpl $0, rml_fwd_ptr+" #i "*4\n"              \
+            "  jne 1f\n"                                     \
+            "  pushal\n  call rml_fwd_resolve\n  popal\n"    \
+            "  cmpl $0, rml_fwd_ptr+" #i "*4\n"              \
+            "  jne 1f\n"                                     \
+            "  movl $0x80004005, %eax\n  ret\n"              \
+            "1:\n  jmp *rml_fwd_ptr+" #i "*4\n");
+FWD_THUNK(0, ValidatePixelShader)
+FWD_THUNK(1, ValidateVertexShader)
+FWD_THUNK(2, DebugSetMute)
+FWD_THUNK(3, Direct3D8EnableMaximizedWindowedModeShim)
+// NB: a missing-target `ret` cannot pop stdcall args; only reachable if the system d3d8 lacks the
+// export, which no Windows/wine d3d8 does.
+
+// ── mods ─────────────────────────────────────────────────────────────────────
+// Native mod: mods\<name>.dll exporting RmlModInit.  Probe the export without running its DllMain
+// (DONT_RESOLVE_DLL_REFERENCES), then load for real and defer RmlModInit to the first tick.
+static int load_native(const char *filename) {
+    char full[MAX_PATH];
+    _snprintf(full, MAX_PATH, "%smods\\%s", g_gamedir, filename);
+    HMODULE probe = LoadLibraryExA(full, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    if (!probe) { ml_log("[loader] native FAILED mods\\%s (err %lu)", filename, GetLastError()); return 0; }
+    int has_init = GetProcAddress(probe, RML_MOD_INIT_NAME) != NULL;
+    FreeLibrary(probe);
+    if (!has_init) { ml_log("[loader] SKIP mods\\%s — no %s export (not a mod-API DLL)", filename, RML_MOD_INIT_NAME); return 0; }
+    HMODULE m = LoadLibraryExA(full, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!m) { ml_log("[loader] native FAILED mods\\%s (err %lu)", filename, GetLastError()); return 0; }
+    FARPROC pf = GetProcAddress(m, RML_MOD_INIT_NAME);
+    RmlModInitFn init = NULL;
+    if (pf) memcpy(&init, &pf, sizeof init);
+    if (!init) return 0;
+    exec_defer_native(filename, init);
+    ml_log("[loader] native mods\\%s -> %p (RmlModInit deferred to the first frame)", filename, (void *)m);
+    return 1;
+}
+
+// Lua mod: mods\<name>\init.lua, run on the engine thread at the first frame.
+static int load_lua_dir(const char *dirname) {
+    char init[MAX_PATH], moddir[MAX_PATH];
+    _snprintf(moddir, MAX_PATH, "%smods\\%s", g_gamedir, dirname);
+    _snprintf(init, MAX_PATH, "%s\\init.lua", moddir);
+    if (GetFileAttributesA(init) == INVALID_FILE_ATTRIBUTES) return 0;
+    exec_defer_mod(dirname, moddir, init);
+    return 1;
+}
+
+static void scan_mods(int *nn, int *nl) {
+    char pat[MAX_PATH];
+    WIN32_FIND_DATAA fd;
+    _snprintf(pat, MAX_PATH, "%smods\\*", g_gamedir);
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) { ml_log("[loader] no mods\\ folder — loader services only"); return; }
+    do {
+        const char *nm = fd.cFileName;
+        if (!strcmp(nm, ".") || !strcmp(nm, "..")) continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) *nl += load_lua_dir(nm);
+        else {
+            size_t n = strlen(nm);
+            if (n > 4 && !_stricmp(nm + n - 4, ".dll")) *nn += load_native(nm);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+// ── bring-up (first Direct3DCreate8, main thread) ────────────────────────────
+static int g_up;
+
+static void bring_up(void) {
+    g_up = 1;
+    DWORD t0 = GetTickCount();
+    cfg_once();
+    mem_init();
+    int known = edition_detect();
+    ml_log("[loader] bring-up on thread %lu — edition %s (%s)", (unsigned long)GetCurrentThreadId(), edition_tag(),
+           edition_packaging());
+    if (!config_get_bool("enabled", 1)) { ml_log("[loader] enabled=0 — pure passthrough"); return; }
+    if (lh_init() != 0) ml_log("[loader] Lua host down — Lua mods skipped, native still load");
+    int nn = 0, nl = 0;
+    scan_mods(&nn, &nl);
+    if (known && exec_bringup()) {
+        ml_log("[loader] executor armed — %d native + %d Lua mod(s) init on the first frame", nn, nl);
+    } else {
+        ml_log("[loader] executor NOT armed (%s) — running %d native + %d Lua mod(s) now, no on_frame",
+               known ? "tick hook failed" : "unknown edition", nn, nl);
+        exec_run_deferred_inline();
+    }
+    devserver_start();
+    ml_log("[loader] bring-up done in %lu ms", (unsigned long)(GetTickCount() - t0));
+}
+
+__declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
+    if (!load_real()) return NULL;
+    PFN_Create8 create = (PFN_Create8)(void *)GetProcAddress(g_real, "Direct3DCreate8");
+    if (!create) { ml_log("[d3d] real Direct3DCreate8 missing"); return NULL; }
+    if (!g_up) bring_up();
+    IDirect3D8 *real = create(sdk);
+    ml_log("[d3d] Direct3DCreate8(%u) -> %p", sdk, (void *)real);
+    return config_get_bool("enabled", 1) ? d3dw_wrap_factory(real) : real;
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(h);
+        InitializeCriticalSection(&g_log_cs); g_log_cs_init = 1;
+        GetModuleFileNameA(h, g_gamedir, MAX_PATH); g_gamedir[MAX_PATH - 1] = 0;
+        char *bs = strrchr(g_gamedir, '\\');
+        if (bs) bs[1] = 0; else g_gamedir[0] = 0;
+        _snprintf(g_logpath, MAX_PATH, "%srml.log", g_gamedir);
+        crashlog_init(g_logpath);
+        char host[MAX_PATH] = "";
+        GetModuleFileNameA(NULL, host, MAX_PATH);
+        ml_log("[loader] %s %s — attach host=%s packaging=%s pid=%lu", RML_ML_NAME, RML_ML_VERSION, host,
+               edition_packaging(), (unsigned long)GetCurrentProcessId());
+    } else if (reason == DLL_PROCESS_DETACH) {
+        if (reserved == NULL) lh_shutdown();   // explicit FreeLibrary only (process exit: loader-lock unsafe)
+        if (g_real && reserved == NULL) FreeLibrary(g_real);
+    }
+    return TRUE;
+}

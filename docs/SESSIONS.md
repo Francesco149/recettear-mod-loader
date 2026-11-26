@@ -13,8 +13,8 @@ the showcase screenshots exist (S12).
 
 | # | Session | Output | Gate |
 |---|---|---|---|
-| S0 | Design | both repos, DESIGN / ENGINE-MAP / SESSIONS / MOD-FORMAT draft, mod specs | owner review |
-| S1 | Loader boots | [L] fork sotes core (`core/UPSTREAM.md`), `flake.nix`, `d3d8.dll` passthrough proxy, Direct3DCreate8 bring-up, edition hash (Steam + unpacked), LuaJIT + `examples/hello`, crash log, cfg; `tools/rml up/lua/shot/log/down` (wine, own prefix per run, Xvfb) | hello logs on BOTH exes under wine; title reached (screenshot looked at); no proxy ⇒ identical |
+| S0 ✅ | Design | both repos, DESIGN / ENGINE-MAP / SESSIONS / MOD-FORMAT draft, mod specs | owner review |
+| S1 ✅ | Loader boots | [L] fork sotes core (`core/UPSTREAM.md`), `flake.nix`, `d3d8.dll` passthrough proxy, Direct3DCreate8 bring-up, edition hash (Steam + unpacked), LuaJIT + `examples/hello`, crash log, cfg; `tools/rml up/lua/shot/log/down` (wine, own prefix per run, Xvfb) | hello logs on BOTH exes under wine; title reached (screenshot looked at); no proxy ⇒ identical |
 | S2 | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
 | S3 | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
@@ -31,6 +31,16 @@ Order rationale: S1–S2 make everything testable and land the cheapest PoC (unl
 path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to configure it); camera work
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) and HD textures (S9) share the asset layer; S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S1 result (2026-11-26)
+
+Gate: hello logs + title screenshot on the unpacked exe under wine ✅; native `RmlModInit` example + Tier-1 hook
+add/remove ✅; a mod erroring at init / in on_frame is logged + isolated, the game runs on ✅; vanilla vs
+proxy-without-mods reach the same title (visual; exact state identity = S2 `rml det`) ✅. **Steam exe under
+wine: attach only** — SteamStub stops at "Application load error 5:0000065434" without a Steam client, so
+the Steam bring-up check moved to the human queue (HANDOFF). Deviation: `on_frame` hooks render `0x4547ab`,
+not the loop tick (busy-spins ~40k calls/s — ENGINE-MAP). Not done (moved): the ImGui snapshot pipeline
+(`ui.cpp`) → S3 with the DX9 backend; flake carries no ImGui build yet.
 
 ## Risks to watch
 
