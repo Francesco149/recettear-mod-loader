@@ -72,7 +72,7 @@ local co = coroutine.create(function()
   post(0x204, 2, xy(300, 200)); frames(2)                                       -- right button down
   for i = 1, 5 do post(0x200, 2, xy(300 + 20 * i, 200)); frames(1) end           -- drag right 100 px
   post(0x205, 0, xy(400, 200)); frames(5)
-  check('right-drag turns', math.abs(fc.yaw) > 0.5, ('yaw %.3f'):format(fc.yaw))
+  check('right-drag right turns +yaw (owner: drag direction)', fc.yaw > 0.5, ('yaw %.3f'):format(fc.yaw))
   post(0x200, 0, xy(500, 200)); frames(5)                                       -- move without a button
   local y1 = fc.yaw
   frames(5)
