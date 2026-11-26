@@ -255,8 +255,9 @@ def cmd_up(a):
                 cfg["movie"] = "movie.jsonl"
             if a.record:
                 cfg["record"] = "record.jsonl"
-            if a.volatile:
-                shutil.copy(a.volatile, os.path.join(d, "volatile.txt"))
+            vol = a.volatile or (VOLATILE if os.path.exists(VOLATILE) else None)
+            if vol:
+                shutil.copy(vol, os.path.join(d, "volatile.txt"))
                 cfg["volatile"] = "volatile.txt"
         for kv in a.cfg or []:
             k, _, v = kv.partition("=")
