@@ -138,39 +138,61 @@ int wide_take_clear(long rects[8]) {
 
 static int pre_persp(uint32_t *regs, void *user) {
     (void)user;
+    if (!g_on) return 0;
     float *aspect = (float *)(uintptr_t)(regs[RML_R_ESP] + 8);
     if (fabsf(*aspect - 4.0f / 3.0f) < 1e-4f) *aspect = (float)g_gfx.game_w / (float)g_gfx.game_h;
     return 0;
 }
 static void post_project(uint32_t *regs, void *user) {
     (void)user;
+    if (!g_on) return;
     float *out = *(float **)(uintptr_t)regs[RML_R_ESP];
     if (out) { out[0] = 320.0f + (out[0] - 320.0f) * g_sx; g_census[7]++; }
 }
 
-void wide_install(void) {
-    assets_install();
+static int g_rules_loaded, g_nsites, g_oksites, g_okp;
+static uintptr_t g_psite;
+
+void wide_configure(void) {
     g_on = g_gfx.game_w > g_gfx.view_w;
-    if (!g_on) return;
     g_vw = (float)g_gfx.view_w; g_h = (float)g_gfx.game_h;
     g_ox = (float)(g_gfx.game_w - g_gfx.view_w) * 0.5f;
-    g_sx = (float)g_gfx.game_w / g_vw;
-    const char *bg = config_get_str("fullbg", "auto");
-    g_fullbg = !bg ? BG_AUTO : !_stricmp(bg, "stretch") ? BG_STRETCH : !_stricmp(bg, "cover") ? BG_COVER
-             : !_stricmp(bg, "pillar") ? BG_PILLAR : BG_AUTO;
+    g_sx = g_vw > 0 ? (float)g_gfx.game_w / g_vw : 1.0f;
+    if (g_on && !g_rules_loaded) { load_rules(); g_rules_loaded = 1; }
+    if (!g_on) { g_need_clear = 0; g_covered = 0; }
+    ml_log("[wide] %s: aspect %.4f: view %dx%d in target %dx%d (offset %.1f, stretch %.4f); projection sites %d/%d, "
+           "marker site 0x%08x %s; full-width images %s; hud %d%%; clip2d %d", g_on ? "ON" : "off",
+           (double)g_gfx.game_w / g_gfx.game_h, g_gfx.view_w, g_gfx.game_h, g_gfx.game_w, g_gfx.game_h, (double)g_ox,
+           (double)g_sx, g_oksites, g_nsites, (unsigned)g_psite, g_okp ? "ok" : "FAILED",
+           (const char *[]){"auto", "pillarboxed", "cover", "stretched"}[g_fullbg], (int)(g_hud * 100 + 0.5f), g_clip);
+}
+
+void wide_set_opts(int fullbg, int hud, int clip) {
+    if (fullbg >= 0 && fullbg <= BG_STRETCH) g_fullbg = fullbg;
+    if (hud >= 0) g_hud = (float)(hud > 100 ? 100 : hud) / 100.0f;
+    if (clip >= 0) g_clip = clip != 0;
+}
+int wide_fullbg(void) { return g_fullbg; }
+int wide_hud(void) { return (int)(g_hud * 100 + 0.5f); }
+int wide_parse_fullbg(const char *bg) {
+    return !bg ? -1 : !_stricmp(bg, "stretch") ? BG_STRETCH : !_stricmp(bg, "cover") ? BG_COVER
+         : !_stricmp(bg, "pillar") ? BG_PILLAR : !_stricmp(bg, "auto") ? BG_AUTO : -1;
+}
+
+void wide_install(void) {
+    assets_install();
+    int bg = wide_parse_fullbg(config_get_str("fullbg", "auto"));
+    g_fullbg = bg < 0 ? BG_AUTO : bg;
     int hud = config_get_int("hud", 100);
     g_hud = (float)(hud < 0 ? 0 : hud > 100 ? 100 : hud) / 100.0f;
     g_clip = config_get_bool("clip2d", 1);
-    load_rules();
+    // the hooks always go in (a no-op while the picture is 4:3), so the aspect can change live (mod.gfx.apply)
     uintptr_t sites[64];
-    int n = cs_find_calls(VA_PERSPECTIVE, sites, 64), ok = 0;
-    for (int i = 0; i < n && i < 64; i++) ok += cs_add_c(sites[i], pre_persp, NULL, NULL, -10) != 0;
-    uintptr_t ps = cs_unique_site(VA_PROJECT);
-    int okp = ps && cs_add_c(ps, NULL, post_project, NULL, -10);
-    ml_log("[wide] aspect %.4f: view %dx%d in target %dx%d (offset %.1f, stretch %.4f); projection sites %d/%d, "
-           "marker site 0x%08x %s; full-width images %s; hud %d%%; clip2d %d", (double)g_gfx.game_w / g_gfx.game_h,
-           g_gfx.view_w, g_gfx.game_h, g_gfx.game_w, g_gfx.game_h, (double)g_ox, (double)g_sx, ok, n, (unsigned)ps,
-           okp ? "ok" : "FAILED", (const char *[]){"auto", "pillarboxed", "cover", "stretched"}[g_fullbg], (int)(g_hud * 100 + 0.5f), g_clip);
+    g_nsites = cs_find_calls(VA_PERSPECTIVE, sites, 64);
+    for (int i = 0; i < g_nsites && i < 64; i++) g_oksites += cs_add_c(sites[i], pre_persp, NULL, NULL, -10) != 0;
+    g_psite = cs_unique_site(VA_PROJECT);
+    g_okp = g_psite && cs_add_c(g_psite, NULL, post_project, NULL, -10);
+    wide_configure();
 }
 
 static uint32_t g_fvf, g_hist_fvf[16], g_hist_n[16][4];
@@ -466,4 +488,4 @@ void wide_frame(void) {
     }
 }
 
-void wide_reload_rules(void) { if (g_on) load_rules(); }
+void wide_reload_rules(void) { load_rules(); g_rules_loaded = 1; }

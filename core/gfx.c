@@ -10,6 +10,8 @@
 #include "gfx.h"
 #include "config.h"
 #include "loader_internal.h"
+#include "wide.h"
+#include "d3d9_shim.h"
 
 #define DAT_HWND     0x73dfc7cu
 #define DAT_SCREEN_W 0x5cbc04u
@@ -93,48 +95,30 @@ static void geometry(int ow, int oh) {
     g_gfx.aspect = (float)g_gfx.game_w / (float)g_gfx.game_h;
 }
 
-void gfx_bringup(int backend9) {
-    memset(&g_gfx, 0, sizeof g_gfx);
-    HWND h = (HWND)(uintptr_t)*(volatile uint32_t *)DAT_HWND;
-    g_gfx.backend = backend9 ? 9 : 8;
-    g_gfx.retail_w = (int)*(volatile uint32_t *)DAT_SCREEN_W;
-    g_gfx.retail_h = (int)*(volatile uint32_t *)DAT_SCREEN_H;
-    g_gfx.retail_windowed = *(volatile uint32_t *)DAT_WINMODE == 1;
-    if (g_gfx.retail_w <= 0 || g_gfx.retail_h <= 0) { g_gfx.retail_w = 640; g_gfx.retail_h = 480; }
+// What the user asked for (rml_loader.cfg at bring-up, mod.gfx.apply later); resolve() turns it into g_gfx.
+typedef struct { int display; int w, h; int scale; float aspect; int vsync; int refresh; } Want;   // vsync -1 = retail
+static Want g_want, g_pending;
+static int  g_has_pending;
 
-    const char *d = config_get_str("display", "retail");
-    g_gfx.display = str_is(d, "windowed") ? GFX_WINDOWED : str_is(d, "borderless") ? GFX_BORDERLESS
-                  : str_is(d, "exclusive") || str_is(d, "fullscreen") ? GFX_EXCLUSIVE : GFX_RETAIL;
-    int touched = g_gfx.display != GFX_RETAIL;
-    if (g_gfx.display == GFX_RETAIL) g_gfx.display = g_gfx.retail_windowed ? GFX_WINDOWED : GFX_EXCLUSIVE;
-    if (!backend9 && g_gfx.display == GFX_BORDERLESS) {
-        ml_log("[gfx] borderless needs backend=d3d9 (letterbox) — d3d8 stretches the 4:3 frame to the monitor");
-    }
-
-    int w = config_get_int("width", 0), hh = config_get_int("height", 0);
-    if (w > 0 && hh > 0) { g_gfx.out_w = w; g_gfx.out_h = hh; touched = 1; }
+static void resolve(HWND h, int touched) {
+    int backend9 = g_gfx.backend == 9;
+    g_gfx.display = g_want.display == GFX_RETAIL ? (g_gfx.retail_windowed ? GFX_WINDOWED : GFX_EXCLUSIVE) : g_want.display;
+    int ow, oh;
+    if (g_want.w > 0 && g_want.h > 0) { ow = g_want.w; oh = g_want.h; }
     else if (g_gfx.display == GFX_BORDERLESS) {
-        RECT mon; monitor_rect(h, &mon); g_gfx.out_w = mon.right - mon.left; g_gfx.out_h = mon.bottom - mon.top;
-    } else if (g_gfx.display == GFX_EXCLUSIVE && touched) {
+        RECT mon; monitor_rect(h, &mon); ow = mon.right - mon.left; oh = mon.bottom - mon.top;
+    } else if (g_gfx.display == GFX_EXCLUSIVE && g_want.display != GFX_RETAIL) {
         DEVMODEA dm; memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
-        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm)) { g_gfx.out_w = (int)dm.dmPelsWidth; g_gfx.out_h = (int)dm.dmPelsHeight; }
-        else { g_gfx.out_w = g_gfx.retail_w; g_gfx.out_h = g_gfx.retail_h; }
-    } else { g_gfx.out_w = g_gfx.retail_w; g_gfx.out_h = g_gfx.retail_h; }
-
-    g_gfx.scale = backend9 ? config_get_int("scale", 1) : 1;
+        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm)) { ow = (int)dm.dmPelsWidth; oh = (int)dm.dmPelsHeight; }
+        else { ow = g_gfx.retail_w; oh = g_gfx.retail_h; }
+    } else { ow = g_gfx.retail_w; oh = g_gfx.retail_h; }
+    g_gfx.scale = backend9 ? g_want.scale : 1;
     if (g_gfx.scale < 1) g_gfx.scale = 1;
     if (g_gfx.scale > 4) g_gfx.scale = 4;
-    if (!backend9 && config_get_int("scale", 1) != 1) ml_log("[gfx] scale needs backend=d3d9 — ignored");
-    g_want_aspect = parse_aspect(config_get_str("aspect", "4:3"));
-    geometry(g_gfx.out_w, g_gfx.out_h);
-
-    const char *v = config_get_str("vsync", "retail");
-    g_gfx.vsync = str_is(v, "on") || str_is(v, "1") ? 1 : str_is(v, "off") || str_is(v, "0") ? 0
-                : g_gfx.display == GFX_EXCLUSIVE;
-    g_gfx.refresh = config_get_int("refresh", 0);
-    g_gfx.depth24 = backend9 && !str_is(config_get_str("depth", "d24s8"), "retail");
-    g_gfx.menubar = config_get_bool("menubar", 0);
-    g_gfx.overlay = backend9 && config_get_bool("overlay", 1);
+    g_want_aspect = g_want.aspect;
+    geometry(ow, oh);
+    g_gfx.vsync = g_want.vsync >= 0 ? g_want.vsync : g_gfx.display == GFX_EXCLUSIVE;
+    g_gfx.refresh = g_want.refresh;
 
     // retail's window is untouched when nothing asks for a change (pure retail = identical window)
     if (touched || !g_gfx.menubar || g_gfx.scale != 1) {
@@ -159,6 +143,73 @@ void gfx_bringup(int backend9) {
     *(volatile uint32_t *)DAT_SCREEN_W = (uint32_t)g_gfx.view_w;
     *(volatile uint32_t *)DAT_SCREEN_H = (uint32_t)g_gfx.game_h;
 }
+
+static int parse_display(const char *d) {
+    return str_is(d, "windowed") ? GFX_WINDOWED : str_is(d, "borderless") ? GFX_BORDERLESS
+         : str_is(d, "exclusive") || str_is(d, "fullscreen") ? GFX_EXCLUSIVE : GFX_RETAIL;
+}
+static int parse_vsync(const char *v) {
+    return str_is(v, "on") || str_is(v, "1") ? 1 : str_is(v, "off") || str_is(v, "0") ? 0 : -1;
+}
+
+void gfx_bringup(int backend9) {
+    memset(&g_gfx, 0, sizeof g_gfx);
+    HWND h = (HWND)(uintptr_t)*(volatile uint32_t *)DAT_HWND;
+    g_gfx.backend = backend9 ? 9 : 8;
+    g_gfx.retail_w = (int)*(volatile uint32_t *)DAT_SCREEN_W;
+    g_gfx.retail_h = (int)*(volatile uint32_t *)DAT_SCREEN_H;
+    g_gfx.retail_windowed = *(volatile uint32_t *)DAT_WINMODE == 1;
+    if (g_gfx.retail_w <= 0 || g_gfx.retail_h <= 0) { g_gfx.retail_w = 640; g_gfx.retail_h = 480; }
+
+    g_want.display = parse_display(config_get_str("display", "retail"));
+    if (!backend9 && g_want.display == GFX_BORDERLESS)
+        ml_log("[gfx] borderless needs backend=d3d9 (letterbox) — d3d8 stretches the 4:3 frame to the monitor");
+    g_want.w = config_get_int("width", 0); g_want.h = config_get_int("height", 0);
+    if (g_want.w <= 0 || g_want.h <= 0) g_want.w = g_want.h = 0;
+    int touched = g_want.display != GFX_RETAIL || g_want.w > 0;
+    g_want.scale = config_get_int("scale", 1);
+    if (!backend9 && g_want.scale != 1) ml_log("[gfx] scale needs backend=d3d9 — ignored");
+    g_want.aspect = parse_aspect(config_get_str("aspect", "4:3"));
+    g_want.vsync = parse_vsync(config_get_str("vsync", "retail"));
+    g_want.refresh = config_get_int("refresh", 0);
+    g_gfx.depth24 = backend9 && !str_is(config_get_str("depth", "d24s8"), "retail");
+    g_gfx.menubar = config_get_bool("menubar", 0);
+    g_gfx.overlay = backend9 && config_get_bool("overlay", 1);
+    resolve(h, touched);
+}
+
+// ── live apply (mod.gfx.apply) ──
+int gfx_request(const GfxReq *q) {
+    if (g_gfx.backend != 9 || !shim9_active()) return 0;   // the live path is the shim's Reset; d3d8 = restart
+    Want w = g_has_pending ? g_pending : g_want;
+    if (q->display >= 0) w.display = q->display;
+    if (q->w >= 0) { w.w = q->w; w.h = q->h; }
+    if (q->scale > 0) w.scale = q->scale;
+    if (q->set_aspect) w.aspect = q->aspect;
+    if (q->vsync >= -1) w.vsync = q->vsync;
+    if (q->refresh >= 0) w.refresh = q->refresh;
+    g_pending = w; g_has_pending = 1;
+    shim9_fake_lost();   // retail's own lost-device path: free RTs → Reset (gfx_apply_pending) → reload
+    ml_log("[gfx] request: display %d size %dx%d scale %d aspect %.4f vsync %d refresh %d — via retail's Reset",
+           w.display, w.w, w.h, w.scale, (double)w.aspect, w.vsync, w.refresh);
+    return 1;
+}
+int gfx_pending(void) { return g_has_pending; }
+
+void gfx_apply_pending(void) {
+    if (!g_has_pending) return;
+    g_has_pending = 0;
+    g_want = g_pending;
+    resolve((HWND)(uintptr_t)*(volatile uint32_t *)DAT_HWND, 1);
+    wide_configure();
+}
+
+int gfx_parse_display(const char *s) { return parse_display(s); }
+int gfx_parse_vsync(const char *s) { return parse_vsync(s); }
+float gfx_parse_aspect(const char *s) { return parse_aspect(s); }
+float gfx_want_aspect(void) { return g_want.aspect; }
+int gfx_want_display(void) { return g_want.display; }
+void gfx_want_size(int *w, int *h) { *w = g_want.w; *h = g_want.h; }
 
 void gfx_fix_pp8(void *p) {
     D3DPRESENT_PARAMETERS *pp = (D3DPRESENT_PARAMETERS *)p;

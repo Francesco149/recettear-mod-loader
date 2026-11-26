@@ -102,6 +102,97 @@ static int l_gfx(lua_State *L) {
     return 1;
 }
 
+// mod.gfx.apply{display=, width=, height=, scale=, aspect=, vsync=, refresh=, fullbg=, hud=} — live graphics settings.
+// fullbg / hud apply at once; the rest go through retail's Reset path (d3d9; on the next frames).  Returns
+// ok, "live" | "reset" | err.  Strings as in rml_loader.cfg (core/gfx.h); width = height = 0 = the mode's default.
+static int l_gfx_apply(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    GfxReq q = { -1, -1, -1, -1, -2, -1, 0, 0 };
+    int need_reset = 0;
+    lua_getfield(L, 1, "display");
+    if (lua_isstring(L, -1)) { q.display = gfx_parse_display(lua_tostring(L, -1)); need_reset = 1; }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "width"); lua_getfield(L, 1, "height");
+    if (lua_isnumber(L, -2) && lua_isnumber(L, -1)) { q.w = (int)lua_tointeger(L, -2); q.h = (int)lua_tointeger(L, -1); need_reset = 1; }
+    lua_pop(L, 2);
+    lua_getfield(L, 1, "scale");
+    if (lua_isnumber(L, -1)) { q.scale = (int)lua_tointeger(L, -1); need_reset = 1; }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "aspect");
+    if (lua_isstring(L, -1)) { q.set_aspect = 1; q.aspect = gfx_parse_aspect(lua_tostring(L, -1)); need_reset = 1; }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "vsync");
+    if (lua_isboolean(L, -1)) { q.vsync = lua_toboolean(L, -1); need_reset = 1; }
+    else if (lua_isstring(L, -1)) { q.vsync = gfx_parse_vsync(lua_tostring(L, -1)); need_reset = 1; }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "refresh");
+    if (lua_isnumber(L, -1)) { q.refresh = (int)lua_tointeger(L, -1); need_reset = 1; }
+    lua_pop(L, 1);
+    int fb = -1, hud = -1;
+    lua_getfield(L, 1, "fullbg");
+    if (lua_isstring(L, -1)) fb = wide_parse_fullbg(lua_tostring(L, -1));
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "hud");
+    if (lua_isnumber(L, -1)) hud = (int)lua_tointeger(L, -1);
+    lua_pop(L, 1);
+    if (fb >= 0 || hud >= 0) wide_set_opts(fb, hud, -1);
+    if (need_reset && !gfx_request(&q)) { lua_pushnil(L); lua_pushstring(L, "needs backend=d3d9 (restart to apply)"); return 2; }
+    lua_pushboolean(L, 1); lua_pushstring(L, need_reset ? "reset" : "live");
+    return 2;
+}
+// mod.gfx.modes() — the adapter's display modes {w, h, hz} (32-bit, distinct, sorted); mod.gfx.monitor() — the game
+// window's monitor {w, h, hz} (the desktop mode); mod.gfx.wanted() — what was asked {display, width, height, aspect, fullbg, hud}
+static int l_gfx_modes(lua_State *L) {
+    lua_newtable(L);
+    DEVMODEA dm; int n = 0, seen[256][3], ns = 0;
+    for (DWORD i = 0; ; i++) {
+        memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
+        if (!EnumDisplaySettingsA(NULL, i, &dm)) break;
+        if (dm.dmBitsPerPel != 32) continue;
+        int dup = 0;
+        for (int k = 0; k < ns; k++)
+            if (seen[k][0] == (int)dm.dmPelsWidth && seen[k][1] == (int)dm.dmPelsHeight && seen[k][2] == (int)dm.dmDisplayFrequency) dup = 1;
+        if (dup || ns >= 256) continue;
+        seen[ns][0] = (int)dm.dmPelsWidth; seen[ns][1] = (int)dm.dmPelsHeight; seen[ns][2] = (int)dm.dmDisplayFrequency; ns++;
+        lua_newtable(L);
+        lua_pushinteger(L, dm.dmPelsWidth); lua_setfield(L, -2, "w");
+        lua_pushinteger(L, dm.dmPelsHeight); lua_setfield(L, -2, "h");
+        lua_pushinteger(L, dm.dmDisplayFrequency); lua_setfield(L, -2, "hz");
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+}
+static int l_gfx_monitor(lua_State *L) {
+    HWND h = (HWND)(uintptr_t)*(volatile uint32_t *)0x73dfc7cu;
+    MONITORINFOEXA mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY);
+    DEVMODEA dm; memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
+    lua_newtable(L);
+    if (m && GetMonitorInfoA(m, (MONITORINFO *)&mi)) {
+        lua_pushinteger(L, mi.rcMonitor.right - mi.rcMonitor.left); lua_setfield(L, -2, "w");
+        lua_pushinteger(L, mi.rcMonitor.bottom - mi.rcMonitor.top); lua_setfield(L, -2, "h");
+        if (EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) { lua_pushinteger(L, dm.dmDisplayFrequency); lua_setfield(L, -2, "hz"); }
+    }
+    return 1;
+}
+static int l_gfx_wanted(lua_State *L) {
+    static const char *const DISP[] = { "retail", "windowed", "borderless", "exclusive" };
+    static const char *const BG[] = { "auto", "pillar", "cover", "stretch" };
+    int w, h; gfx_want_size(&w, &h);
+    lua_newtable(L);
+    lua_pushstring(L, DISP[gfx_want_display() & 3]); lua_setfield(L, -2, "display");
+    lua_pushinteger(L, w); lua_setfield(L, -2, "width");
+    lua_pushinteger(L, h); lua_setfield(L, -2, "height");
+    float a = gfx_want_aspect();
+    char buf[32];
+    if (a == 0) strcpy(buf, "4:3"); else if (a < 0) strcpy(buf, "fill"); else _snprintf(buf, sizeof buf, "%.4f", (double)a);
+    lua_pushstring(L, buf); lua_setfield(L, -2, "aspect");
+    lua_pushstring(L, BG[wide_fullbg() & 3]); lua_setfield(L, -2, "fullbg");
+    lua_pushinteger(L, wide_hud()); lua_setfield(L, -2, "hud");
+    lua_pushboolean(L, gfx_pending()); lua_setfield(L, -2, "pending");
+    return 1;
+}
+
 // mod.screen.draws([filter [, raw]]) — widescreen: last frame's 2D quads {path, kind, act, x0, y0, x1, y1} (virtual 640×480).
 // Consecutive quads with the same texture + action are merged into one entry (bbox, n) unless `raw`.  filter: path
 // substring.
@@ -188,6 +279,12 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_draws);           lua_setfield(L, -2, "draws");
     lua_pushcfunction(L, l_reload_hud);      lua_setfield(L, -2, "reload_hud");
     lua_setfield(L, -2, "screen");
+    lua_newtable(L);                                                          // mod.gfx (S5): live settings
+    lua_pushcfunction(L, l_gfx_apply);       lua_setfield(L, -2, "apply");
+    lua_pushcfunction(L, l_gfx_modes);       lua_setfield(L, -2, "modes");
+    lua_pushcfunction(L, l_gfx_monitor);     lua_setfield(L, -2, "monitor");
+    lua_pushcfunction(L, l_gfx_wanted);      lua_setfield(L, -2, "wanted");
+    lua_setfield(L, -2, "gfx");
 
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in
     // rml_mods.cfg.  Built by the embedded factory (CONFIG_LUA).  get/set/schema; nil if the factory

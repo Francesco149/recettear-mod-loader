@@ -20,7 +20,12 @@ extern "C" {
 #endif
 
 int  wide_active(void);                  // the real target is wider than retail's 4:3 view
-void wide_install(void);                 // main thread, bring-up (after gfx geometry): the call-site hooks
+void wide_install(void);                 // main thread, bring-up (after gfx geometry): the call-site hooks (always) + configure
+void wide_configure(void);               // (re)compute from g_gfx: on/off, offsets (live aspect change: gfx_apply_pending)
+void wide_set_opts(int fullbg, int hud, int clip);   // live: fullbg 0 auto 1 pillar 2 cover 3 stretch; hud 0..100; < 0 = keep
+int  wide_fullbg(void);
+int  wide_hud(void);
+int  wide_parse_fullbg(const char *s);   // -1 unknown
 
 // D3D8 wrapper plumbing (core/d3d8_wrap.c)
 void wide_set_fvf(uint32_t fvf);

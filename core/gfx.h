@@ -64,6 +64,22 @@ void gfx_bringup(int backend9);
 // window mode / interval / refresh (on d3d9 the shim builds the real params from g_gfx).
 void gfx_fix_pp8(void *pp8);
 
+// Live apply (S5, mod.gfx.apply): fields < 0 (vsync < -1) = keep; vsync -1 = retail; w = h = 0 = the mode's default
+// size.  Stored as pending + the device made lost (d3d9 only; returns 0 on d3d8 = needs a restart): retail's own
+// lost-device path frees its RTs and calls Reset, where gfx_apply_pending() (d3d8_wrap's Reset, before
+// gfx_fix_pp8) resolves the new geometry, restyles the window, rewrites 0x5cbc04/08 and reconfigures the
+// widescreen remap; retail's reload then recreates its RTs at the new size.
+typedef struct { int display, w, h, scale, vsync, refresh, set_aspect; float aspect; } GfxReq;
+int   gfx_request(const GfxReq *q);
+int   gfx_pending(void);
+void  gfx_apply_pending(void);
+int   gfx_parse_display(const char *s);   // GFX_* (GFX_RETAIL for unknown)
+int   gfx_parse_vsync(const char *s);     // 1 / 0 / -1 retail
+float gfx_parse_aspect(const char *s);    // 0 = 4:3, -1 = fill, else W/H
+float gfx_want_aspect(void);
+int   gfx_want_display(void);             // GFX_* as asked (GFX_RETAIL = retail's ini)
+void  gfx_want_size(int *w, int *h);      // as asked (0 0 = the mode's default)
+
 #ifdef __cplusplus
 }
 #endif

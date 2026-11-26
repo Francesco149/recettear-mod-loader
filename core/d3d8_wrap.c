@@ -170,6 +170,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Present(IDirect3DDevice8 *T
     return IDirect3DDevice8_Present(d->real, src, dst, wnd, dirty);
 }
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Reset(IDirect3DDevice8 *This, D3DPRESENT_PARAMETERS *pp) {
+    gfx_apply_pending();   // mod.gfx.apply: the new geometry lands here, inside retail's own Reset path
     gfx_fix_pp8(pp);
     HRESULT hr = IDirect3DDevice8_Reset(((WrapDev *)This)->real, pp);
     wide_set_target((uint32_t)g_gfx.game_w, (uint32_t)g_gfx.game_h);
