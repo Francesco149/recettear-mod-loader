@@ -185,4 +185,5 @@ annotated with its evidence (probe / port-verified / unverified). First modules 
 - **Free camera / first person outside the shop**: retail's camera cycle exists only in house stages
   (scene type 0–4). Extending it to the dungeon/town needs RE (button D's role there). Proposed: shop
   first, dungeon in a follow-up.
-- Publishing: GitHub repos under the owner's account (not created yet; push only when asked).
+- ~~Publishing~~ **decided 2026-11-26:** both repos stay local until the PoC mods work and the showcase
+  screenshots exist (S12); only then create the GitHub repos and push.

@@ -5,7 +5,11 @@ updated, and any new engine facts recorded in `../openrecet/docs/findings/`. `[L
 `[M]` = `../recettear-mods`. Hosts: **wine on maximus** = default (fast, headless-able, no RAM issue);
 **cutestation** (`RHOST_WIN=win-wifi`) = real GPU / fullscreen / refresh-rate / feel checks; its RAM was
 unstable 2026-11-25 (memslammer), so nothing is trusted there until memslammer runs clean. **lame** =
-GPU box (RX 7800 XT 16 GB + RX 480) for the HD texture upscale only.
+GPU box (RX 7800 XT 16 GB + RX 480): bench for the S9 upscaler study only (the shipped path must run on a
+user's PC).
+
+**Publishing (owner, 2026-11-26):** neither repo is pushed / created on GitHub until the PoC mods work and
+the showcase screenshots exist (S12).
 
 | # | Session | Output | Gate |
 |---|---|---|---|
@@ -18,10 +22,10 @@ GPU box (RX 7800 XT 16 GB + RX 480) for the HD texture upscale only.
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
-| S9 | HD textures | [M] `tools/hd/`: extract (own LZSS/LZW reader), colour-key → alpha, upscale on lame (ROCm PyTorch + spandrel; bake-off: 2x/4x AnimeSharp V4, IllustrationJaNai DAT2, UltraSharp, Real-ESRGAN anime 6B), alpha upscaled separately, re-key, DDS out → `mod_data\hd\`; [L] replacement keeping logical size, mip chains, sprite filter option | side-by-side sheets per category (sprites, standees, UI, fonts?, mesh textures) — owner picks the model; no UV seams / halo at colour-key edges; VRAM budget measured |
+| S9 | HD textures | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; lame = test bench, not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
-| S12 | Launcher + release + showcase | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
+| S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
 path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to configure it); camera work
