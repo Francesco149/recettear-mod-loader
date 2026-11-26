@@ -1,0 +1,6 @@
+[mod]
+id = "shot_at"
+render_only = true
+
+[loader]
+api = "1.0"

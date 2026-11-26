@@ -36,9 +36,9 @@ is research-heavy and last among the graphics items because nothing else depends
 
 Gate: hello logs + title screenshot on the unpacked exe under wine ✅; native `RmlModInit` example + Tier-1 hook
 add/remove ✅; a mod erroring at init / in on_frame is logged + isolated, the game runs on ✅; vanilla vs
-proxy-without-mods reach the same title (visual; exact state identity = S2 `rml det`) ✅. **Steam exe under
-wine: attach only** — SteamStub stops at "Application load error 5:0000065434" without a Steam client, so
-the Steam bring-up check moved to the human queue (HANDOFF). Deviation: `on_frame` hooks render `0x4547ab`,
+proxy-without-mods reach the same title (visual; exact state identity = S2 `rml det`) ✅. **Steam exe**: under
+wine attach only (SteamStub needs a Steam client); on cutestation via Steam: full bring-up + hello + shot ✅
+(HANDOFF "Steam exe on cutestation"). Deviation: `on_frame` hooks render `0x4547ab`,
 not the loop tick (busy-spins ~40k calls/s — ENGINE-MAP). Not done (moved): the ImGui snapshot pipeline
 (`ui.cpp`) → S3 with the DX9 backend; flake carries no ImGui build yet.
 

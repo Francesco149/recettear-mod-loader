@@ -17,12 +17,15 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Human queue
+## Steam exe on cutestation (done 2026-11-26)
 
-1. **Steam exe bring-up** (wine has no Steam client; SteamStub stops before `Direct3DCreate8`). On cutestation
-   with Steam running: copy `build/d3d8.dll` + `examples/hello` (as `mods\hello\`) into the Steam Recettear
-   folder, launch from Steam, then check `rml.log` there for `bring-up … edition en-1.108 (steam)` and
-   `[mod] hello: hello from …`. Remove `d3d8.dll` afterwards. Provisional until memslammer is clean.
+Bring-up verified on the real Steam exe (sha256 `079b5b67…`) with a real GPU: `edition en-1.108 (steam)`,
+frame hook armed, hello + a back-buffer shot at frame 600 (title, LOAD GAME row from the owner's save).
+How (no human needed): drop `d3d8.dll` + `mods\` into `C:\Program Files (x86)\Steam\steamapps\common\Recettear`,
+queue a job in the rhost runner (`C:\orc-rhost\queue\<id>.job.ps1`, interactive session) that starts
+`recettear.exe` with `SteamAppId=SteamGameId=70400` set (Steam then adopts it). Plain `steam://rungameid/70400`
+or a bare exe launch stops at Steam's launch-option chooser (two launch entries) and needs a click. Remove
+our files afterwards. RAM on that box still provisional (memslammer).
 
 ## Next: S2 — hooks, symbols, input, lockstep
 
