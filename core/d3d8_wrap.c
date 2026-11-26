@@ -15,6 +15,7 @@
 #include "executor.h"
 #include "gfx.h"
 #include "d3d9_shim.h"
+#include "wide.h"
 
 typedef struct WrapD3D { const IDirect3D8Vtbl       *lpVtbl; IDirect3D8       *real; } WrapD3D;
 typedef struct WrapDev { const IDirect3DDevice8Vtbl *lpVtbl; IDirect3DDevice8 *real; WrapD3D *d3d; } WrapDev;
@@ -31,6 +32,16 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_GetDirect3D(IDirect3DDevice
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Present(IDirect3DDevice8 *, const RECT *, const RECT *, HWND,
                                                              const RGNDATA *);
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Reset(IDirect3DDevice8 *, D3DPRESENT_PARAMETERS *);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetVertexShader(IDirect3DDevice8 *, DWORD);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetRenderTarget(IDirect3DDevice8 *, IDirect3DSurface8 *, IDirect3DSurface8 *);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetTexture(IDirect3DDevice8 *, DWORD, IDirect3DBaseTexture8 *);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitive(IDirect3DDevice8 *, D3DPRIMITIVETYPE, UINT, UINT);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitive(IDirect3DDevice8 *, D3DPRIMITIVETYPE, UINT, UINT, UINT, UINT);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitiveUP(IDirect3DDevice8 *, D3DPRIMITIVETYPE, UINT, CONST void *, UINT);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitiveUP(IDirect3DDevice8 *, D3DPRIMITIVETYPE, UINT, UINT, UINT,
+                                                                           CONST void *, D3DFORMAT, CONST void *, UINT);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_CreateTexture(IDirect3DDevice8 *, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
+                                                                  IDirect3DTexture8 **);
 
 #include "d3d8_fwd.h"   // generated: fwd_* thunks + g_IDirect3D8_vt / g_IDirect3DDevice8_vt
 
@@ -84,6 +95,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D8_CreateDevice(IDirect3D8 *This, UI
     d->d3d = w;
     g_dev = d;
     g_presents = 0;
+    wide_set_target((uint32_t)g_gfx.game_w, (uint32_t)g_gfx.game_h);
     *out = (IDirect3DDevice8 *)d;
     exec_device_created();   // mods init now: main thread, window + device exist, before any scene init
     return hr;
@@ -154,14 +166,86 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Present(IDirect3DDevice8 *T
         g_shot_path[0] = 0;
     }
     g_presents++;
+    wide_frame();
     return IDirect3DDevice8_Present(d->real, src, dst, wnd, dirty);
 }
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Reset(IDirect3DDevice8 *This, D3DPRESENT_PARAMETERS *pp) {
     gfx_fix_pp8(pp);
     HRESULT hr = IDirect3DDevice8_Reset(((WrapDev *)This)->real, pp);
+    wide_set_target((uint32_t)g_gfx.game_w, (uint32_t)g_gfx.game_h);
     ml_log("[d3d] Reset %ux%u windowed=%d -> 0x%08lx", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0,
            pp ? pp->Windowed : -1, (unsigned long)hr);
     return hr;
+}
+
+// ── widescreen plumbing (core/wide.h): state tracking + RHW remap; plain forwards when the picture is 4:3 ──
+static UINT prim_verts(D3DPRIMITIVETYPE t, UINT n) {
+    switch (t) {
+    case D3DPT_POINTLIST: return n;
+    case D3DPT_LINELIST: return 2 * n;
+    case D3DPT_LINESTRIP: return n + 1;
+    case D3DPT_TRIANGLELIST: return 3 * n;
+    case D3DPT_TRIANGLESTRIP: case D3DPT_TRIANGLEFAN: return n + 2;
+    default: return 0;
+    }
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetVertexShader(IDirect3DDevice8 *This, DWORD h) {
+    wide_set_fvf((uint32_t)h);
+    return IDirect3DDevice8_SetVertexShader(((WrapDev *)This)->real, h);
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetRenderTarget(IDirect3DDevice8 *This, IDirect3DSurface8 *rt,
+                                                                     IDirect3DSurface8 *zs) {
+    HRESULT hr = IDirect3DDevice8_SetRenderTarget(((WrapDev *)This)->real, rt, zs);
+    if (wide_active() && rt && SUCCEEDED(hr)) {
+        D3DSURFACE_DESC sd;
+        if (SUCCEEDED(IDirect3DSurface8_GetDesc(rt, &sd))) wide_set_target(sd.Width, sd.Height);
+    }
+    return hr;
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_SetTexture(IDirect3DDevice8 *This, DWORD stage, IDirect3DBaseTexture8 *t) {
+    if (stage == 0 && wide_active()) {
+        D3DSURFACE_DESC sd; int rt = 0; UINT w = 0, h = 0;
+        if (t && IDirect3DBaseTexture8_GetType(t) == D3DRTYPE_TEXTURE &&
+            SUCCEEDED(IDirect3DTexture8_GetLevelDesc((IDirect3DTexture8 *)t, 0, &sd))) {
+            rt = (sd.Usage & D3DUSAGE_RENDERTARGET) != 0; w = sd.Width; h = sd.Height;
+        }
+        wide_set_texture(t, rt, w, h);
+    }
+    return IDirect3DDevice8_SetTexture(((WrapDev *)This)->real, stage, t);
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitive(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT start, UINT n) {
+    wide_count_vb(0); wide_hist(0);
+    return IDirect3DDevice8_DrawPrimitive(((WrapDev *)This)->real, t, start, n);
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitive(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT mn,
+                                                                          UINT nv, UINT si, UINT n) {
+    wide_count_vb(1); wide_hist(1);
+    return IDirect3DDevice8_DrawIndexedPrimitive(((WrapDev *)This)->real, t, mn, nv, si, n);
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitiveUP(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT n,
+                                                                     CONST void *v, UINT stride) {
+    wide_hist(2);
+    const void *w = wide_remap((int)t, n, v, prim_verts(t, n), stride);
+    long r[8];
+    if (w && wide_take_clear(r))
+        IDirect3DDevice8_Clear(((WrapDev *)This)->real, 2, (const D3DRECT *)r, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
+    return IDirect3DDevice8_DrawPrimitiveUP(((WrapDev *)This)->real, t, n, w ? w : v, stride);
+}
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitiveUP(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT mn,
+                                                                            UINT nv, UINT n, CONST void *idx, D3DFORMAT fmt,
+                                                                            CONST void *v, UINT stride) {
+    wide_hist(3);
+    const void *w = wide_remap(0, n, v, mn + nv, stride);   // indexed: one group (the whole call)
+    return IDirect3DDevice8_DrawIndexedPrimitiveUP(((WrapDev *)This)->real, t, mn, nv, n, idx, fmt, w ? w : v, stride);
+}
+// retail's scene RT texture 0x73de648 is created at 0x5cbc04 × 0x5cbc08 (= the 4:3 view): make it the real target size
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_CreateTexture(IDirect3DDevice8 *This, UINT w, UINT h, UINT lv, DWORD usage,
+                                                                   D3DFORMAT fmt, D3DPOOL pool, IDirect3DTexture8 **out) {
+    if (wide_active() && (usage & D3DUSAGE_RENDERTARGET) && w == (UINT)g_gfx.view_w && h == (UINT)g_gfx.game_h) {
+        ml_log("[wide] RT texture %ux%u -> %dx%d", w, h, g_gfx.game_w, g_gfx.game_h);
+        w = (UINT)g_gfx.game_w;
+    }
+    return IDirect3DDevice8_CreateTexture(((WrapDev *)This)->real, w, h, lv, usage, fmt, pool, out);
 }
 
 int d3dw_request_shot(const char *path, int which) {

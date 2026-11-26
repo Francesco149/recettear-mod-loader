@@ -10,7 +10,7 @@
 #include "lua.h"
 #include "lauxlib.h"
 
-#define MAX_SITES 32
+#define MAX_SITES 64
 #define MAX_SCB   16
 typedef struct { int used, id, prio, ref_pre, ref_post; cs_pre_fn pre; cs_post_fn post; void *user; } scb;
 typedef struct site {
@@ -86,8 +86,8 @@ static void cs_post(site_t *s, uint32_t *regs) {
 #define THUNK_SZ 64
 static uint8_t *g_pool; static size_t g_pool_off;
 static uint8_t *alloc_thunk(void) {
-    if (!g_pool) g_pool = (uint8_t *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!g_pool || g_pool_off + THUNK_SZ > 0x1000) return NULL;
+    if (!g_pool) g_pool = (uint8_t *)VirtualAlloc(NULL, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!g_pool || g_pool_off + THUNK_SZ > 0x2000) return NULL;
     uint8_t *t = g_pool + g_pool_off; g_pool_off += THUNK_SZ; return t;
 }
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }

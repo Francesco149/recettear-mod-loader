@@ -13,11 +13,15 @@
 //   depth   = d24s8 | retail   d3d9: the game's depth buffer format (retail asks for D16)
 //   menubar = 0|1              keep retail's window menu (windowed; default 0 = stripped)
 //   overlay = 0|1              the ImGui dev overlay (d3d9; toggled with F10; default 1 = available, hidden)
+//   aspect  = 4:3 | fill | W:H | float   the picture's aspect (default 4:3 = retail); fill = the output's.  Clamped
+//                              to 4:3 .. 4:1; wider than 4:3 = widescreen (core/wide.h)
+//   fullbg  = pillar | stretch   widescreen: full-screen 2D images (title / menu backgrounds) centred at 4:3
+//                              (default) or stretched; fades, solid fills and the scene RT always stretch
 //
-// Geometry: the game picture stays 4:3 in S3 (S4 = widescreen): base = the largest 4:3 rect in the output,
-// centred (pillar/letterbox); game buffer = base × scale.  The game's back-buffer size globals 0x5cbc04/08
-// are set to the game buffer at bring-up: retail scales its 2D by w/640 and sizes its full-screen RT texture
-// 0x73de648 from them, so the whole frame follows (ENGINE-MAP "Projection / 2D").
+// Geometry: base = the largest rect of the picture aspect in the output, centred (pillar/letterbox); game buffer
+// = base × scale.  The game's back-buffer size globals 0x5cbc04/08 are set to view_w × game_h — the 4:3 part
+// (= the game buffer when the aspect is 4:3): retail scales its 2D by w/640 and sizes its full-screen RT texture
+// 0x73de648 from them, so the whole frame follows (ENGINE-MAP "Projection / 2D"); wider pictures: core/wide.h.
 #ifndef RML_GFX_H
 #define RML_GFX_H
 
@@ -34,7 +38,9 @@ typedef struct GfxCfg {
     int base_w, base_h;       // the 4:3 game picture at 1×, placed at (off_x, off_y) in the output
     int off_x, off_y;
     int scale;                // 1..4 (always 1 on d3d8)
-    int game_w, game_h;       // the game's buffer = base × scale (= 0x5cbc04/08)
+    int game_w, game_h;       // the game's buffer = base × scale
+    int view_w;               // retail's 4:3 view width (= 0x5cbc04; 0x5cbc08 = game_h); == game_w at 4:3
+    float aspect;             // the picture aspect (game_w / game_h)
     int vsync;                // 0 / 1 (resolved)
     int refresh;              // exclusive Hz (0 = default)
     int depth24;              // d3d9: D24S8 depth

@@ -1,0 +1,37 @@
+# HUD anchor table (core/wide.c) — widescreen only.  One rule per line:
+#   group  side  texture  x0 y0 x1 y1  [key]
+# side: L / R (pushed toward that screen edge by `hud=` % of the margin) or C (stays centred: an exception).
+# texture: the UI loader's path (lower case, '/'; `*` wildcards), or `*` = any texture (incl. the glyph atlas).
+# Coordinates: retail's virtual 640×480.
+#   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
+#           group live for this frame and the next, and moves.
+#   other — a quad whose centre is inside the rect, shifted by where the key is now (its slide offset), moves while
+#           its group is live (a group without keys: always).  HUD widgets are pure atlas pieces (no glyph text), so
+#           followers name the widget's own atlas: `*` would also catch dialogue text drawn next to a widget.
+# First matching rule wins.  Inventory: `rml lua R 'return mod.screen.draws(nil, true)'` (tests/mods/wide_inv).
+# Local override without a rebuild: rml_hud.txt in the game dir, then mod.screen.reload_hud().
+#
+# From the S4 inventory (day2-shop, dungeon0-wipe, pause-*, tear-menu-pages, town-rounds-week3; 2026-11-26).
+# item_win.tga is the shared UI atlas: its keys are the HUD's own pieces (other menus use the same atlas).
+
+# money + day dial, top-left (shop, town, dungeon): the dial plate keys the group; digits are item_win pieces
+money   L  bmp/item_win.tga     0   0 230.4 102.4  key
+money   L  bmp/item_win.tga    -8  -8 236  85
+# merchant level, bottom-left (shop): the bar plate
+level   L  bmp/item_win.tga     0 424 192 464  key
+level   L  bmp/item_win.tga    -8 416 200 472
+# HP / SP / EXP plate, bottom-left (dungeon): digits + bars from hpmp_base / hpmp_exp, the held item from item_win
+party   L  bmp/hpmp_base.tga    0 376 256 478.4  key
+party   L  bmp/hpmp_base.tga   -8 370 260 484
+party   L  bmp/hpmp_exp.tga    -8 370 260 484
+party   L  bmp/item_win.tga    -8 370 260 484
+# floor name plate (+ digits), bottom-right (dungeon); the minimap marker beside it
+floor   R  bmp/item_win.tga   460 436 640 476  key
+floor   R  bmp/item_win.tga   468 436 648 476  key
+floor   R  bmp/item_win.tga   450 430 660 482
+marker  R  bmp/map.bmp        572 352 588 368  key
+marker  R  bmp/map.bmp        560 330 600 400
+# button-hint plates (one quad each): bottom-right (shop, events), top-right (dungeon)
+hint    R  bmp/data_win.tga   440 440 640 472  key
+hint    R  bmp/data_win.tga   440 440 632 472  key
+hint2   R  bmp/data_win.tga   472  16 672  80  key

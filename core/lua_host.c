@@ -23,11 +23,13 @@ void recet_bindings_register(void);
 #include "d3d8_wrap.h"
 #include "gfx.h"
 #include "d3d9_shim.h"
+#include "wide.h"
 #include "input.h"
 #include "lockstep.h"
 #include "sym.h"
 
 #include <string.h>
+#include <math.h>
 #include <stdio.h>
 
 #include "lua.h"
@@ -92,11 +94,51 @@ static int l_gfx(lua_State *L) {
     F("backend", g_gfx.backend); F("out_w", g_gfx.out_w); F("out_h", g_gfx.out_h); F("base_w", g_gfx.base_w);
     F("base_h", g_gfx.base_h); F("off_x", g_gfx.off_x); F("off_y", g_gfx.off_y); F("scale", g_gfx.scale);
     F("game_w", g_gfx.game_w); F("game_h", g_gfx.game_h); F("vsync", g_gfx.vsync); F("refresh", g_gfx.refresh);
-    F("depth24", g_gfx.depth24); F("overlay", g_gfx.overlay); F("retail_w", g_gfx.retail_w); F("retail_h", g_gfx.retail_h);
+    F("depth24", g_gfx.depth24); F("view_w", g_gfx.view_w); F("overlay", g_gfx.overlay); F("retail_w", g_gfx.retail_w); F("retail_h", g_gfx.retail_h);
 #undef F
     lua_pushstring(L, DISP[g_gfx.display & 3]); lua_setfield(L, -2, "display");
+    lua_pushnumber(L, g_gfx.aspect); lua_setfield(L, -2, "aspect");
+    lua_pushboolean(L, wide_active()); lua_setfield(L, -2, "wide");
     return 1;
 }
+
+// mod.screen.draws([filter [, raw]]) — widescreen: last frame's 2D quads {path, kind, act, x0, y0, x1, y1} (virtual 640×480).
+// Consecutive quads with the same texture + action are merged into one entry (bbox, n) unless `raw`.  filter: path
+// substring.
+static int l_draws(lua_State *L) {
+    const wide_draw_t *d; int n = wide_draws(&d);
+    const char *flt = luaL_optstring(L, 1, NULL);
+    int raw = lua_toboolean(L, 2);   // one entry per quad (no merging)
+    static const char *const KIND[] = { "none", "rt", "fill", "image" };
+    lua_newtable(L);
+    int k = 0;
+    for (int i = 0; i < n; ) {
+        int j = i + 1;
+        float x0 = d[i].x0, y0 = d[i].y0, x1 = d[i].x1, y1 = d[i].y1;
+        while (!raw && j < n && d[j].tex == d[i].tex && d[j].act == d[i].act) {
+            if (d[j].x0 < x0) x0 = d[j].x0;
+            if (d[j].y0 < y0) y0 = d[j].y0;
+            if (d[j].x1 > x1) x1 = d[j].x1;
+            if (d[j].y1 > y1) y1 = d[j].y1;
+            j++;
+        }
+        if (!flt || (d[i].path && strstr(d[i].path, flt))) {
+            lua_newtable(L);
+            lua_pushstring(L, d[i].path ? d[i].path : ""); lua_setfield(L, -2, "path");
+            lua_pushstring(L, KIND[d[i].kind & 3]); lua_setfield(L, -2, "kind");
+            char a[2] = { d[i].act, 0 }; lua_pushstring(L, a); lua_setfield(L, -2, "act");
+            lua_pushinteger(L, j - i); lua_setfield(L, -2, "n");
+            lua_pushnumber(L, floorf(x0 * 10) / 10); lua_setfield(L, -2, "x0");
+            lua_pushnumber(L, floorf(y0 * 10) / 10); lua_setfield(L, -2, "y0");
+            lua_pushnumber(L, ceilf(x1 * 10) / 10); lua_setfield(L, -2, "x1");
+            lua_pushnumber(L, ceilf(y1 * 10) / 10); lua_setfield(L, -2, "y1");
+            lua_rawseti(L, -2, ++k);
+        }
+        i = j;
+    }
+    return 1;
+}
+static int l_reload_hud(lua_State *L) { wide_reload_rules(); lua_pushboolean(L, wide_active()); return 1; }
 
 // mod.screen.lose_device() — test hook (d3d9 backend): the device reports lost until the game's own Reset runs.
 // mod.screen.resets() — Reset calls the shim has seen.
@@ -143,6 +185,8 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_gfx);             lua_setfield(L, -2, "info");
     lua_pushcfunction(L, l_lose);            lua_setfield(L, -2, "lose_device");
     lua_pushcfunction(L, l_resets);          lua_setfield(L, -2, "resets");
+    lua_pushcfunction(L, l_draws);           lua_setfield(L, -2, "draws");
+    lua_pushcfunction(L, l_reload_hud);      lua_setfield(L, -2, "reload_hud");
     lua_setfield(L, -2, "screen");
 
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in

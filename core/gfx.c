@@ -4,6 +4,8 @@
 #include <d3d8.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "gfx.h"
 #include "config.h"
@@ -60,12 +62,25 @@ static void apply_window(HWND h) {
            GetMenu(h) != NULL, c.right - c.left, c.bottom - c.top);
 }
 
-// the 4:3 picture inside the output (S4 makes it the full output) + the game buffer
+static float g_want_aspect;   // 0 = 4:3 (retail), < 0 = fill the output, else W/H
+
+static float parse_aspect(const char *a) {
+    if (!a || !*a || str_is(a, "4:3") || str_is(a, "retail")) return 0;
+    if (str_is(a, "fill") || str_is(a, "auto")) return -1;
+    float w = 0, h = 0;
+    if (sscanf(a, "%f:%f", &w, &h) == 2 && w > 0 && h > 0) return w / h;
+    return (float)atof(a) > 0 ? (float)atof(a) : 0;
+}
+
+// the picture inside the output (4:3 or wider) + the game buffer
 static void geometry(int ow, int oh) {
     g_gfx.out_w = ow; g_gfx.out_h = oh;
+    float a = g_want_aspect < 0 ? (float)ow / (float)oh : g_want_aspect;
+    if (a > 4.0f) a = 4.0f;
+    int wide = a > 4.0f / 3.0f + 1e-3f;
     g_gfx.base_h = oh;
-    g_gfx.base_w = oh * 4 / 3;
-    if (g_gfx.base_w > ow) { g_gfx.base_w = ow; g_gfx.base_h = ow * 3 / 4; }
+    g_gfx.base_w = wide ? (int)(oh * a + 0.5f) : oh * 4 / 3;
+    if (g_gfx.base_w > ow) { g_gfx.base_w = ow; g_gfx.base_h = wide ? (int)(ow / a + 0.5f) : ow * 3 / 4; }
     g_gfx.off_x = (ow - g_gfx.base_w) / 2;
     g_gfx.off_y = (oh - g_gfx.base_h) / 2;
     if (g_gfx.backend != 9) {   // no letterbox / scale without our own back buffer: the output IS the game buffer
@@ -73,6 +88,9 @@ static void geometry(int ow, int oh) {
     }
     g_gfx.game_w = g_gfx.base_w * g_gfx.scale;
     g_gfx.game_h = g_gfx.base_h * g_gfx.scale;
+    g_gfx.view_w = wide ? g_gfx.game_h * 4 / 3 : g_gfx.game_w;
+    if (g_gfx.view_w > g_gfx.game_w) g_gfx.view_w = g_gfx.game_w;
+    g_gfx.aspect = (float)g_gfx.game_w / (float)g_gfx.game_h;
 }
 
 void gfx_bringup(int backend9) {
@@ -107,6 +125,7 @@ void gfx_bringup(int backend9) {
     if (g_gfx.scale < 1) g_gfx.scale = 1;
     if (g_gfx.scale > 4) g_gfx.scale = 4;
     if (!backend9 && config_get_int("scale", 1) != 1) ml_log("[gfx] scale needs backend=d3d9 — ignored");
+    g_want_aspect = parse_aspect(config_get_str("aspect", "4:3"));
     geometry(g_gfx.out_w, g_gfx.out_h);
 
     const char *v = config_get_str("vsync", "retail");
@@ -130,14 +149,14 @@ void gfx_bringup(int backend9) {
             geometry(c.right - c.left, c.bottom - c.top);
         }
     }
-    ml_log("[gfx] backend d3d%d display %s output %dx%d picture %dx%d @(%d,%d) scale %d -> game %dx%d vsync %d "
+    ml_log("[gfx] backend d3d%d display %s output %dx%d picture %dx%d @(%d,%d) scale %d -> game %dx%d view %d vsync %d "
            "refresh %d depth %s (retail %dx%d %s)", g_gfx.backend,
            g_gfx.display == GFX_WINDOWED ? "windowed" : g_gfx.display == GFX_BORDERLESS ? "borderless" : "exclusive",
            g_gfx.out_w, g_gfx.out_h, g_gfx.base_w, g_gfx.base_h, g_gfx.off_x, g_gfx.off_y, g_gfx.scale, g_gfx.game_w,
-           g_gfx.game_h, g_gfx.vsync, g_gfx.refresh, g_gfx.depth24 ? "D24S8" : "retail",
+           g_gfx.game_h, g_gfx.view_w, g_gfx.vsync, g_gfx.refresh, g_gfx.depth24 ? "D24S8" : "retail",
            g_gfx.retail_w, g_gfx.retail_h, g_gfx.retail_windowed ? "windowed" : "fullscreen");
 
-    *(volatile uint32_t *)DAT_SCREEN_W = (uint32_t)g_gfx.game_w;
+    *(volatile uint32_t *)DAT_SCREEN_W = (uint32_t)g_gfx.view_w;
     *(volatile uint32_t *)DAT_SCREEN_H = (uint32_t)g_gfx.game_h;
 }
 

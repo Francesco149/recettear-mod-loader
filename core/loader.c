@@ -33,6 +33,7 @@
 #include "sym.h"
 #include "input.h"
 #include "gfx.h"
+#include "wide.h"
 #include "d3d9_shim.h"
 
 #include <stdio.h>
@@ -232,7 +233,7 @@ __declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
     int is9 = real != NULL;
     if (!real) real = create(sdk);
     ml_log("[d3d] Direct3DCreate8(%u) -> %p (backend d3d%d)", sdk, (void *)real, is9 ? 9 : 8);
-    if (first) gfx_bringup(is9);
+    if (first) { gfx_bringup(is9); if (edition_known()) wide_install(); }
     return d3dw_wrap_factory(real);
 }
 

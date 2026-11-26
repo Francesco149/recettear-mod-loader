@@ -18,7 +18,10 @@ CUSTOM9 = {
 }
 CUSTOM = {
     "IDirect3D8": ("WrapD3D", {"QueryInterface", "AddRef", "Release", "CreateDevice"}),
-    "IDirect3DDevice8": ("WrapDev", {"QueryInterface", "AddRef", "Release", "GetDirect3D", "Present", "Reset"}),
+    "IDirect3DDevice8": ("WrapDev", {"QueryInterface", "AddRef", "Release", "GetDirect3D", "Present", "Reset",
+                                      "SetVertexShader", "SetRenderTarget", "SetTexture", "DrawPrimitive",
+                                      "DrawIndexedPrimitive", "DrawPrimitiveUP", "DrawIndexedPrimitiveUP",
+                                      "CreateTexture"}),
 }
 
 def split_top(s):

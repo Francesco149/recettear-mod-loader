@@ -8,3 +8,7 @@ _rml_lua_dev:
 _rml_lua_game:
     .incbin "lua/game.lua"
     .byte 0
+    .globl _rml_hud_default
+_rml_hud_default:
+    .incbin "../profiles/en-1.108/hud.txt"
+    .byte 0
