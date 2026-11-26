@@ -29,6 +29,7 @@ static int   g_clip = 1;     // clip centred 2D to the 4:3 column (clip2d=)
 static int   g_fullbg;       // full-width pictures: BG_* (fullbg=)
 static int   g_extend;       // this draw has quads to extend (A_EXTEND): wide_remap rebuilds the buffer
 static int   g_covered;      // a picture was drawn zoomed (cover) this frame: Z quads follow its mapping
+static const char *g_covered_path;   // … its texture path
 static int   g_fvf_rhw, g_uv_off;
 static int   g_target_game;  // the current target is game-sized (back buffer / scene RT)
 static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: solid fills), 3 image
@@ -45,7 +46,7 @@ static uint32_t g_frames;
 // ── HUD anchor rules ────────────────────────────────────────────────────────
 #define MAX_RULES 256
 #define MAX_GROUPS 64
-typedef struct { int group; char side, key, keyy; char tex[80]; float x0, y0, x1, y1; } rule_t;
+typedef struct { int group; char side, key, keyy; char tex[80], on[80]; float x0, y0, x1, y1; } rule_t;
 static rule_t g_rule[MAX_RULES];
 static int    g_nrule;
 static char   g_gname[MAX_GROUPS][24];
@@ -82,8 +83,8 @@ static void parse_rules(const char *txt, const char *src) {
         l = e ? e + 1 : NULL;
         for (char *c = line; *c; c++)   // a comment: '#' at the start or after a blank ('#' inside a path = a digit)
             if (*c == '#' && (c == line || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; break; }
-        char g[24], side[4], tex[80], kw[8] = ""; float x0, y0, x1, y1;
-        if (sscanf(line, "%23s %3s %79s %f %f %f %f %7s", g, side, tex, &x0, &y0, &x1, &y1, kw) < 7) continue;
+        char g[24], side[4], tex[80], kw[96] = ""; float x0, y0, x1, y1;
+        if (sscanf(line, "%23s %3s %79s %f %f %f %f %95s", g, side, tex, &x0, &y0, &x1, &y1, kw) < 7) continue;
         if (g_nrule >= MAX_RULES) break;
         int gi = 0;
         while (gi < g_ngroup && strcmp(g_gname[gi], g)) gi++;
@@ -95,6 +96,8 @@ static void parse_rules(const char *txt, const char *src) {
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
+        r->on[0] = 0;   // Z: on:PATTERN = only when the zoomed picture this frame is that texture
+        if (!strncmp(kw, "on:", 3)) { snprintf(r->on, sizeof r->on, "%s", kw + 3); kw[0] = 0; }
         r->key = (!strcmp(kw, "key") || !strcmp(kw, "keyy")) && strcmp(tex, "*");
         r->keyy = r->key && !strcmp(kw, "keyy");   // the key's y must match too (a widget that never slides)
         if (r->key) g_gkeyed[gi] = 1;
@@ -313,10 +316,12 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         }
         act = A_STRETCH;
         g_covered = 1;
+        g_covered_path = g_tex_path;
     }
     if (act == A_CENTRE && !full && g_nrule) {
         const rule_t *r = match(lo * kx, ylo * ky, hi * kx, yhi * ky);
         if (r) act = r->side;
+        if (act == A_ONCOVER && (!g_covered || (r->on[0] && !glob(r->on, g_covered_path)))) act = A_CENTRE;
     }
     if (act == A_ONCOVER && !g_covered) act = A_CENTRE;   // the picture under it is not zoomed: plain centre
     if (act == A_ONCOVER) {   // follow the zoomed picture: centre mapped like its pixels (x × sx, y × sx about the
@@ -446,6 +451,7 @@ void wide_frame(void) {
     g_ninv[g_cur] = 0;
     g_margins_used = 0;
     g_covered = 0;
+    g_covered_path = NULL;
     memset(g_ghit[g_cur], 0, sizeof g_ghit[g_cur]);
     if (++g_frames % 600 == 0) {
         ml_log("[wide] census /600 presents: RHW draws %u: stretched %u centred %u anchored %u; off-target %u, "

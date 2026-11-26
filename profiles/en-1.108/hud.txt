@@ -5,7 +5,8 @@
 #       width, rows cropped evenly) or X (extend: left / right halves at native scale on the screen edges, the
 #       centre column stretched between — frames / borders uniform along x).
 #       Z (non-full quads): follow a picture zoomed by cover this frame (centre mapped like its pixels, size kept,
-#       clamped onto the screen); without a zoomed picture they stay centred.
+#       clamped onto the screen); without a zoomed picture they stay centred.  `on:PATTERN` as the last field: only
+#       when the zoomed picture is that texture (the hand cursor is shared by every menu).
 # texture: the UI loader's path (lower case, '/'; `*` = any run, `#` = one digit), `@glyph` = generated text, or `*` = any texture (incl. the glyph atlas).
 # Coordinates: retail's virtual 640×480.
 #   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
@@ -78,8 +79,8 @@ chain   L  bmp/item_win.tga      0 150 100 210
 
 # world map (0x49e3a3): the place buttons (mappoint.tga, one quad each) and the pointing hand (nowloading.tga) sit on
 # the map picture → under fullbg=cover they follow its zoom (Z); otherwise centred like the picture
-wmap    Z  bmp/mappoint.tga   -1000 -1000 1640 1480
-wmap    Z  bmp/nowloading.tga -1000 -1000 1640 1480
+wmap    Z  bmp/mappoint.tga   -1000 -1000 1640 1480  on:bmp/worldmap_*
+wmap    Z  bmp/nowloading.tga -1000 -1000 1640 1480  on:bmp/worldmap_*
 
 # item pickup notice (dungeon, top-right): item_win plate 168×21.6 at (420,93) keys it (any y: notices stack /
 # slide); the item icon and its glyph text follow

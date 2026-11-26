@@ -79,6 +79,20 @@ Deviations / moved:
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
 
+## S4.5 result (2026-11-26) — S4.4 regression: the menu hand under cover
+
+- The pointing hand (`nowloading.tga`) is every menu's cursor, and the guild / depart / dungeon-select screens also
+  zoom a picture under `fullbg=cover` (`boukenguild_bg.bmp`), so S4.4's `Z` rule moved the hand off its lists there
+  (adventurer selection, depart items, item list, dungeon select). Fix: `Z` rules take `on:PATTERN` (only when the
+  zoomed picture is that texture); the world-map rules say `on:bmp/worldmap_*`. Looked at: dungeon2-run f14400–16500
+  (world map, adventurer selection, depart + item lists, dungeon select) under cover — hand on its row everywhere.
+- Gates: `wide.lua` 6/6, `rml det market-buy-display` 640×480 vs 854×480 fill + cover IDENTICAL.
+
+## Widescreen backlog (owner ideas, not scheduled)
+- Depart screen (guild: the "Depart!" slot list + the item list) could use the wide screen: retail slides / overlaps
+  the two panels inside the 4:3 column — spread them apart instead (owner 2026-11-26).
+- "LEVEL-UP!" banner under the chain counter: not seen at 16:9 yet; likely belongs to the chain group.
+
 ## S4.4 result (2026-11-26) — world map, pickup notice, shake
 
 - **World map** (`0x49e3a3`): the "If you return now no time will pass" / "Going to a dungeon…" bubble (item_win

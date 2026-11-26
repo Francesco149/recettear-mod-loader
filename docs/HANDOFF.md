@@ -31,6 +31,7 @@ Per SESSIONS.md S5. Notes from S4:
   (borderless 1080p 2×, widescreen, alt-tab, F10).
 - unlock-menu decision taken (owner): menu unlocked regardless of saves (0.2, empty slot = fresh NG+ / Survival).
 - S4.1 (owner feedback) landed: minimap whole, standees at the edges, title backdrop cover — SESSIONS "S4.1 result".
+- S4.5: fix — Z rules only on the world map (`on:`); the menu hand was off its lists under cover. Backlog: SESSIONS "Widescreen backlog".
 - S4.4: world map (bubble L; buttons + hand follow the cover zoom, action Z), pickup notice R (`@glyph`), shake fix.
 - S4.3: enemy HP → right edge, chain counter → left edge, cover exceptions (`C` rules; pause art) — SESSIONS.
 - S4.2: `fullbg=auto|pillar|cover|stretch` (zoom + crop = the interim until S9, which is now built LAST), table action
