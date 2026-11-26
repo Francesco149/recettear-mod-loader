@@ -1,0 +1,112 @@
+# Engine map — what the loader and the PoC mods stand on
+
+Retail `recettear.unpacked.exe` (sha256 `ab7d1d95…7c27d`), "RECETTEAR Ver 1.108", ImageBase 0x400000,
+**no relocations** (every VA fixed). The Steam `recettear.exe` is the same code under SteamStub (entry in
+`.bind`). Source of every fact: `../openrecet` (paths below are relative to it). IDA export:
+`/mnt/ephemeral/openrecet/decompiled-ida/all_ida.c` (line numbers `IDA n`). **openrecet is the canonical
+RE home** — new engine facts go there; this file keeps pointers + what the loader needs.
+
+Evidence tags: **[probe]** retail-observed (rd/rhost probe), **[port]** ported + verified, **[doc]** read
+from decompile/docs only, **[?]** unknown / to RE.
+
+## Boot, window, device
+
+| what | VA / global | notes |
+|---|---|---|
+| WinMain | `0x47bfb3` | `docs/findings/winmain-and-bootstrap.md` [doc] |
+| WndProc | `0x47b2e7` | menu IDs `0x9C45..49` resize 0.5×..3×; `0x9C44` aspect lock; `WM_ACTIVATE` pauses `0x73dfca0` + (un)acquires DInput; ESC → `0x452911` |
+| ini read | `0x47a474` | `recet.ini [setup]`: `winmode 0x438b164`, `screen` → `0x5cbc04/08` (0 640×480, 1 800×600, 2 1024×768, else 1280×960), `fps 0x438ccdc`, `aspect 0x438cce4` (window 4:3 lock only), `dispfps 0x438cce0`, `sfnouse 0x438b1b0`; others [?] (`docs/formats/recet-ini.md`) |
+| window | `0x47aa8b` | class "Azumanga Main Window", `WS_OVERLAPPEDWINDOW`, menu 0xB7 when windowed; hwnd `0x73dfc7c` |
+| device | `0x47ac6a` | `Direct3DCreate8(220)`; IDirect3D8 `0x73dfcb8`, device `0x73dfcbc`; present params cached at `0x73de268` (reused by Reset); D16 auto-depth; windowed = DISCARD + interval default, fullscreen = COPY + INTERVAL_ONE; flags 0x44 → 0x80 → 0x20 |
+| DInput | `0x47af52` | keyboard + ≤4 pads, buffered 100, FOREGROUND\|NONEXCLUSIVE |
+| render targets | `0x47ae65` | back-buffer-sized RT tex `0x73de648` (surf `0x73de630`); fixed 1280×256 blur RT `0x73de64c`/`0x73de634` |
+| device lost | render fn | Present → DEVICELOST sets `0x5c5958 = 0`; `TestCooperativeLevel` → `0x474e7a` (free 30 slots + RTs) → `Reset(0x73de268)` → reload `0x472f5d` + per-scene switch |
+
+## Main loop / timing
+
+- Loop: PeekMessage idle → tick `0x47be92` (when not paused) / WaitMessage. [doc]
+- Tick: clock `0x47be2f` (QPC ms, `timeGetTime` fallback); frame table `0x5cbc58` = {50,100,150,250,500}
+  thirds-of-ms (60/30/20/12/6 FPS); input poll `0x47b73c` when Δ ≥ 16.67 ms; under budget → `Sleep`;
+  else `sim_a 0x4536cb` + `sim_b 0x49966a` × (speed+1), then render `0x4547ab` once. [doc, rhost-proven
+  single call sites: `docs/findings/in-process-retail-host.md`]
+- Logic fixed at 60 Hz; no interpolation. Present: inside `0x4547ab` (`EndScene` → `Present(0,0,0,0)`,
+  IDA 55446).
+- Asset loads run on `CreateThread` workers (engine-quirks §119) → texture hooks may fire off-thread.
+
+## Projection / 2D
+
+- Projection: `D3DXMatrixPerspectiveFovRH 0x4a3ee8`, 19 callers, aspect literal 4/3 at 18; near 1.0; far
+  2000/350/50/500/50000/59000 per pass. Matrix `0x73de2dc`. Per-site FOV table [?].
+- No `SetViewport` calls found (device default viewport) [doc].
+- 2D: pre-transformed FVF `0x1c4` quads into `0x605208` (count `0x647e0c`) via `0x404efc` (mirror
+  `0x404e61`, unscaled `0x404e98`), flushed by `0x405354`, states `0x49b425`. Virtual 640-wide space;
+  x **and** y scaled by `w/640` (assumes 4:3; port `src/render_quad.c:174`). Shake `0x438cc18/1c`. Some
+  draws build vertex fans by hand (EXP gauge `0x4072f5`). ~30 refs to `0x5cbc04/08`; ~432 float literals
+  640/480/320/240 — full inventory [?].
+
+## Textures
+
+- UI/sprite loader `0x47193c(colorkey, slot, path, w, h)` (22 callers): loose file first (`fopen`), then
+  archives (`0x4346bf`: bmpdata.bin, then lnkdatas.bin); D3DX `0x4cd30e`
+  (`CreateTextureFromFileInMemoryEx`, Width/Height = expected w/h, 1 mip, MANAGED); key 0xFF00FF00 for
+  `.b*`. Writes w/h to `slot[1]/[2]` (UVs divide by these). `docs/findings/texture-loader.md`.
+- Mesh loader `0x471b24(slot, path)` (from `0x472836`): mips 0, forced green key, `.tga→.bmp` swap,
+  downscale by `0x5c7e0c[0x438b184]`.
+- Glyph atlas `0x47cf22` (generated pixels, slots `0x73dfb44+4i`) — no file.
+- Archives: `lnkdatas.bin` (140-B entries) → `bin/data###.bin` (LZSS stream, 10 MiB chunks); `bmpdata.bin`
+  (96-B entries, LZW) read first. Formats `docs/formats/data-bin.md`, `bmpdata.md`; extractor
+  `tools/extract/data-bin.py`.
+
+## Recette's images (wardrobe targets) — all truecolour, no palette
+
+| image | format | use |
+|---|---|---|
+| `bmp/chr/chr00.bmp` | 24-bit BMP 512×1024, green key | field sprite sheet (all stages?) [doc; dungeon/town sheet [?]]; desc `idx/recette.idx`, cells `bmp/chr/formdata.bin`; slot `0x73a9b18[char*0x10]`, loaded at boot by `0x472f5d` |
+| `bmp/ivent/01recette_00..07.tga` | 32-bit TGA 512×512 | dialogue standees (event `0x46bf38`, shop/haggle) |
+| `dot_recet01..03.tga`, `recetter.tga`, `bg_recettear.bmp`, `pause_bg_rete.tga`, `chibi_*`, `end_ss*`, `title01.tga` | TGA/BMP | candidates by name [?] — inventory in S9 |
+
+Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` builds billboards, colour
+0xff808080, POINT filter. Shadows `0x45aa36`/`0x46f648`.
+
+## Title menu (unlock-menu)
+
+- Build `0x49a43d` → codes `0x9643358[8]`, count `0x9643510`; unlock mask `0x49a324` (scans 100 banks):
+  bit0 = some bank occupied with GAME_MODE (`bank dword 0xb759`) == 3; bit1 = that bank also holds an item
+  with `id>>6 ∈ 0xd49..0xd50` (sets `0x96432f4[bank]`). [doc, port `src/scene_title.c:61`]
+- Rows: 0 NEW GAME (bit0 clear) · 5 NEW GAME (bit0 set) · 4 NG+ (bit0) · 6 SURVIVAL (mask == 3) · 1 LOAD
+  (any occupied) · 7 ENCYCLOPEDIA · 8 SURVIVAL SCORE (`0x56e5788` ≠ 0 or bit0) · 2 OPTIONS · 3 EXIT.
+  mask = 3 + a save ⇒ exactly 8 rows (5 4 6 1 7 8 2 3).
+- Logic `0x49a59e`, render `0x49c644`; cursor `0x9643540`; sub-page `0x9643524` (1 picker, 2 options,
+  3 encyclopedia, 4 records); fade `0x9643520`; dispatch at select-count 15. Codes 4/6 → picker filter
+  `0x49b4f4` (GAME_MODE 3 + `0x96432f4`) and `0x964354c = 1` (NG+/Survival flag).
+- save.dat = dump of arena `0x56e5770` (file offset = VA − 0x56e5770); header 0xb10; 100 banks × 0x2dfc8;
+  bank checksum at +0x2dfc4 (stale ⇒ bank reset on load; restamp: `tools/craft_survival_save.py:76`).
+  Finished-game flag `word 0x56e5788` (header +0x18).
+
+## Camera (free camera, first person)
+
+- Eye `0x73de31c..24`, target `0x73de328..30`, up (0,1,0); smoothed sources eye `0x438cc38`, target
+  `0x438cc50`. Yaw `0x73de39c` (rad) eases toward **`0x56db060`** (0.0628 rad/tick) — write the target,
+  not the yaw. FOV `0x73de3a0` (deg, 45).
+- Distance `0x438b774 + 0x695ef70(14)`, height `0x438b778 + 0x44e2c70(21)`, target-y add `0x69b2f78`
+  (−1.8).
+- Pose `0x441c3e` (eye = target + (sin yaw·R, H, −cos yaw·R), room clamp, 0.2 ease) → view `0x40120c`
+  (LookAtRH → `0x73de29c`). Billboard matrix `0x438cdf8` = RotX(π/2−pitch)·RotY(yaw+π) by `0x4424e7`.
+  House camera step `0x45bbf9` (pose unless `0x6a49998`/`0x6a46fa4`), then SetTransform VIEW + projection
+  (fov, 4/3, 1.0, 350).
+- **Mode**: save bank dword +0x2ce0c (`0x45105a4 + slot·0x2dfc8`) — persisted in the save. Cycle in the
+  house free-roam tick `0x48670f`: edge `0x73dddd4 & 0x80` (pad D = "Button 4") → `(m+2)%4`; modes 0
+  (R14 H21) and 2 (R18 H11.8, far 1100); 1/3 unreachable. Only when stage scene type
+  `0x68dd3fc[stage·0x6cf]` ∈ 0..4. Dungeon/town cycle: none found [?].
+- Stage class `0x438b4e8`: 0 follow, 1 event/cinematic (counter, decor, day end, Move Tables), 2/3 pull-backs.
+- Player: party block `0x56da1b8`; Recette pos `0x56da1d8/dc/e0`; facing `0x56db05c` = pad angle − camera
+  yaw (movement is camera-relative); octant `0x56dab00`. Head height [?].
+- Far planes per pass; char-body far = 2200 − ((b778 + 44e2c70) − 11)·75. Rooms are dioramas: off the
+  ¾ angle they show the void (`docs/findings/study-toggles.md:33`). Prior art: port free camera
+  `src/light_debug.c:253`.
+
+## Named retail state
+
+`../openrecet/tools/drive/vars.json` — 300+ named globals (scene `0x438b1c0`, dlg, pause, stage, day,
+gold, merchant level, options, actors table `0x76b970 + i·0xba4`, …), most probe-validated. The binding
+generator (S2) imports it.

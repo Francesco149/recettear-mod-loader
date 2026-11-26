@@ -1,0 +1,9 @@
+build/
+core/obj/
+mod_data/
+*.sav*
+save.dat
+_save.dat
+*.dds
+__pycache__/
+result
