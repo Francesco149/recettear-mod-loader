@@ -18,7 +18,7 @@
 #define VA_PROJECT     0x490d29u   // world → 640×480 virtual (out[0..2]), cdecl; sole caller 0x490c78
 
 enum { PT_POINTLIST = 1, PT_LINELIST, PT_LINESTRIP, PT_TRIANGLELIST, PT_TRIANGLESTRIP, PT_TRIANGLEFAN };
-enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X' };
+enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X', A_ONCOVER = 'Z' };
 enum { BG_AUTO, BG_PILLAR, BG_COVER, BG_STRETCH };
 
 static int   g_on;
@@ -28,6 +28,7 @@ static float g_hud = 1.0f;   // HUD anchors: fraction of the margin to move (hud
 static int   g_clip = 1;     // clip centred 2D to the 4:3 column (clip2d=)
 static int   g_fullbg;       // full-width pictures: BG_* (fullbg=)
 static int   g_extend;       // this draw has quads to extend (A_EXTEND): wide_remap rebuilds the buffer
+static int   g_covered;      // a picture was drawn zoomed (cover) this frame: Z quads follow its mapping
 static int   g_fvf_rhw, g_uv_off;
 static int   g_target_game;  // the current target is game-sized (back buffer / scene RT)
 static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: solid fills), 3 image
@@ -90,7 +91,7 @@ static void parse_rules(const char *txt, const char *src) {
         rule_t *r = &g_rule[g_nrule++];
         r->group = gi; r->side = (char)(side[0] & ~0x20);
         if (r->side != A_LEFT && r->side != A_RIGHT && r->side != A_STRETCH && r->side != A_COVER &&
-            r->side != A_EXTEND) r->side = A_CENTRE;
+            r->side != A_EXTEND && r->side != A_ONCOVER) r->side = A_CENTRE;
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
@@ -189,7 +190,8 @@ void wide_set_texture(void *tex, int is_rt, uint32_t w, uint32_t h) {
     g_tex_kind = !tex ? 0 : is_rt ? 1 : (w <= 16 || h <= 16) ? 2 : 3;
     g_tex_path = g_tex_kind == 3 ? assets_path(tex) : NULL;
     for (int i = 0; i < g_nrule; i++)
-        g_rule_tex[i] = !strcmp(g_rule[i].tex, "*") || (g_tex_path && glob(g_rule[i].tex, g_tex_path));
+        g_rule_tex[i] = !strcmp(g_rule[i].tex, "*") || (g_tex_path && glob(g_rule[i].tex, g_tex_path)) ||
+                        (!strcmp(g_rule[i].tex, "@glyph") && g_tex_kind == 3 && !g_tex_path);   // generated text
 }
 
 // the rule for a quad (virtual bbox), or NULL.  Key rules: the texture's quad with this x-range and size (±3; any
@@ -257,7 +259,9 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         if (y > yhi) yhi = y;
     }
     float kx = 640.0f / g_vw, ky = 480.0f / g_h;
-    int full = lo <= 0.5f && hi >= g_vw - 0.5f;
+    // full width; retail's screen shake (0x438cc18) moves the scene RT / fades a few px, so allow ±6 virtual px
+    float tol = 6.0f * g_vw / 640.0f;
+    int full = lo <= tol && hi >= g_vw - tol && hi - lo >= g_vw - tol;
     char act = A_CENTRE;
     if (full) {
         // a fill (no texture / RT / tiny texture / a few texels of an atlas stretched across) → stretch; a picture
@@ -308,10 +312,36 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
             }
         }
         act = A_STRETCH;
+        g_covered = 1;
     }
     if (act == A_CENTRE && !full && g_nrule) {
         const rule_t *r = match(lo * kx, ylo * ky, hi * kx, yhi * ky);
         if (r) act = r->side;
+    }
+    if (act == A_ONCOVER && !g_covered) act = A_CENTRE;   // the picture under it is not zoomed: plain centre
+    if (act == A_ONCOVER) {   // follow the zoomed picture: centre mapped like its pixels (x × sx, y × sx about the
+                              // middle), size kept, clamped onto the screen
+        float cx = (lo + hi) * 0.5f, cy = (ylo + yhi) * 0.5f, hw = (hi - lo) * 0.5f, hh = (yhi - ylo) * 0.5f;
+        float W = (float)g_gfx.game_w, m = 2.0f * g_h / 480.0f;
+        float nx = cx * g_sx, ny = (cy - g_h * 0.5f) * g_sx + g_h * 0.5f;
+        if (nx > W - hw - m) nx = W - hw - m;
+        if (nx < hw + m) nx = hw + m;
+        if (ny > g_h - hh - m) ny = g_h - hh - m;
+        if (ny < hh + m) ny = hh + m;
+        for (uint32_t i = 0; i < n; i++) {
+            *(float *)(v + i * stride) += nx - cx;
+            *(float *)(v + i * stride + 4) += ny - cy;
+        }
+        g_margins_used = 1;
+        g_census[1]++;
+        int k = g_ninv[g_cur];
+        if (k < MAX_INV) {
+            wide_draw_t *d = &g_inv[g_cur][k];
+            d->tex = g_tex; d->path = g_tex_path; d->kind = g_tex_kind; d->act = act;
+            d->x0 = lo * kx; d->x1 = hi * kx; d->y0 = ylo * ky; d->y1 = yhi * ky;
+            g_ninv[g_cur] = k + 1;
+        }
+        return act;
     }
     float dx = act == A_LEFT ? g_ox * (1.0f - g_hud) : act == A_RIGHT ? g_ox * (1.0f + g_hud) : g_ox;
     int vis = 1;
@@ -415,6 +445,7 @@ void wide_frame(void) {
     g_cur ^= 1;
     g_ninv[g_cur] = 0;
     g_margins_used = 0;
+    g_covered = 0;
     memset(g_ghit[g_cur], 0, sizeof g_ghit[g_cur]);
     if (++g_frames % 600 == 0) {
         ml_log("[wide] census /600 presents: RHW draws %u: stretched %u centred %u anchored %u; off-target %u, "

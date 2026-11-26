@@ -79,6 +79,20 @@ Deviations / moved:
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
 
+## S4.4 result (2026-11-26) — world map, pickup notice, shake
+
+- **World map** (`0x49e3a3`): the "If you return now no time will pass" / "Going to a dungeon…" bubble (item_win
+  (28,80)–(148,160), points at the day dial) joins the money group (L). Under `fullbg=cover` the place buttons
+  (`mappoint.tga`) and the hand (`nowloading.tga`) follow the zoomed map (new table action **Z**: centre mapped like
+  the picture's pixels, size kept, clamped onto the screen — "Recettear" at 16:9 and also Adventurer's Guild at 21:9
+  get clamped); without a zoomed picture Z = centre.
+- **Item pickup notice** (dungeon, item_win plate 168×21.6 at (420,93) + item icon + text) → R group; new texture token
+  `@glyph` (generated text textures only), so combat numbers drawn there stay put.
+- **Screen shake fix**: full-width detection allows ±6 virtual px — the shaken scene RT (−2..638) was centred, not
+  stretched, so the margins flashed during shakes.
+- Looked at (dungeon2-run f12600 / 14400 / 19600; 854 auto, 854 cover, 1120 cover). Gates: `wide.lua` 6/6,
+  `gfx.lua` 14/14, `hooks.lua` 11/11, `rml det market-buy-display` 640×480 vs 854×480 fill + cover IDENTICAL.
+
 ## S4.3 result (2026-11-26) — owner feedback on S4.2
 
 - **Enemy HP** (dungeon, top-right `ene_hp2.tga` plate, slides in from above) → R group: the plate keys it; bar

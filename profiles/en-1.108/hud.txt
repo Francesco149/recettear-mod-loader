@@ -4,7 +4,9 @@
 #       full-width pictures only (used with fullbg=auto, the default, and fullbg=cover): S (stretched to the full width), F (cover: full
 #       width, rows cropped evenly) or X (extend: left / right halves at native scale on the screen edges, the
 #       centre column stretched between — frames / borders uniform along x).
-# texture: the UI loader's path (lower case, '/'; `*` = any run, `#` = one digit), or `*` = any texture (incl. the glyph atlas).
+#       Z (non-full quads): follow a picture zoomed by cover this frame (centre mapped like its pixels, size kept,
+#       clamped onto the screen); without a zoomed picture they stay centred.
+# texture: the UI loader's path (lower case, '/'; `*` = any run, `#` = one digit), `@glyph` = generated text, or `*` = any texture (incl. the glyph atlas).
 # Coordinates: retail's virtual 640×480.
 #   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
 #           group live for this frame and the next, and moves.  keyy = the same with the y matching too (±3).
@@ -20,6 +22,8 @@
 # money + day dial, top-left (shop, town, dungeon): the dial plate keys the group; digits are item_win pieces
 money   L  bmp/item_win.tga     0   0 230.4 102.4  key
 money   L  bmp/item_win.tga    -8  -8 236  85
+# world map: the "If you return now no time will pass" bubble (28,80)–(148,160) points at the day dial
+money   L  bmp/item_win.tga    80 112  96 128
 # merchant level, bottom-left (shop): the bar plate
 level   L  bmp/item_win.tga     0 424 192 464  key
 level   L  bmp/item_win.tga    -8 416 200 472
@@ -71,3 +75,15 @@ enehp   R  bmp/hpmp_base.tga   440  24 660  80
 # item_win.tga, drawn while DAT_0438b90c > 0); the label keys it at its exact y (96×40 item_win pieces exist in menus)
 chain   L  bmp/item_win.tga     96 160 192 200  keyy
 chain   L  bmp/item_win.tga      0 150 100 210
+
+# world map (0x49e3a3): the place buttons (mappoint.tga, one quad each) and the pointing hand (nowloading.tga) sit on
+# the map picture → under fullbg=cover they follow its zoom (Z); otherwise centred like the picture
+wmap    Z  bmp/mappoint.tga   -1000 -1000 1640 1480
+wmap    Z  bmp/nowloading.tga -1000 -1000 1640 1480
+
+# item pickup notice (dungeon, top-right): item_win plate 168×21.6 at (420,93) keys it (any y: notices stack /
+# slide); the item icon and its glyph text follow
+pickup  R  bmp/item_win.tga   420  93 588 114.6  key
+pickup  R  bmp/item_win.tga   410  80 600 200
+pickup  R  bmp/item/*.bmp     410  80 600 200
+pickup  R  @glyph             410  80 600 200
