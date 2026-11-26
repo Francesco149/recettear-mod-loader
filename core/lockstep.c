@@ -123,11 +123,28 @@ uint64_t ls_state_hash(void) {
     }
     return h;
 }
-// "RMLD" u32 version(1) u32 frame u32 lo u32 hi, then {u32 va, 4096 bytes} per non-zero page
+// pages (1 bit / 4 KB of the 4 GB space) of every mapping that is not the exe image: a dword diff whose two
+// values both point into such pages is a pointer (heap / COM / DLL), not game state (rml det classifies)
+static uint8_t g_ext[1u << 17];
+static void build_ext_map(void) {
+    memset(g_ext, 0, sizeof g_ext);
+    uint32_t a = 0x10000, img_lo = 0x400000, img_hi = 0x400000 + 0x9555000;
+    for (;;) {
+        MEMORY_BASIC_INFORMATION mi;
+        if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi)) break;
+        uint32_t lo = (uint32_t)(uintptr_t)mi.BaseAddress, sz = (uint32_t)mi.RegionSize, hi = lo + sz;
+        if (mi.State != MEM_FREE && !(lo >= img_lo && lo < img_hi))
+            for (uint32_t p = lo >> 12; p < (hi ? hi >> 12 : 0x100000u); p++) g_ext[p >> 3] |= (uint8_t)(1u << (p & 7));
+        if (!hi || hi <= a) break;
+        a = hi;
+    }
+}
+// "RMLD" u32 version(2) u32 frame u32 lo u32 hi, u32 npages, then {u32 va, 4096 bytes} per non-zero page,
+// then the 128 KB ext-page bitmap
 static int dump_state(const char *path) {
     FILE *f = fopen(path, "wb");
     if (!f) { ml_log("[lockstep] cannot write %s", path); return 0; }
-    uint32_t hdr[5] = { 0x444c4d52u, 1, g_frame, RT_DATA_LO, RT_DATA_HI };
+    uint32_t hdr[6] = { 0x444c4d52u, 2, g_frame, RT_DATA_LO, RT_DATA_HI, 0 };
     fwrite(hdr, sizeof hdr, 1, f);
     static uint8_t zero[4096];
     unsigned pages = 0;
@@ -138,6 +155,9 @@ static int dump_state(const char *path) {
         if (!memcmp(pg, zero, 4096)) continue;
         fwrite(&a, 4, 1, f); fwrite(pg, 4096, 1, f); pages++;
     }
+    build_ext_map();
+    fwrite(g_ext, sizeof g_ext, 1, f);
+    fseek(f, 20, SEEK_SET); fwrite(&pages, 4, 1, f);
     fclose(f);
     ml_log("[lockstep] dump f%u -> %s (%u pages)", g_frame, path, pages);
     return 1;

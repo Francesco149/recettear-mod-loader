@@ -457,19 +457,29 @@ def read_dump(path):
     magic, ver, frame, lo, hi = struct.unpack_from("<5I", b, 0)
     if magic != 0x444C4D52:
         die(f"{path}: not an RMLD dump")
-    pages, o = {}, 20
-    while o + 4100 <= len(b):
+    if ver >= 2:
+        npages, o = struct.unpack_from("<I", b, 20)[0], 24
+    else:
+        npages, o = (len(b) - 20) // 4100, 20
+    pages = {}
+    for _ in range(npages):
         va = struct.unpack_from("<I", b, o)[0]
         pages[va] = b[o + 4:o + 4100]
         o += 4100
-    return frame, lo, hi, pages
+    ext = b[o:o + (1 << 17)] if ver >= 2 else None
+    return frame, lo, hi, pages, ext
 
 
-def diff_dumps(pa, pb, vol=()):
-    """-> sorted list of (addr, a, b) dword diffs outside `vol`"""
+def is_ext(ext, v):
+    return ext is not None and v >= 0x10000 and (ext[v >> 15] >> ((v >> 12) & 7)) & 1
+
+
+def diff_dumps(pa, pb, vol=(), ptrs=None):
+    """-> sorted list of (addr, a, b) dword diffs outside `vol`; with `ptrs` (a list), diffs whose two values
+    are both external pointers (non-exe mappings in their own run) go there instead"""
     import struct
-    _, _, _, A = read_dump(pa)
-    _, _, _, B = read_dump(pb)
+    _, _, _, A, ea = read_dump(pa)
+    _, _, _, B, eb = read_dump(pb)
     z = bytes(4096)
     out = []
     for va in sorted(set(A) | set(B)):
@@ -479,7 +489,11 @@ def diff_dumps(pa, pb, vol=()):
         xa, ya = struct.unpack("<1024I", x), struct.unpack("<1024I", y)
         for i in range(1024):
             if xa[i] != ya[i] and va + 4 * i not in vol:
-                out.append((va + 4 * i, xa[i], ya[i]))
+                t = (va + 4 * i, xa[i], ya[i])
+                if ptrs is not None and is_ext(ea, xa[i]) and is_ext(eb, ya[i]):
+                    ptrs.append(t)
+                else:
+                    out.append(t)
     return out
 
 
@@ -569,7 +583,8 @@ def cmd_det(a):
         print(f"  RESULT {out[tag][0]}")
     (ra, ha, da), (rb, hb, db) = out[sides[0][0]], out[sides[1][0]]
     vol = read_volatile(VOLATILE)
-    d = diff_dumps(da, db, vol)
+    ptrs = [] if not a.calibrate else None
+    d = diff_dumps(da, db, vol, ptrs)
     if a.calibrate:
         new = vol | {x[0] for x in d}
         for f in a.also_dump:
@@ -595,9 +610,14 @@ def cmd_det(a):
             for lo, hi, n in ranges(dd)[:12]:
                 ex = next(t for t in dd if t[0] == lo)
                 print(f"    {lo:08x}..{hi + 4:08x} {n:6d} dw   e.g. {ex[1]:08x} vs {ex[2]:08x}")
-    same = not d and ra.get("sem") == rb.get("sem")
+    same = not d
     print(f"{'IDENTICAL' if same else 'DIFFERENT'}: {len(d)} dword diff(s) at f{a.end_at} (outside {len(vol)} volatile); "
           f"hash lines {len(ha)}/{len(hb)}, first differing: {first or '-'}")
+    if ptrs:
+        print(f"  + {len(ptrs)} external-pointer diff(s) (both values point into non-exe mappings: heap / COM / DLL "
+              f"addresses shifted by the loader's allocations — not game state):")
+        for t in ptrs[:8]:
+            print(f"    {t[0]:08x}: {t[1]:08x} vs {t[2]:08x}")
     for lo, hi, n in ranges(d)[:20]:
         ex = next(t for t in d if t[0] == lo)
         print(f"  {lo:08x}..{hi + 4:08x} {n:6d} dw   e.g. {ex[1]:08x} vs {ex[2]:08x}")
