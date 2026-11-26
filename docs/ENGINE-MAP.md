@@ -69,6 +69,15 @@ Full write-up: `../openrecet/docs/findings/widescreen-2d-and-projection.md` (S4)
 - Scene RT `0x73de648`/`0x73de630` at `0x5cbc04/08` (transitions, radial blur, pause background, composited by
   `0x454191` with full-screen quads); blur RT fixed 1280×256 [doc + probe].
 
+## Options pages (S5 — native UI hosts)
+
+Full write-up: `../openrecet/docs/findings/options-page-hosts.md`.
+- Shared panel render `0x49c050(slide_x, base_y, row, saving)` (callers `0x48150c` pause, `0x49c644` title); row −1 =
+  none lit. Title host = logic `0x49a59e` (sub-page `0x9643524` == 2, ramp `0x9643520`, cursor `0x9643530`); pause host
+  = `0x47fc44` from `0x47fa76` (cursor `[0x74b2834 + 4·0x74b288c]`, slide `0x74b2880`). Hand `0x435710` at
+  (168, 168+40·row). [doc + probe]
+- Glyphs `0x47ca05 / 0x47d14c / 0x47d2db (x, y, s, argb, scale)`, measure `0x47d0ea`; quads `0x404efc` + `0x405354`. [doc]
+
 ## Textures
 
 - UI/sprite loader `0x47193c(colorkey, slot, path, w, h)` (22 callers): loose file first (`fopen`), then

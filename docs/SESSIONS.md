@@ -19,7 +19,7 @@ the showcase screenshots exist (S12).
 | S2 ✅ | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
 | S3 ✅ | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 ✅ | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
-| S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
+| S5 ✅ | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
@@ -78,6 +78,44 @@ Deviations / moved:
 - `backend=d3d8` gets the same remap (it lives in the D3D8 wrapper) but no letterbox around it.
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
+
+## S5 result (2026-11-26)
+
+Gate: `tests/lua/ui.lua` 15/15 (pad-only: Options from the title, header row, page switch, choice / button rows, scroll,
+Button 2 out of a mod page, reopen on retail's page, live aspect 4:3 ↔ fill through retail's Reset, hud / fullbg live) ✅;
+`gfx.lua` 14/14, `wide.lua` 5/5, `hooks.lua` 11/11 at 16:9 ✅; `rml det` with `--mods display,ui_demo`:
+market-buy-display (f1640), title-options (f1800), pause-options-saved (all five retail settings changed + the dirty-exit
+save, our header drawn over the pause panel) IDENTICAL ✅; `rml det market-buy-display` 640×480 vs 854×480 fill
+IDENTICAL with the always-installed wide hooks ✅. Looked at (wine): the Display page on the title and pause, 4:3 and
+16:9 (`/mnt/ephemeral/recettear-mod-loader/s5-sheets/s5-display.png`); live: 640×480 → 854×480 fill → 2× → 800×600 4:3,
+windowed → exclusive 2560×1600 → borderless, saved settings applied at start. Owner eyes + cutestation feel check pending.
+
+Built:
+- **Live graphics** (`mod.gfx.apply / modes / monitor / wanted`): the request is stored and the device made lost; retail's
+  own lost-device path frees its RTs and Resets, and the D3D8 Reset wrapper applies it first (geometry, window style,
+  `0x5cbc04/08`, `wide_configure`); retail's reload recreates its RTs at the new size. fullbg / hud apply without a Reset.
+  The widescreen call-site hooks are now always installed (no-op at 4:3).
+- **`mod.ui.native`** (`core/lua/ui.lua`, one shared instance): pages on the title + pause Options (shared panel render
+  `0x49c050`); a header row (item_win arrow plate, 3-sliced) reached with Up from the first row, Left / Right switch pages;
+  6 visible rows of 40 px on retail's dungeonbord panel, values right-aligned + shrunk to fit, green arrows on the selected
+  value, scroll arrows, a help line; retail's hand (`0x435710`) and SEs. On a mod page the host logic sees only Button 2.
+  Widgets: `text / measure / quad / fill / art / panel / plate / help_box / swatch / se`; rows: `choice`, `button`, raw.
+  RE: openrecet `docs/findings/options-page-hosts.md`.
+- `mod.assets.slot/path`, `mod.game.options`, API 1.4; `rml up --modcfg`; det masks retail's 2D quad array when the
+  sides' mods differ (`tests/lockstep/env-draw.txt`).
+- [M] **display 0.1**: Display Mode / Resolution / Render Scale staged (`*`) + Button 1 = one Reset; Aspect / Backgrounds /
+  HUD Anchor / VSYNC live; saved in `rml_mods.cfg` (`display.*`), applied at start.
+
+Deviations / moved:
+- **Pause-menu entries** (new rows in the pause list) not built → S8 (the wardrobe is their first user).
+- `mod.game.draw2d / font` are `mod.ui.native.quad / text / …` (one drawing module).
+- Display rows **Frame Rate** (S10), **HD Textures** (S9), **Sprite Filter** (not built) are greyed placeholders;
+  render scale 1.5× not offered (the loader's scale is an integer).
+- Saved settings reach the loader at mod init = **one Reset right after boot** (a flash); reading `display.*` before
+  CreateDevice is the fix if it bothers. No "keep these settings?" revert timer for resolution / fullscreen yet.
+- The reference screenshot isn't in the repo: the page follows retail's own Options panel (rows, colours, hand, pitch).
+- The header row changes what Up on the first row does (retail wraps to the bottom) — menu-only; the det runs above
+  don't step onto it.
 
 ## S4.5 result (2026-11-26) — S4.4 regression: the menu hand under cover
 

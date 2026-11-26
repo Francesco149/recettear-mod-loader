@@ -60,3 +60,17 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   aspect=fill` — widescreen is render-only (`tests/lockstep/env-size.txt` masks the render-state fields when the
   sides' cfg differ).
 - 854×480 (view 640×480, offset 107) is the fast wine size: ~25 fps per run on llvmpipe; 7 runs in parallel fit.
+
+
+## Commands (S5)
+
+- `tools/rml up R --save @fresh --mods ui_demo --cfg width=854 height=480 aspect=fill` + `tools/rml test R tests/lua/ui.lua`
+  — the native UI kit from the pad (title Options) + live graphics apply (15 checks). `tests/mods/ui_demo` = an 8-row
+  page (choice / toggle / greyed / button; scrolls).
+- `tools/rml up R … --modcfg display.aspect=fill display.scale=2` — seed `rml_mods.cfg` (a mod's saved settings).
+- `tools/rml lua R 'return {mod.gfx.apply{aspect="4:3"}}'` then `mod.screen.resets()` — a live change lands on the next
+  Reset (a few frames); `mod.gfx.wanted().pending` is false once applied.
+- Pause Options from a live run: `tools/rml lua R 'require("ffi").cast("void(__cdecl*)(void)",0x45337b)()'` (= ESC) then
+  `tools/rml tap R "D .*8 D .*8 A .*40"` (house pause list: Items · Encyclopedia · Options).
+- `rml det` masks retail's 2D quad array `0x605208..` when the two sides run different mods (`tests/lockstep/env-draw.txt`):
+  a mod that draws 2D leaves different vertices there.

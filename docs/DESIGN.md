@@ -112,6 +112,7 @@ Services (settings in the `display` mod; mechanism in the loader):
 | HD textures | asset layer replacement, logical size kept (UVs divide by slot w/h) |
 | Depth | D24S8 instead of D16 |
 | Device reset | retail's own reset path (`TestCooperativeLevel` → `0x474e7a` → `Reset` → reload); we patch the cached present params `0x73de268` |
+| Live change (S5) | `mod.gfx.apply` stores the request + makes the device lost; the D3D8 Reset wrapper applies it (geometry, window, `0x5cbc04/08`, widescreen) before retail's Reset; retail's reload rebuilds its RTs at the new size |
 
 **Widescreen (S4, `core/wide.h`).** Retail's logic, layout and RT math keep seeing a 4:3 back buffer of `view_w ×
 game_h` (a size class it already supports); only the real render target is `game_w` wide. Three hooks make the picture
@@ -202,6 +203,13 @@ annotated with its evidence (probe / port-verified / unverified). First modules 
   page looks like the game's (reference screenshots: the Display Settings page, the Wardrobe). Pages plug
   into the game's own menus: a page set on the **title Options** submenu and the **pause Options** page
   (left/right switches pages), and new **pause-menu entries**.
+- **As built (S5, `core/lua/ui.lua`):** one shared instance; hosts = retail's two Options pages (title logic `0x49a59e`,
+  pause options logic `0x47fc44`, both drawn by the shared panel render `0x49c050`). With a mod page registered the
+  Options page grows a **header row** (the item_win arrow plate over the panel top): Up from the first row reaches it,
+  Left / Right switch pages (retail's page first). A mod page replaces the `0x49c050` call (6 rows of retail's pitch,
+  scrolling, values right-aligned, help line) and its host logic sees only Button 2 (retail closes Options as
+  usual); the pad words are put back right after the host's logic call. Retail's hand and SEs. `rml det` with mod
+  pages on stays identical (the 2D quad array is render scratch: `tests/lockstep/env-draw.txt`).
 - **Dev overlay:** ImGui (DX9 backend) on F10, fed by sotes' lock-free snapshot pipeline. Debug tools,
   binding dashboard, live symbol/memory views. Not required by player-facing mods.
 

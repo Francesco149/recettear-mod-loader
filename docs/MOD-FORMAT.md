@@ -17,9 +17,11 @@ target_games = ["recettear_steam_en_1108"]
 render_only  = true        # NEW: held to the lockstep gate (no sim-state change)
 
 [loader]
-api          = "1.3"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
+api          = "1.4"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
                            # 1.2 = S3 (mod.screen.info / shot(path, which) / lose_device / resets)
                            # 1.3 = S4 (mod.screen.draws / reload_hud; info.view_w / aspect / wide)
+                           # 1.4 = S5 (mod.gfx.apply / modes / monitor / wanted, mod.ui.native, mod.assets.slot / path,
+                           #           mod.game.options)
 min_version  = "0.1.0"
 
 [config.fov]               # schema → mod.config + the launcher + native options pages
@@ -50,15 +52,20 @@ Native mods: `rml_mod_api.h` (`RmlApi`, append-only; API 1.1 added `on_tick/on_r
 | `mod.on_tick(fn)`, `mod.on_render(pre, post)`, `mod.on_present(fn)`, `mod.tick()` | after each sim_a (game tick) / around render / before Present; game ticks since armed | S2 ✅ |
 | `mod.input` | `key(vk)`, `pressed(vk)` (this frame), `mouse()` {x,y,dx,dy,buttons,wheel}, `capture(bool)` (raw deltas), `pad()` (real mask), `mask()` (what the game got), `consume(bits)` / `inject(bits)` (next poll only), `PAD.{R,L,U,D,A,B,C,X,Y,S1..S5}` | S2 ✅ |
 | `mod.lockstep` | `active()`, `frame()`, `hash()`, `dump(path)` (rml_loader.cfg `lockstep=1`; core/lockstep.h) | S2 ✅ |
-| `mod.gfx` | `set_display{mode,w,h,scale,vsync,fps,aspect,hud_anchor}` (live apply via retail's Reset path), `refresh_rate()`, `on_device_reset` — S3 has the settings at boot (`rml_loader.cfg`, core/gfx.h) + read-only `mod.screen.info()` | S4–S5 |
+| `mod.gfx` | `apply{display, width, height, scale, aspect, vsync, refresh, fullbg, hud}` → ok, `"live"` \| `"reset"` (strings as in rml_loader.cfg; width = height = 0 = the mode's default; device settings land through retail's own Reset a few frames later, d3d9 only — nil + reason on d3d8); `modes()` {w, h, hz}; `monitor()` {w, h, hz}; `wanted()` {display, width, height, aspect, fullbg, hud, pending} | S5 ✅ |
+| `mod.assets` | `slot(path)` (retail's texture slot {tex, w, h} holding that UI picture now, or nil), `path(tex)` | S5 ✅ |
 | `mod.assets` | `replace(path, file)`, `transform(path_glob, fn(rgba,w,h,path))`, `reload(path)`, `extract(path)` (bytes from the user's archives), `setup` | S8–S9 |
-| `mod.ui.native` | `page(menu, title, rows)`, `list`, `value_row`, `swatch`, `help_box(lines)`, `text`, `panel`; menus: `"title.options"`, `"pause.options"`, `"pause"` | S5 |
+| `mod.ui.native` | `page(menu, title, rows)` — menu `"options"` (title + pause Options) \| `"title.options"` \| `"pause.options"`; rows: `choice{label, values, labels, get, set, wrap, help, enabled}`, `button{label, activate, help, center}`, or a raw `{label, value(), step(dir) → false = no change, activate(), help (string \| fn), enabled()}`; the page grows a header row (Up from the first row; Left / Right switch pages); `state()`, `pages()`. Drawing (inside retail's scene only — e.g. a call-site post on a render function): `text(x, y, s, argb, scale, align 'l'\|'c'\|'r', op 'x2'\|'x1')`, `measure(s, scale)`, `quad(slot, x, y, w, h, l, t, r, b, argb)`, `fill`, `art(name, …)`, `panel`, `plate(cx, y, w, title)`, `help_box(x, y, lines)`, `swatch`, `se(id)` — virtual 640×480, retail's own 0x404efc / 0x47ca05 calls. Pause-menu entries: S8 | S5 ✅ |
 | `mod.ui` | ImGui dev panels (sotes API) — S3 ships the overlay itself (F10, the loader's own panel, `core/overlay.cpp`); mod panels later | S11 |
 | `mod.game.title` | `codes()`, `cursor()`, `page()`, `unlock_mask()` (runs the scan), `rebuild()`, `picker()`, `CODE.*` | S2 ✅ |
 | `mod.game.save` | `bank(i)` {occupied, gold, game_mode, day, clear_item}, `occupied()`, `checksum(i)` → stored, computed, `slot()`, `bank_va/work_va`, `finished()` (restamp: S11) | S2 ✅ |
 | `mod.game.scene` | `id/name`, `dialog`, `mode`, `stage`, `stage_class`, `loading`, `paused`, `in_cinematic` | S2 ✅ |
 | `mod.game.camera` | `eye/target/yaw/yaw_target/fov/near/far`, `mode` (incl. mod-added), `add_mode{name, on_enter, on_tick, on_leave, pose(eye,target)}`, `billboard_sync` | S6 |
 | `mod.game.party` | Recette/partner/Tear pos, facing, octant, `hide_self` | S6–S7 |
-| `mod.game.options` | music/se/voice/message speed/skip | S5 |
-| `mod.game.draw2d/font` | quads in virtual 640×480 (anchor-aware), glyph text | S5 |
+| `mod.game.options` | `get(k)` / `all()` / `max(k)`: music / sound / voice (0..9), message_speed (0..2), skip_unread (0..1) — retail's save-header fields | S5 ✅ |
+| `mod.game.draw2d/font` | → `mod.ui.native.quad / text / measure` (one drawing module) | S5 ✅ |
 | `mod.game.{items,actors,customers,dialog,audio,shop,dungeon,guild,…}` | breadth | S11 |
+
+**LuaJIT FFI in mods:** create ctypes once (`local T = ffi.typeof('void (__cdecl *)(int)')`, then `ffi.cast(T, va)`);
+a declaration string per `ffi.cast` mints a new ctype each call and, in a per-frame path, fills LuaJIT's ctype table
+("table overflow") within a minute.
