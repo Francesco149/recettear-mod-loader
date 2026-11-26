@@ -1,0 +1,10 @@
+# Render-size fields: differ by design when the two sides of `rml det` run different output / scale settings
+# (applied only when --cfg-a != --cfg-b).  Python-side only (lo-hi = an inclusive dword range).
+# 0x5cbc04/08 back-buffer size (core/gfx.h), 0x73de268/6c the cached present params' BackBufferWidth/Height,
+# 0x605208..0x647e0c the per-frame pre-transformed 2D quad array (screen-space x/y; count at 0x647e0c) —
+# ENGINE-MAP "Projection / 2D".  Measured: market-buy-display f300/f900/f1640, d3d8 1024x768 vs d3d9 1080p 2x.
+005cbc04
+005cbc08
+073de268
+073de26c
+00605208-00647e08

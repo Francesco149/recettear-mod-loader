@@ -8,3 +8,4 @@ _save.dat
 __pycache__/
 result
 examples/*/*.dll
+tests/mods/shot_frames/frames.txt

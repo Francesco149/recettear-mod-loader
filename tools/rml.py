@@ -5,7 +5,7 @@
   tools/rml ping R                       # frame / armed / edition / presents (no Lua)
   tools/rml lua R 'return mod.edition'   # Lua on the engine thread, JSON result; -f FILE for a file
   tools/rml wait R 'expr'                # poll a Lua expression until truthy
-  tools/rml shot R [OUT.png] [--x]       # the back buffer of the next Present (--x: the whole X screen)
+  tools/rml shot R [OUT.png] [--x|--game] # the output of the next Present (--game: the render-scale game buffer, --x: the X screen)
   tools/rml log R [-n 40]                # tail of rml.log
   tools/rml down R | down --all
   tools/rml ls
@@ -257,7 +257,10 @@ def cmd_up(a):
                 cfg["record"] = "record.jsonl"
             vol = a.volatile or (VOLATILE if os.path.exists(VOLATILE) else None)
             if vol:
-                shutil.copy(vol, os.path.join(d, "volatile.txt"))
+                with open(os.path.join(d, "volatile.txt"), "w") as vf:   # + the structural D3D environment
+                    vf.write(open(vol).read())
+                    if os.path.exists(ENV_D3D):
+                        vf.write(open(ENV_D3D).read())
                 cfg["volatile"] = "volatile.txt"
         for kv in a.cfg or []:
             k, _, v = kv.partition("=")
@@ -280,7 +283,7 @@ def cmd_up(a):
     fcntl.flock(lk, fcntl.LOCK_EX)        # parallel `up`s claim display + port + prefix slot one at a time
     disp, port, slot = free_display(), free_port(), free_slot()
     log = open(os.path.join(d, "x.log"), "w")
-    xv = subprocess.Popen(["Xvfb", f":{disp}", "-screen", "0", "1280x1024x24", "-nolisten", "tcp"],
+    xv = subprocess.Popen(["Xvfb", f":{disp}", "-screen", "0", f"{getattr(a, 'screen', None) or '2560x1600'}x24", "-nolisten", "tcp"],
                           stdout=log, stderr=log, start_new_session=True)
     for _ in range(100):
         if os.path.exists(f"/tmp/.X11-unix/X{disp}"):
@@ -361,7 +364,7 @@ def cmd_shot(a):
         bmp = os.path.join(m["dir"], f"_shot-{int(time.time() * 1000)}.bmp")   # unique: the log line is the done-signal
         if os.path.exists(bmp):
             os.unlink(bmp)
-        ok, txt = lua(m, f"return mod.screen.shot([[{winpath(bmp)}]])")
+        ok, txt = lua(m, f"return mod.screen.shot([[{winpath(bmp)}]], '{'game' if a.game else 'output'}')")
         if ok and txt == "true":
             # the "[shot] … -> path" log line is written after fclose: wait for it so the BMP is complete
             want, t0 = f"-> {winpath(bmp)}", time.time()
@@ -517,10 +520,25 @@ def diff_dumps(pa, pb, vol=(), ptrs=None):
     return out
 
 
+def volatile_set():
+    """volatile.txt (learned) + env-d3d.txt (structural D3D environment)"""
+    return read_volatile(VOLATILE) | read_volatile(ENV_D3D)
+
+
 def read_volatile(path):
     if not path or not os.path.exists(path):
         return set()
-    return {int(l.split()[0], 16) & ~3 for l in open(path) if l.strip() and not l.startswith("#")}
+    out = set()
+    for l in open(path):
+        if not l.strip() or l.startswith("#"):
+            continue
+        t = l.split()[0]
+        if "-" in t:   # lo-hi inclusive dword range
+            lo, hi = (int(x, 16) & ~3 for x in t.split("-"))
+            out.update(range(lo, hi + 4, 4))
+        else:
+            out.add(int(t, 16) & ~3)
+    return out
 
 
 def ranges(diffs, gap=16):
@@ -535,7 +553,7 @@ def ranges(diffs, gap=16):
 
 
 def cmd_diffdump(a):
-    vol = read_volatile(a.volatile)
+    vol = read_volatile(a.volatile) | read_volatile(ENV_D3D)
     d = diff_dumps(a.a, a.b, vol)
     print(f"{len(d)} dword diff(s) outside {len(vol)} volatile")
     for lo, hi, n in ranges(d)[:a.n]:
@@ -544,6 +562,8 @@ def cmd_diffdump(a):
 
 
 VOLATILE = os.path.join(ROOT, "tests", "lockstep", "volatile.txt")
+ENV_D3D = os.path.join(ROOT, "tests", "lockstep", "env-d3d.txt")
+ENV_SIZE = os.path.join(ROOT, "tests", "lockstep", "env-size.txt")
 
 
 def wait_result(m, timeout):
@@ -558,8 +578,16 @@ def wait_result(m, timeout):
     die(f"{m['run']}: no RESULT after {timeout}s", 3)
 
 
-def det_run(name, a, mods, save):
-    ns = argparse.Namespace(run=name, exe="unpacked", mods=mods, save=save, cfg=a.cfg, no_proxy=False, settle=0,
+def det_reuse(tag):
+    """the kept dump + log of an earlier det side (det-out/<tag>.{rmld,log})"""
+    keep = os.path.join(RUNS, "det-out")
+    log = open(os.path.join(keep, f"{tag}.log"), errors="replace").read().splitlines()
+    res = next((dict(kv.split("=", 1) for kv in l.split()[1:]) for l in log if l.startswith("RESULT ")), {})
+    return res, [l for l in log if l.startswith("hash f")], os.path.join(keep, f"{tag}.rmld")
+
+
+def det_run(name, a, mods, save, cfg=None):
+    ns = argparse.Namespace(run=name, exe="unpacked", mods=mods, save=save, cfg=(a.cfg or []) + (cfg or []), no_proxy=False, settle=0,
                             timeout=120, lockstep=True, movie=a.movie, record=False, pace="turbo", end_at=a.end_at,
                             hash_every=a.hash_every, dump_at=",".join([str(a.end_at)] + [str(x) for x in a.also_dump]), volatile=VOLATILE if os.path.exists(VOLATILE) else None)
     with open(os.devnull, "w") as dn:
@@ -591,24 +619,28 @@ def det_run(name, a, mods, save):
 def cmd_det(a):
     """replay MOVIE with and without --mods (or twice the same: --calibrate / no --mods) and compare state"""
     save = a.save or (movie_save(a.movie) if a.movie else None) or "@fresh"
-    sides = [("base", a.base or ""), ("mod", a.mods or a.base or "")]
+    sides = [("base", a.base or "", a.cfg_a), ("mod", a.mods or a.base or "", a.cfg_b)]
     if a.calibrate:
-        sides = [("cal1", a.base or ""), ("cal2", a.base or "")]
+        sides = [("cal1", a.base or "", a.cfg_a), ("cal2", a.base or "", a.cfg_a)]
     out = {}
-    for tag, mods in sides:
+    for tag, mods, cfg in sides:
         name = "det"            # one run dir for both sides: the game keeps its path in memory
         a.tag = tag
-        print(f"{name}: mods={mods or '-'} movie={a.movie or '-'} save={save} end_at={a.end_at} ...", flush=True)
-        out[tag] = det_run(name, a, mods, save)
+        print(f"{name}: mods={mods or '-'} cfg={' '.join((a.cfg or []) + (cfg or [])) or '-'} movie={a.movie or '-'} "
+              f"save={save} end_at={a.end_at} ...", flush=True)
+        out[tag] = det_reuse(tag) if a.reuse else det_run(name, a, mods, save, cfg)
         print(f"  RESULT {out[tag][0]}")
     (ra, ha, da), (rb, hb, db) = out[sides[0][0]], out[sides[1][0]]
-    vol = read_volatile(VOLATILE)
+    vol = read_volatile(VOLATILE) if a.calibrate else volatile_set()
+    if not a.calibrate and sorted(a.cfg_a or []) != sorted(a.cfg_b or []):
+        vol |= read_volatile(ENV_SIZE)
+        print(f"  sides differ in cfg: render-size fields masked ({os.path.relpath(ENV_SIZE, ROOT)})")
     ptrs = [] if not a.calibrate else None
     d = diff_dumps(da, db, vol, ptrs)
     if a.calibrate:
         new = vol | {x[0] for x in d}
         for f in a.also_dump:
-            pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _ in sides)
+            pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _, _ in sides)
             if os.path.exists(pa) and os.path.exists(pb):
                 new |= {x[0] for x in diff_dumps(pa, pb, vol)}
         os.makedirs(os.path.dirname(VOLATILE), exist_ok=True)
@@ -623,7 +655,7 @@ def cmd_det(a):
         return
     first = next((x for x, y in zip(ha, hb) if x != y), None)
     for f in a.also_dump:
-        pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _ in sides)
+        pa, pb = (os.path.join(RUNS, "det-out", f"{t}_f{f}.rmld") for t, _, _ in sides)
         if os.path.exists(pa) and os.path.exists(pb):
             dd = diff_dumps(pa, pb, vol)
             print(f"  f{f}: {len(dd)} dword diff(s)")
@@ -652,6 +684,7 @@ def main():
     p.add_argument("--no-proxy", action="store_true", help="vanilla: no d3d8.dll (baseline)")
     p.add_argument("--settle", type=float, default=20, help="--no-proxy: seconds to wait before returning")
     p.add_argument("--timeout", type=float, default=90)
+    p.add_argument("--screen", default="2560x1600", help="the Xvfb screen size (borderless / exclusive see it)")
     lockstep_args(p); p.set_defaults(f=cmd_up)
     p = sp.add_parser("ping"); p.add_argument("run"); p.set_defaults(f=cmd_ping)
     p = sp.add_parser("lua"); p.add_argument("run"); p.add_argument("code", nargs="*"); p.add_argument("-f", "--file")
@@ -659,7 +692,9 @@ def main():
     p = sp.add_parser("wait"); p.add_argument("run"); p.add_argument("expr"); p.add_argument("--timeout", type=float, default=60)
     p.add_argument("--every", type=float, default=0.25); p.set_defaults(f=cmd_wait)
     p = sp.add_parser("shot"); p.add_argument("run"); p.add_argument("out", nargs="?")
-    p.add_argument("--x", action="store_true", help="the X screen instead of the back buffer"); p.set_defaults(f=cmd_shot)
+    p.add_argument("--x", action="store_true", help="the X screen instead of the back buffer")
+    p.add_argument("--game", action="store_true", help="the game buffer (render-scale resolution) instead of the output")
+    p.set_defaults(f=cmd_shot)
     p = sp.add_parser("tap"); p.add_argument("run"); p.add_argument("spec", nargs="+"); p.add_argument("--wait", action="store_true")
     p.add_argument("--timeout", type=float, default=120); p.set_defaults(f=cmd_tap)
     p = sp.add_parser("test"); p.add_argument("run"); p.add_argument("file"); p.add_argument("--timeout", type=float, default=60)
@@ -672,7 +707,11 @@ def main():
     p = sp.add_parser("det", help="render-only proof: replay with/without --mods, compare state")
     p.add_argument("movie", nargs="?", type=lambda v: resolve_movie(v)); p.add_argument("--mods"); p.add_argument("--base", help="mods on both sides")
     p.add_argument("--save"); p.add_argument("--end-at", type=int, default=1800); p.add_argument("--hash-every", type=int, default=60)
-    p.add_argument("--cfg", nargs="*"); p.add_argument("--calibrate", action="store_true")
+    p.add_argument("--cfg", nargs="*", help="rml_loader.cfg k=v on both sides")
+    p.add_argument("--cfg-a", nargs="*", help="base side only (e.g. backend=d3d8)")
+    p.add_argument("--cfg-b", nargs="*", help="mod side only (e.g. backend=d3d9 scale=2)")
+    p.add_argument("--calibrate", action="store_true")
+    p.add_argument("--reuse", action="store_true", help="don't replay: re-judge the last det-out dumps (same args)")
     p.add_argument("--also-dump", type=lambda v: [int(x) for x in v.split(",")], default=[], help="F,F: extra dumps diffed too")
     p.add_argument("--timeout", type=float, default=900); p.set_defaults(f=cmd_det)
     a = ap.parse_args()
