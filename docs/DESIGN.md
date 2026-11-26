@@ -74,7 +74,22 @@ access guarded; crash-resilient log; single instance + clean unload; every mod c
   (back-buffer size `0x5cbc04/08`, window style/size) before `CreateDevice` reads them.
 - Users can chain another `d3d8.dll` (DXVK, ReShade's d3d8to9) via `rml_loader.cfg` `chain=`.
 
-### Graphics layer — D3D9(Ex) by default
+### Graphics layer — D3D9 by default (S3)
+
+**As built (S3):** `game (D3D8) → d3d8_wrap (factory/device: mods, shots) → d3d8to9 (vendored,
+core/d3d8to9/PATCHES.md) → d3d9_shim (C, generated forwarders) → system d3d9 / chain9=`. The shim owns
+presentation: the real swap chain is the **output** (window client / mode); the game draws into the shim's own
+render target of the **game size** (4:3 picture × render scale) + a D24S8 depth surface — `GetBackBuffer` hands
+the game that target, and retail always reaches its back buffer through GetBackBuffer / GetRenderTarget, so no
+other call needs rewriting. Present: bilinear halving steps → `StretchRect` into the pillar/letterboxed rect →
+ImGui overlay at native resolution → Present. Retail sizes everything from `0x5cbc04/08` (2D scale, RT texture),
+so arbitrary game sizes just work (2880×2160 tested). Settings: `rml_loader.cfg`, documented in `core/gfx.h`.
+**Plain D3D9, not D3D9Ex**: Ex forbids `D3DPOOL_MANAGED`, which D3DX8 uses for every texture (FLIPEX would need
+a managed-pool emulation; revisit with S10's pacing work). Gate: `rml det … --cfg-a backend=d3d8 --cfg-b
+backend=d3d9` = 0 state diffs (the SkinnedMesh objects' `D3DCAPS8` copies are environment:
+`tests/lockstep/env-d3d.txt`).
+
+Original plan (S0):
 
 The game is fixed-function D3D8 plus a statically linked D3DX8 (all calls go through our wrapped device).
 Translating to D3D9 in-process (crosire's d3d8to9, vendored, BSD-2) buys: the official ImGui DX9 backend,

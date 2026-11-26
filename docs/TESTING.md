@@ -26,3 +26,19 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   its path in memory.
 - Lockstep fidelity: `market-buy-display` under the loader matches rhost's RNG trajectory (openrecet
   `docs/findings/in-process-retail-host.md` §13).
+
+## Commands (S3)
+
+- `tools/rml up R --cfg width=1920 height=1080 scale=2 [display=windowed|borderless|exclusive] [backend=d3d8]` — graphics
+  settings (core/gfx.h); Xvfb is 2560×1600 by default (`--screen WxH`).
+- `tools/rml shot R OUT.png [--game]` — the output (what the user sees) or the render-scale game buffer.
+- `tools/rml test R tests/lua/gfx.lua` — geometry vs retail's globals, both shot sizes, a device loss through retail's
+  own Reset path (14 checks).
+- `tools/rml det MOVIE --cfg-a backend=d3d8 --cfg-b backend=d3d9 [--cfg …both]` — per-side cfg: the backend gate.
+- `tests/mods/shot_frames` + `frames.txt` (gitignored, one lockstep frame per line) — the same pictures under any
+  backend / scale from one movie (`--movie S --pace turbo --mods shot_frames`).
+- `tools/win_steam.py TAG --cfg … [--frames F,F] [--alttab S]` — the Steam exe on cutestation (real GPU) for a few
+  seconds via the rhost runner; fetches rml.log + shots, removes everything it added to the game dir.
+- Under wine the renderer is llvmpipe: a 2880×2160 game buffer replays at ~10 fps (pick short movies:
+  `day2-shop` 4.4k frames, `dungeon0-wipe` 6k).
+

@@ -19,8 +19,10 @@ from decompile/docs only, **[?]** unknown / to RE.
 | window | `0x47aa8b` | class "Azumanga Main Window", `WS_OVERLAPPEDWINDOW`, menu 0xB7 when windowed; hwnd `0x73dfc7c` |
 | device | `0x47ac6a` | `Direct3DCreate8(220)`; IDirect3D8 `0x73dfcb8`, device `0x73dfcbc`; present params cached at `0x73de268` (reused by Reset); D16 auto-depth; windowed = DISCARD + interval default, fullscreen = COPY + INTERVAL_ONE; flags 0x44 → 0x80 → 0x20 |
 | DInput | `0x47af52` | keyboard + ≤4 pads, buffered 100, FOREGROUND\|NONEXCLUSIVE |
-| render targets | `0x47ae65` | back-buffer-sized RT tex `0x73de648` (surf `0x73de630`); fixed 1280×256 blur RT `0x73de64c`/`0x73de634` |
-| device lost | render fn | Present → DEVICELOST sets `0x5c5958 = 0`; `TestCooperativeLevel` → `0x474e7a` (free 30 slots + RTs) → `Reset(0x73de268)` → reload `0x472f5d` + per-scene switch |
+| render targets | `0x47ae65` | back-buffer-sized RT tex `0x73de648` (surf `0x73de630`); fixed 1280×256 blur RT `0x73de64c`/`0x73de634`. Any 4:3 `0x5cbc04/08` (up to 2880×2160 tested) scales the whole frame [probe, S3] |
+| device lost | render fn | Present → DEVICELOST sets `0x5c5958 = 0`; `TestCooperativeLevel` → `0x474e7a` (free 30 slots + RTs) → `Reset(0x73de268)` → reload `0x472f5d` + per-scene switch. Verified end to end through the d3d9 shim (`tests/lua/gfx.lua`) [probe, S3] |
+| back buffer | — | retail only reaches it via `GetBackBuffer` / `GetRenderTarget` → the shim's game target [probe, S3] |
+| D3D environment | `0x73cba20`×4, `0x73da2f0`×20 (stride 0x2f0) | SkinnedMesh objects: `IDirect3D8*` +0x108, `D3DCAPS8` copy after it — differs per D3D implementation, masked by `tests/lockstep/env-d3d.txt` [probe, S3] |
 
 ## Main loop / timing
 

@@ -16,7 +16,7 @@ the showcase screenshots exist (S12).
 | S0 ✅ | Design | both repos, DESIGN / ENGINE-MAP / SESSIONS / MOD-FORMAT draft, mod specs | owner review |
 | S1 ✅ | Loader boots | [L] fork sotes core (`core/UPSTREAM.md`), `flake.nix`, `d3d8.dll` passthrough proxy, Direct3DCreate8 bring-up, edition hash (Steam + unpacked), LuaJIT + `examples/hello`, crash log, cfg; `tools/rml up/lua/shot/log/down` (wine, own prefix per run, Xvfb) | hello logs on BOTH exes under wine; title reached (screenshot looked at); no proxy ⇒ identical |
 | S2 ✅ | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
-| S3 | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
+| S3 ✅ | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
 | S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
@@ -41,6 +41,36 @@ wine attach only (SteamStub needs a Steam client); on cutestation via Steam: ful
 (HANDOFF "Steam exe on cutestation"). Deviation: `on_frame` hooks render `0x4547ab`,
 not the loop tick (busy-spins ~40k calls/s — ENGINE-MAP). Not done (moved): the ImGui snapshot pipeline
 (`ui.cpp`) → S3 with the DX9 backend; flake carries no ImGui build yet.
+
+## S3 result (2026-11-26)
+
+Gate: wine 1080p 2× (game buffer 2880×2160, pillarboxed 1440×1080) title / shop (day2-shop f1500–4300) / dungeon +
+counter + guild (dungeon0-wipe f3000–5900) looked at ✅, same frames at retail size d3d8 vs d3d9: 0–24 px of 786k
+differ ✅; cutestation (Steam exe, real GPU): windowed 1080p 2×, borderless 2×, exclusive 2× + minimize/restore —
+all up, shots fine ✅; `rml det market-buy-display --cfg-a backend=d3d8 --cfg-b backend=d3d9` IDENTICAL, and vs
+`backend=d3d9 width=1920 height=1080 scale=2` IDENTICAL outside the render-size fields ✅ (RNG `754817b6` @f1640
+on all); `tests/lua/gfx.lua` 14/14 incl. a device loss through retail's own Reset path ✅; `hooks.lua` 11/11 on d3d9 ✅.
+
+Built: vendored d3d8to9 (`core/d3d8to9/PATCHES.md`), `core/d3d9_shim.c` (the game's back buffer = our game-size
+target + D24S8; halving + bilinear StretchRect into the real back buffer; Reset releases / rebuilds), `core/gfx.c`
+(cfg → window style/size, `0x5cbc04/08`, present params; settings in `core/gfx.h`), `core/overlay.cpp` (ImGui 1.91
+DX9 + Win32, F10, the loader panel; eats the pad mask while typing), Lua API 1.2 (`mod.screen.info / shot(path,
+which) / lose_device / resets`). Tools: `rml det --cfg-a/--cfg-b/--reuse`, `tests/lockstep/env-d3d.txt` (D3D caps
+copies, structural) + `env-size.txt`, `rml shot --game`, `rml up --screen`, `tests/mods/shot_frames`,
+`tools/win_steam.py` (cutestation one-shot runs, `--frames`, `--alttab`).
+
+Deviations / moved:
+- **D3D9, not D3D9Ex**: Ex forbids the MANAGED pool D3DX8 uses for every texture. FLIPEX / Ex pacing → S10.
+- **Exclusive alt-tab on Win11 never loses the device** (fullscreen optimizations); the reset path is proven with
+  the fake loss instead. Live **mode switch** (change resolution / mode while running) → S5 (the display mod
+  applies settings through retail's Reset path; the shim already rebuilds from `g_gfx` on Reset).
+- **Windowed at monitor size** can't exist (Windows caps the frame): the output follows the real client (logged);
+  full-monitor = `display=borderless`.
+- **Picture stays 4:3** (pillarbox) until S4. The fixed 1280×256 blur RT isn't scaled (looks unaffected).
+- **Pacing**: retail's own (QPC busy-spin) + `vsync`; no frame cap of ours yet (S10).
+- **ImGui mod panels** (`mod.ui`) not exposed yet → S11; the overlay has the loader's own panel only.
+- `chain=` / `chain9=` (DXVK, ReShade) not exercised — the code path is the S1 one with a d3d9 twin.
+- Under wine the 2× buffer renders on llvmpipe at ~10 fps: replays at 2× are minutes, not seconds.
 
 ## S2 result (2026-11-26)
 
