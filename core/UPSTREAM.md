@@ -23,6 +23,12 @@ Global rename in every forked file: `OSS_`→`RML_`, `Oss*`→`Rml*`, `oss_`→`
 | `edition.c/h` | — | new: `.bind` packaging + FNV-1a-64 of live `.text` |
 | `../tools/rml.py` | `tools/sml.py` | Recettear assets / exes / saves, `--no-proxy`, `--exe steam`; no `continue` / `play` / `test` yet |
 
-Not forked yet: `ui.cpp` + ImGui snapshot pipeline (S3, DX9 backend), `setup.c` first-run setup (S8),
+S3 additions (not from sotes): `d3d8to9/` = crosire/d3d8to9 vendored (BSD-2; pin + local patches in
+`d3d8to9/PATCHES.md`); `d3d9_shim.c`, `gfx.c`, `overlay.cpp` new (the overlay is a fresh ImGui DX9 + Win32 panel
+on the engine thread — sotes' `ui.cpp` snapshot pipeline was DX11 on its own thread and isn't needed here: every
+Recettear callback already runs on the render thread).  `tools/gen_d3d8_fwd.py d3d9` generates the shim's
+forwarders.
+
+Not forked yet: `ui.cpp` + ImGui snapshot pipeline (not needed, see above), `setup.c` first-run setup (S8),
 `prof.c`, `syms.c` (S2 brings `symgen.py` from openrecet instead), every `sotes_*` / `voice` / `music` / `resov` /
 `dinput_inject` / `ddraw_present` TU (SotES-specific).

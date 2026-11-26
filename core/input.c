@@ -6,6 +6,7 @@
 #include "lockstep.h"
 #include "mem.h"
 #include "loader_internal.h"
+#include "overlay.h"
 
 #include <windows.h>
 #include <string.h>
@@ -43,6 +44,7 @@ static void clip_to_client(int on) {
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (overlay_wndproc(h, m, (uintptr_t)w, (intptr_t)l)) return 0;
     switch (m) {
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
         if (w < 256) { if (!(l & 0x40000000)) g_acc[w] = 1; g_down[w] = 1; }
@@ -109,6 +111,7 @@ static void poll_post(uint32_t *regs, void *u) {
     (void)regs; (void)u;
     g_real = *(volatile uint16_t *)DAT_MASK;
     ls_record_mask(g_real);
+    if (overlay_wants_keys()) g_consume = 0xffff;   // typing into the dev overlay doesn't drive the game
     uint16_t f = (uint16_t)((g_real & ~g_consume) | g_inject);
     if (f != g_real) *(volatile uint16_t *)DAT_MASK = f;
     g_final = f;

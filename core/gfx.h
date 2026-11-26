@@ -1,0 +1,61 @@
+// core/gfx.h — the graphics settings + their application to retail (window, game-size globals, present params).
+//
+// rml_loader.cfg keys (all optional; absent = retail behaviour):
+//   backend = d3d9 | d3d8      d3d9 (default): the game's D3D8 → vendored d3d8to9 → our D3D9 shim (d3d9_shim.h)
+//                              → the system d3d9 (or `chain9=`).  d3d8: thin passthrough to the system d3d8 (or
+//                              `chain=`); no render scale / overlay / letterbox (the escape hatch).
+//   display = retail | windowed | borderless | exclusive
+//   width, height              the OUTPUT size (window client / fullscreen mode).  0 = retail's (recet.ini
+//                              `screen`; borderless: the monitor; exclusive: the desktop mode)
+//   scale   = 1..4             render scale (d3d9): the game renders at base × scale, filtered down at Present
+//   vsync   = retail | on | off   retail = windowed immediate / fullscreen interval one
+//   refresh = Hz               exclusive only; 0 = the adapter default
+//   depth   = d24s8 | retail   d3d9: the game's depth buffer format (retail asks for D16)
+//   menubar = 0|1              keep retail's window menu (windowed; default 0 = stripped)
+//   overlay = 0|1              the ImGui dev overlay (d3d9; toggled with F10; default 1 = available, hidden)
+//
+// Geometry: the game picture stays 4:3 in S3 (S4 = widescreen): base = the largest 4:3 rect in the output,
+// centred (pillar/letterbox); game buffer = base × scale.  The game's back-buffer size globals 0x5cbc04/08
+// are set to the game buffer at bring-up: retail scales its 2D by w/640 and sizes its full-screen RT texture
+// 0x73de648 from them, so the whole frame follows (ENGINE-MAP "Projection / 2D").
+#ifndef RML_GFX_H
+#define RML_GFX_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { GFX_RETAIL = 0, GFX_WINDOWED, GFX_BORDERLESS, GFX_EXCLUSIVE };
+
+typedef struct GfxCfg {
+    int backend;              // 8 | 9 (the one actually running)
+    int display;              // GFX_*: the effective mode (retail resolved to windowed / exclusive)
+    int out_w, out_h;         // the real back buffer / window client
+    int base_w, base_h;       // the 4:3 game picture at 1×, placed at (off_x, off_y) in the output
+    int off_x, off_y;
+    int scale;                // 1..4 (always 1 on d3d8)
+    int game_w, game_h;       // the game's buffer = base × scale (= 0x5cbc04/08)
+    int vsync;                // 0 / 1 (resolved)
+    int refresh;              // exclusive Hz (0 = default)
+    int depth24;              // d3d9: D24S8 depth
+    int menubar;
+    int overlay;
+    int retail_w, retail_h;   // retail's own choice (the ini) before we touched it
+    int retail_windowed;
+} GfxCfg;
+
+extern GfxCfg g_gfx;
+
+// Main thread, inside the first Direct3DCreate8 (window exists, device not yet created): read the cfg, pick the
+// backend's settings, resize/restyle the window, write the game-size globals.  `backend9` = the d3d9 path is up.
+void gfx_bringup(int backend9);
+
+// The game's (D3D8) present params, in place, at CreateDevice and Reset: game-buffer size; on d3d8 also the
+// window mode / interval / refresh (on d3d9 the shim builds the real params from g_gfx).
+void gfx_fix_pp8(void *pp8);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

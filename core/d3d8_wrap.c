@@ -13,6 +13,8 @@
 #include "d3d8_wrap.h"
 #include "loader_internal.h"
 #include "executor.h"
+#include "gfx.h"
+#include "d3d9_shim.h"
 
 typedef struct WrapD3D { const IDirect3D8Vtbl       *lpVtbl; IDirect3D8       *real; } WrapD3D;
 typedef struct WrapDev { const IDirect3DDevice8Vtbl *lpVtbl; IDirect3DDevice8 *real; WrapD3D *d3d; } WrapDev;
@@ -35,6 +37,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Reset(IDirect3DDevice8 *, D
 static WrapDev *g_dev;               // the one device the game creates
 static volatile uint32_t g_presents;
 static char g_shot_path[MAX_PATH];   // non-empty = a shot is pending (engine thread only)
+static int  g_shot_which;            // 0 output, 1 game buffer (d3d9 backend; d3d8: the same surface)
 
 // ── factory ──────────────────────────────────────────────────────────────────
 IDirect3D8 *d3dw_wrap_factory(IDirect3D8 *real) {
@@ -69,6 +72,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D8_CreateDevice(IDirect3D8 *This, UI
                adapter, (int)type, (void *)hwnd, (unsigned long)flags, pp->BackBufferWidth, pp->BackBufferHeight,
                (int)pp->BackBufferFormat, pp->BackBufferCount, (int)pp->SwapEffect, pp->Windowed,
                pp->EnableAutoDepthStencil, (int)pp->AutoDepthStencilFormat, pp->FullScreen_PresentationInterval);
+    gfx_fix_pp8(pp);
     IDirect3DDevice8 *real = NULL;
     HRESULT hr = IDirect3D8_CreateDevice(w->real, adapter, type, hwnd, flags, pp, &real);
     ml_log("[d3d] CreateDevice -> 0x%08lx", (unsigned long)hr);
@@ -132,35 +136,8 @@ static void write_shot(WrapDev *d, const char *path) {
         ml_log("[shot] CopyRects failed"); goto out;
     }
     if (FAILED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) { ml_log("[shot] LockRect failed"); goto out; }
-    {
-        unsigned w = desc.Width, h = desc.Height, stride = (w * 3 + 3) & ~3u;
-        FILE *f = fopen(path, "wb");
-        if (!f) { ml_log("[shot] cannot write %s", path); IDirect3DSurface8_UnlockRect(img); goto out; }
-        BITMAPFILEHEADER fh = { 0 };
-        BITMAPINFOHEADER ih = { 0 };
-        fh.bfType = 0x4d42; fh.bfOffBits = sizeof fh + sizeof ih; fh.bfSize = fh.bfOffBits + stride * h;
-        ih.biSize = sizeof ih; ih.biWidth = (LONG)w; ih.biHeight = (LONG)h; ih.biPlanes = 1; ih.biBitCount = 24;
-        fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f);
-        unsigned char *row = (unsigned char *)calloc(1, stride);
-        for (unsigned y = h; y-- > 0;) {
-            const unsigned char *src = (const unsigned char *)lr.pBits + (size_t)y * lr.Pitch;
-            for (unsigned x = 0; x < w; x++) {
-                unsigned b, g, r;
-                if (desc.Format == D3DFMT_R5G6B5) {
-                    unsigned v = ((const unsigned short *)src)[x];
-                    r = (v >> 11) * 255 / 31; g = ((v >> 5) & 63) * 255 / 63; b = (v & 31) * 255 / 31;
-                } else if (desc.Format == D3DFMT_X1R5G5B5) {
-                    unsigned v = ((const unsigned short *)src)[x];
-                    r = ((v >> 10) & 31) * 255 / 31; g = ((v >> 5) & 31) * 255 / 31; b = (v & 31) * 255 / 31;
-                } else { b = src[x * 4]; g = src[x * 4 + 1]; r = src[x * 4 + 2]; }
-                row[x * 3] = (unsigned char)b; row[x * 3 + 1] = (unsigned char)g; row[x * 3 + 2] = (unsigned char)r;
-            }
-            fwrite(row, stride, 1, f);
-        }
-        free(row);
-        fclose(f);
-        ml_log("[shot] %ux%u -> %s (present %u)", w, h, path, (unsigned)g_presents);
-    }
+    if (shot_write_bmp(path, lr.pBits, lr.Pitch, desc.Width, desc.Height, (int)desc.Format))
+        ml_log("[shot] %ux%u -> %s (present %u)", desc.Width, desc.Height, path, (unsigned)g_presents);
     IDirect3DSurface8_UnlockRect(img);
 out:
     if (img) IDirect3DSurface8_Release(img);
@@ -171,19 +148,25 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Present(IDirect3DDevice8 *T
                                                              HWND wnd, const RGNDATA *dirty) {
     WrapDev *d = (WrapDev *)This;
     exec_on_present();
-    if (g_shot_path[0]) { write_shot(d, g_shot_path); g_shot_path[0] = 0; }
+    if (g_shot_path[0]) {
+        if (shim9_active()) shim9_queue_shot(g_shot_path, g_shot_which);   // taken inside the shim's Present
+        else write_shot(d, g_shot_path);
+        g_shot_path[0] = 0;
+    }
     g_presents++;
     return IDirect3DDevice8_Present(d->real, src, dst, wnd, dirty);
 }
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_Reset(IDirect3DDevice8 *This, D3DPRESENT_PARAMETERS *pp) {
+    gfx_fix_pp8(pp);
     HRESULT hr = IDirect3DDevice8_Reset(((WrapDev *)This)->real, pp);
     ml_log("[d3d] Reset %ux%u windowed=%d -> 0x%08lx", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0,
            pp ? pp->Windowed : -1, (unsigned long)hr);
     return hr;
 }
 
-int d3dw_request_shot(const char *path) {
+int d3dw_request_shot(const char *path, int which) {
     if (!g_dev || !path || !*path || g_shot_path[0]) return 0;
+    g_shot_which = which;
     _snprintf(g_shot_path, MAX_PATH, "%s", path);
     g_shot_path[MAX_PATH - 1] = 0;
     return 1;

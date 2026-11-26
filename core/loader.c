@@ -32,6 +32,8 @@
 #include "lockstep.h"
 #include "sym.h"
 #include "input.h"
+#include "gfx.h"
+#include "d3d9_shim.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -188,14 +190,50 @@ static void bring_up(void) {
     ml_log("[loader] bring-up done in %lu ms", (unsigned long)(GetTickCount() - t0));
 }
 
+// backend=d3d9: the system d3d9 (or `chain9=`, e.g. DXVK's) → our shim → d3d8to9 → an IDirect3D8.  NULL = not
+// available (the caller falls back to the d3d8 passthrough).
+IDirect3D8 *d3d8to9_create(void *d3d9);
+int d3d8to9_have_d3dx(void);
+typedef void *(WINAPI *PFN_Create9)(UINT);
+static IDirect3D8 *create_d3d9_backend(void) {
+    char path[MAX_PATH] = "";
+    const char *chain = config_get_str("chain9", "");
+    if (chain && *chain) {
+        if (chain[1] == ':' || chain[0] == '\\') _snprintf(path, MAX_PATH, "%s", chain);
+        else _snprintf(path, MAX_PATH, "%s%s", g_gamedir, chain);
+    } else {
+        UINT n = GetSystemDirectoryA(path, MAX_PATH);
+        _snprintf(path + n, MAX_PATH - n, "\\d3d9.dll");
+    }
+    HMODULE m = LoadLibraryA(path);
+    PFN_Create9 c9 = m ? (PFN_Create9)(void *)GetProcAddress(m, "Direct3DCreate9") : NULL;
+    void *d9 = c9 ? c9(32 /* D3D_SDK_VERSION */) : NULL;
+    ml_log("[d3d] backend d3d9: %s -> %p, Direct3DCreate9 -> %p", path, (void *)m, d9);
+    if (!d9) return NULL;
+    IDirect3D8 *d8 = d3d8to9_create(shim9_wrap_factory(d9));
+    ml_log("[d3d] d3d8to9: d3dx9_43.dll %s", d3d8to9_have_d3dx() ? "loaded (shader assembly + CopyRects to sysmem)"
+                                                            : "MISSING — vertex-shader paths (skinned meshes) and CopyRects into system memory fail");
+    return d8;
+}
+
 __declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
     if (!load_real()) return NULL;
     PFN_Create8 create = (PFN_Create8)(void *)GetProcAddress(g_real, "Direct3DCreate8");
     if (!create) { ml_log("[d3d] real Direct3DCreate8 missing"); return NULL; }
-    if (!g_up) bring_up();
-    IDirect3D8 *real = create(sdk);
-    ml_log("[d3d] Direct3DCreate8(%u) -> %p", sdk, (void *)real);
-    return config_get_bool("enabled", 1) ? d3dw_wrap_factory(real) : real;
+    int first = !g_up;
+    if (first) bring_up();
+    if (!config_get_bool("enabled", 1)) return create(sdk);
+    IDirect3D8 *real = NULL;
+    const char *be = config_get_str("backend", "d3d9");
+    if (_stricmp(be, "d3d8") != 0) {
+        real = create_d3d9_backend();
+        if (!real) ml_log("[d3d] backend d3d9 unavailable — falling back to the d3d8 passthrough");
+    }
+    int is9 = real != NULL;
+    if (!real) real = create(sdk);
+    ml_log("[d3d] Direct3DCreate8(%u) -> %p (backend d3d%d)", sdk, (void *)real, is9 ? 9 : 8);
+    if (first) gfx_bringup(is9);
+    return d3dw_wrap_factory(real);
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved) {

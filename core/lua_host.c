@@ -21,6 +21,8 @@ void recet_bindings_register(void);
 #include "config.h"
 #include "edition.h"
 #include "d3d8_wrap.h"
+#include "gfx.h"
+#include "d3d9_shim.h"
 #include "input.h"
 #include "lockstep.h"
 #include "sym.h"
@@ -70,15 +72,37 @@ static int l_mod_log(lua_State *L) {
 static int l_frame(lua_State *L) { lua_pushnumber(L, exec_frame()); return 1; }
 static int l_tick(lua_State *L)  { lua_pushnumber(L, exec_tick()); return 1; }
 static int l_presents(lua_State *L) { lua_pushnumber(L, d3dw_presents()); return 1; }
-// mod.screen.shot(path) — the back buffer of the NEXT Present as a 24-bit BMP (engine thread only).
+// mod.screen.shot(path [, "output"|"game"]) — the NEXT Present as a 24-bit BMP (engine thread only): the output
+// (default; what the user sees) or the game buffer (render-scale resolution).
 // Returns true if queued; the file exists once mod.screen.presents() has advanced.
 static int l_shot(lua_State *L) {
     if (GetCurrentThreadId() != exec_main_tid()) { lua_pushnil(L); lua_pushstring(L, "not on the engine thread"); return 2; }
-    int ok = d3dw_request_shot(luaL_checkstring(L, 1));
+    const char *which = luaL_optstring(L, 2, "output");
+    int ok = d3dw_request_shot(luaL_checkstring(L, 1), !strcmp(which, "game"));
     lua_pushboolean(L, ok);
     if (!ok) { lua_pushstring(L, d3dw_shot_pending() ? "a shot is already pending" : "no device yet"); return 2; }
     return 1;
 }
+
+// mod.screen.info() — the graphics layer's resolved settings (gfx.h).
+static int l_gfx(lua_State *L) {
+    static const char *const DISP[] = { "retail", "windowed", "borderless", "exclusive" };
+    lua_newtable(L);
+#define F(k, v) (lua_pushinteger(L, (v)), lua_setfield(L, -2, k))
+    F("backend", g_gfx.backend); F("out_w", g_gfx.out_w); F("out_h", g_gfx.out_h); F("base_w", g_gfx.base_w);
+    F("base_h", g_gfx.base_h); F("off_x", g_gfx.off_x); F("off_y", g_gfx.off_y); F("scale", g_gfx.scale);
+    F("game_w", g_gfx.game_w); F("game_h", g_gfx.game_h); F("vsync", g_gfx.vsync); F("refresh", g_gfx.refresh);
+    F("depth24", g_gfx.depth24); F("overlay", g_gfx.overlay); F("retail_w", g_gfx.retail_w); F("retail_h", g_gfx.retail_h);
+#undef F
+    lua_pushstring(L, DISP[g_gfx.display & 3]); lua_setfield(L, -2, "display");
+    return 1;
+}
+
+// mod.screen.lose_device() — test hook (d3d9 backend): the device reports lost until the game's own Reset runs.
+// mod.screen.resets() — Reset calls the shim has seen.
+static int l_lose(lua_State *L)   { if (!shim9_active()) { lua_pushnil(L); lua_pushstring(L, "backend d3d9 only"); return 2; }
+                                    shim9_fake_lost(); lua_pushboolean(L, 1); return 1; }
+static int l_resets(lua_State *L) { lua_pushinteger(L, (lua_Integer)shim9_resets()); return 1; }
 
 // Build + push a fresh per-mod `mod` table (its own name/dir/log closure).
 static void push_mod_table(lua_State *L, const char *name, const char *dir) {
@@ -116,6 +140,9 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_newtable(L);
     lua_pushcfunction(L, l_shot);            lua_setfield(L, -2, "shot");
     lua_pushcfunction(L, l_presents);        lua_setfield(L, -2, "presents");
+    lua_pushcfunction(L, l_gfx);             lua_setfield(L, -2, "info");
+    lua_pushcfunction(L, l_lose);            lua_setfield(L, -2, "lose_device");
+    lua_pushcfunction(L, l_resets);          lua_setfield(L, -2, "resets");
     lua_setfield(L, -2, "screen");
 
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in
