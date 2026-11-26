@@ -10,6 +10,7 @@ end
 local function frames(n) for _ = 1, n do coroutine.yield() end end
 local P = mod.input.PAD
 local function press(b) mod.input.inject(b); frames(10) end
+local function hold(b, n) for _ = 1, n do mod.input.inject(b); frames(1) end; frames(10) end
 local ui, m = mod.ui.native, mod.mem
 local function st() return ui.state() end
 local function wait(f, n) for _ = 1, n or 600 do if f() then return true end frames(1) end return false end
@@ -25,6 +26,10 @@ local co = coroutine.create(function()
   press(P.A)
   check('title Options open', wait(function() return m.read_i32(0x9643524) == 2 and m.read_i32(0x9643520) == 10 end))
   check('starts on retail page', st().page == 0 and not st().header)
+  hold(P.U, 40)
+  check('held Up stops on the header (auto-repeat ignored)', st().header and m.read_i32(0x9643530) == 0,
+        ('header %s cursor %d'):format(tostring(st().header), m.read_i32(0x9643530)))
+  press(P.D)
   press(P.U)
   check('Up on row 0 → header', st().header and m.read_i32(0x9643530) == 0, ('cursor %d'):format(m.read_i32(0x9643530)))
   press(P.R)

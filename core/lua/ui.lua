@@ -227,6 +227,9 @@ local function input(h)
   local pr, rp = mem.read_u16(PRESSED) or 0, mem.read_u16(REPEAT) or 0
   local dirs = bit.bor(pr, rp)
   local U, D, L, R = bit.band(dirs, 4) ~= 0, bit.band(dirs, 8) ~= 0, bit.band(dirs, 2) ~= 0, bit.band(dirs, 1) ~= 0
+  -- fresh presses only (no auto-repeat): onto / off the header and page switches, so a held direction stops at the
+  -- header instead of repeating through it (retail re-fires a held bit after 12 ticks, then every 4: quirk #44)
+  local nU, nD, nL, nR = bit.band(pr, 4) ~= 0, bit.band(pr, 8) ~= 0, bit.band(pr, 2) ~= 0, bit.band(pr, 1) ~= 0
   local A, B = bit.band(pr, 0x10) ~= 0, bit.band(pr, 0x20) ~= 0
   local HS = H[h]
   local npages = #list
@@ -239,14 +242,17 @@ local function input(h)
   if st.page == 0 then   -- retail's own page: only the header row is ours
     local cva = HS.cursor()
     if st.header then
-      if L then switch(-1) elseif R then switch(1)
-      elseif D then st.header = false; mem.write_i32(cva, 0); st.top = 0; hand(0); SE(0x146)
-      elseif U then st.header = false; mem.write_i32(cva, HS.rows - 1); st.top = 0; hand(HS.rows - 1); SE(0x146)
+      if nL then switch(-1) elseif nR then switch(1)
+      elseif nD then st.header = false; mem.write_i32(cva, 0); st.top = 0; hand(0); SE(0x146)
+      elseif nU then st.header = false; mem.write_i32(cva, HS.rows - 1); st.top = 0; hand(HS.rows - 1); SE(0x146)
       end
       if st.page ~= 0 then st.row = -1 end
       return B and 0x20 or 0, 0                      -- the host sees only Button 2 while the hand is on the header
     end
     if U and mem.read_i32(cva) == 0 then
+      if not nU then   -- a held Up reaching row 0: stop there (no wrap to the bottom, no header)
+        return bit.band(pr, bit.bnot(4)), bit.band(rp, bit.bnot(4))
+      end
       st.header = true; hand(-1); SE(0x146)
       return bit.band(pr, bit.bnot(4)), bit.band(rp, bit.bnot(4))
     end
@@ -256,14 +262,14 @@ local function input(h)
   local p = list[st.page]
   local n = #p.rows
   if st.row < 0 then
-    if L then switch(-1) elseif R then switch(1)
-    elseif D and n > 0 then st.row = 0; SE(0x146)
-    elseif U and n > 0 then st.row = n - 1; SE(0x146) end
+    if nL then switch(-1) elseif nR then switch(1)
+    elseif nD and n > 0 then st.row = 0; SE(0x146)
+    elseif nU and n > 0 then st.row = n - 1; SE(0x146) end
     if st.page == 0 then   -- back on retail's page: hand on the header, retail's cursor where it was
       st.header = true
     end
   else
-    if U then st.row = st.row - 1; SE(0x146)       -- above the first row = the header
+    if U and (st.row > 0 or nU) then st.row = st.row - 1; SE(0x146)   -- above the first row = the header (fresh press)
     elseif D then st.row = (st.row + 1) % n; SE(0x146)
     elseif (L or R) and enabled(p.rows[st.row + 1]) and p.rows[st.row + 1].step then
       local ok, ch = pcall(p.rows[st.row + 1].step, R and 1 or -1)
@@ -333,6 +339,9 @@ end
 local function render_header(h, sx)
   local list = host_pages(h)
   if #list == 0 then return end
+  if st.page == 0 and not st.header then   -- how to reach the pages: a hint under retail's rows
+    N.text(sx + 320, 400, 'Up from the top row: more pages', NORM, 0.7, 'c')
+  end
   local title = st.page == 0 and 'Options' or list[st.page].title
   local w = math.max(240, N.measure(title, 1) + 150)
   plate_w[st.page] = w
