@@ -270,9 +270,13 @@ def cmd_up(a):
         with open(os.path.join(d, "rml_loader.cfg"), "w") as f:
             for k, v in cfg.items():
                 f.write(f"{k}={v}\n")
-        if getattr(a, "modcfg", None):   # rml_mods.cfg: per-mod values ("<modid>.<key>=v"), as the display page saves them
-            with open(os.path.join(d, "rml_mods.cfg"), "w") as f:
-                for kv in a.modcfg:
+        # rml_mods.cfg: per-mod values ("<modid>.<key>=v"), as the display page saves them.  A run starts from the
+        # given values only (a reused run dir would otherwise carry a mod's saved state into the next run / det side)
+        # unless --keep-modcfg.
+        mc = os.path.join(d, "rml_mods.cfg")
+        if not getattr(a, "keep_modcfg", False):
+            with open(mc, "w") as f:
+                for kv in getattr(a, "modcfg", None) or []:
                     k, _, v = kv.partition("=")
                     f.write(f"{k} = {v}\n")
     if a.save is None and a.movie:
@@ -596,6 +600,7 @@ def det_reuse(tag):
 
 def det_run(name, a, mods, save, cfg=None):
     ns = argparse.Namespace(run=name, exe="unpacked", mods=mods, save=save, cfg=(a.cfg or []) + (cfg or []), no_proxy=False, settle=0,
+                            modcfg=getattr(a, "modcfg", None),
                             timeout=120, lockstep=True, movie=a.movie, record=False, pace="turbo", end_at=a.end_at,
                             hash_every=a.hash_every, dump_at=",".join([str(a.end_at)] + [str(x) for x in a.also_dump]), volatile=VOLATILE if os.path.exists(VOLATILE) else None)
     with open(os.devnull, "w") as dn:
@@ -693,6 +698,7 @@ def main():
     p = sp.add_parser("up"); p.add_argument("run"); p.add_argument("--exe", default="unpacked")
     p.add_argument("--mods"); p.add_argument("--save"); p.add_argument("--cfg", nargs="*")
     p.add_argument("--modcfg", nargs="*", help="rml_mods.cfg <modid>.<key>=v (per-mod saved settings)")
+    p.add_argument("--keep-modcfg", action="store_true", help="keep the run dir's rml_mods.cfg (restart persistence)")
     p.add_argument("--no-proxy", action="store_true", help="vanilla: no d3d8.dll (baseline)")
     p.add_argument("--settle", type=float, default=20, help="--no-proxy: seconds to wait before returning")
     p.add_argument("--timeout", type=float, default=90)
@@ -719,6 +725,7 @@ def main():
     p = sp.add_parser("det", help="render-only proof: replay with/without --mods, compare state")
     p.add_argument("movie", nargs="?", type=lambda v: resolve_movie(v)); p.add_argument("--mods"); p.add_argument("--base", help="mods on both sides")
     p.add_argument("--save"); p.add_argument("--end-at", type=int, default=1800); p.add_argument("--hash-every", type=int, default=60)
+    p.add_argument("--modcfg", nargs="*", help="rml_mods.cfg <modid>.<key>=v on both sides")
     p.add_argument("--cfg", nargs="*", help="rml_loader.cfg k=v on both sides")
     p.add_argument("--cfg-a", nargs="*", help="base side only (e.g. backend=d3d8)")
     p.add_argument("--cfg-b", nargs="*", help="mod side only (e.g. backend=d3d9 scale=2)")

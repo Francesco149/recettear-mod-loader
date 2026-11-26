@@ -5,6 +5,8 @@
 #include "loader_internal.h"
 #include "mem.h"
 #include "sym.h"
+#include "hooks.h"
+#include "config.h"
 
 #include <string.h>
 
@@ -13,6 +15,16 @@
 
 extern const char rml_lua_game[];
 static int g_builders = LUA_NOREF;
+
+// builders get (mem, sym, hook, log, cfg_get, cfg_set): the camera binding installs call-site hooks and keeps
+// loader state in rml_mods.cfg (rml.* keys)
+static int l_log(lua_State *L) { ml_log("%s", luaL_checkstring(L, 1)); return 0; }
+static int l_cfg_get(lua_State *L) {
+    const char *v = config_mod_get(luaL_checkstring(L, 1));
+    if (v) lua_pushstring(L, v); else lua_pushnil(L);
+    return 1;
+}
+static int l_cfg_set(lua_State *L) { config_mod_set(luaL_checkstring(L, 1), luaL_optstring(L, 2, "")); return 0; }
 
 static void build(lua_State *L, const char *id) {
     if (g_builders == LUA_NOREF) {
@@ -25,13 +37,15 @@ static void build(lua_State *L, const char *id) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, g_builders);
     lua_getfield(L, -1, id);
     lua_remove(L, -2);
-    mem_push_lua(L); sym_push_lua(L);
-    if (lua_pcall(L, 2, 1, 0) != 0) { ml_log("[game] binding %s failed: %s", id, lua_tostring(L, -1)); lua_pop(L, 1); lua_newtable(L); }
+    mem_push_lua(L); sym_push_lua(L); hooks_push_table(L);
+    lua_pushcfunction(L, l_log); lua_pushcfunction(L, l_cfg_get); lua_pushcfunction(L, l_cfg_set);
+    if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[game] binding %s failed: %s", id, lua_tostring(L, -1)); lua_pop(L, 1); lua_newtable(L); }
 }
 static void inst_title(lua_State *L) { build(L, "title"); }
 static void inst_save(lua_State *L)  { build(L, "save"); }
 static void inst_scene(lua_State *L) { build(L, "scene"); }
 static void inst_options(lua_State *L) { build(L, "options"); }
+static void inst_camera(lua_State *L) { build(L, "camera"); }
 
 void recet_bindings_register(void) {
     static const gb_def D[] = {
@@ -39,6 +53,7 @@ void recet_bindings_register(void) {
         { "save",  "save.dat arena 0x56e5770 banks, checksum, live working banks",          inst_save,  1 },
         { "scene", "scene id / dialog / mode / stage / loading / pause",                     inst_scene, 1 },
         { "options", "retail's Options values (save header: music / sound / voice / message speed / skip)", inst_options, 1 },
+        { "camera", "house camera: eye / target / yaw, mod camera modes in the Button-4 cycle (0x441c3e post, 0x48670f)", inst_camera, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

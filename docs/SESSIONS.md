@@ -20,7 +20,7 @@ the showcase screenshots exist (S12).
 | S3 ✅ | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 ✅ | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
 | S5 ✅ | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
-| S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
+| S6 ✅ | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
@@ -33,6 +33,40 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S6 result (2026-11-27)
+
+Gate: `rml det market-buy-display --base cam_det --mods cam_det,free-camera --end-at 1640 --also-dump 900` IDENTICAL
+(free entered at f798-ish, unrotated, help box drawn) ✅; `rml det day2-shop … --end-at 4300` IDENTICAL with free active
+through customers, the counter cinematic (stage class 1 f964–f3652: hands back, free again after) ✅; `tests/lua/camera.lua`
+16/16 (cycle 0 → 2 → free → 0, dword only 0 / 2, untouched free == retail pose bit for bit, turn via the yaw target + yaw
+follows + target kept, zoom 30 / height 20 exact, reset, retail's yaw target back on leave, `set_mode`) ✅; `ui.lua` 17/17,
+`hooks.lua` 11/11, `gfx.lua` 14/14, `wide.lua` 5/5 ✅. Looked at (wine): the shop at 0 / 90 / 180 / 270° + zoomed out,
+help box (`/mnt/ephemeral/recettear-mod-loader/s6-sheets/`). Owner feel check on cutestation pending.
+
+Built:
+- **`mod.game.camera`** (core/lua/game.lua, API 1.5): getters; `add_mode{…}` = mod modes after retail's 2 in the Button-4
+  cycle (the press is taken at retail's cycle point `0x486c66`; the dword stays 2); a mode's `pose(p)` edits retail's
+  pose output after `0x45bc0b` (retail's pose + its rand() shake untouched) and the view is rebuilt with `0x40120c` before
+  the billboard basis; `set_yaw_offset` steers retail's yaw target (walking stays camera-relative like retail's cinematic
+  turns; retail's value back on leave and while a cinematic owns it); `draw()` after the house 2D pass `0x40c962`; the
+  last mode in `rml_mods.cfg` (`rml.camera_mode`), re-entered at the first house tick when the save's dword is 2.
+  Builders now get (mem, sym, hook, log, cfg_get, cfg_set).
+- [M] **free-camera 0.1**: `[ ]` / right-drag turn, PgUp / PgDn / wheel zoom (6–40), Home / End height (2–40), Backspace
+  reset, pad Skill 1–4 turn / zoom, Skill 5 reset (consumed while active); eased; view saved in `rml_mods.cfg`; help box
+  for ~5 s on entry.
+- `mod.ui.native.panel` falls back to a drawn box where `dungeonbord.tga` isn't loaded (the shop).
+- `rml up` starts `rml_mods.cfg` from `--modcfg` only (`--keep-modcfg` keeps it); `rml det --modcfg`; `tests/mods/cam_det`
+  (Button 4 + `set_mode("free")` on both sides + a transition log); det mask: retail's glyph cache + debug text screen
+  (`tests/lockstep/env-draw.txt`). RE: openrecet `docs/findings/house-camera-and-modes.md`.
+
+Deviations / moved:
+- **Turning changes the sim** (by design: retail's yaw target, so walking follows the view) — render-only holds unrotated;
+  a rotated free camera is a different walk, as retail's own camera turns are.
+- No per-room clamps beyond distance 6–40 / height 2–40: off the ¾ angle the dioramas show the void (known look).
+- Dungeon / town: no Button-4 cycle there (house only); `C.house()` = game scene + stage view type 0..4.
+- Restore of the saved mode is logic-checked only (no save with the dword at 2 among the probe saves yet).
+- FOV / near override → S7 (first person).
 
 ## S1 result (2026-11-26)
 

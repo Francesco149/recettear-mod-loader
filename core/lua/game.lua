@@ -1,10 +1,12 @@
 -- core/lua/game.lua — the first mod.game bindings (S2): title, save, scene.  Embedded into d3d8.dll;
 -- core/recet_bindings.c registers each builder below as a togglable binding (mod.game.<id>).
 -- Every address: docs/ENGINE-MAP.md (evidence tags there) → ../openrecet findings.
--- Builders get (mem, sym) and return the binding's API table.  Reads are guarded (nil on bad memory).
+-- Builders get (mem, sym, hook, log, cfg_get, cfg_set) and return the binding's API table.  Reads are guarded (nil on bad memory).
 local B = {}
 local ffi = require('ffi')
-local FN_INT = ffi.typeof('int (*)(void)')   -- once: a declaration string per cast mints a new ctype every call
+local bit = require('bit')
+local FN_INT = ffi.typeof('int (*)(void)')
+local FN_VOID = ffi.typeof('void (__cdecl *)(void)')   -- once: a declaration string per cast mints a new ctype every call
 
 local STRIDE = 0x2dfc8                       -- one save bank (both arenas)
 local SAVE_ARENA, SAVE_HEADER = 0x56e5770, 0xb10   -- save.dat = this arena; banks at +0xb10
@@ -101,6 +103,183 @@ function B.options(mem, sym)
   function O.all() local t = {} for k in pairs(F) do t[k] = O.get(k) end return t end
   function O.max(k) return F[k] and F[k][2] end
   return O
+end
+
+-- ── mod.game.camera ── the house camera + mod camera modes in retail's Button-4 cycle [doc + probe]
+-- (openrecet docs/findings/house-camera-and-modes.md; ENGINE-MAP "Camera").
+-- Retail: the render step 0x45bbf9 calls the pose 0x441c3e (eye 0x73de31c / target 0x73de328, ends with the view
+-- build 0x40120c → 0x73de29c), then 0x4424e7 (billboard basis from eye/target).  Pose: eye = target + (sin yaw·R,
+-- H, −cos yaw·R), R = 0x438b774 + 0x695ef70, H = 0x438b778 + 0x44e2c70, smoothed 0.2 per call.  The yaw 0x73de39c
+-- eases (sim, 0x48b850) toward the target 0x56db060; movement is camera-relative (facing = pad angle − yaw).
+-- The mode (bank dword +0x2ce0c, 0 / 2) flips in the house tick 0x48670f on a Button-4 (pad 0x80) edge.
+-- Mod modes sit after retail's 2: 0 → 2 → mod 1 → mod 2 … → 0.  The bank dword stays 2 the whole time (saves stay
+-- vanilla): entering a mod mode = the press is taken from retail at the cycle point; leaving the last one lets it
+-- through (retail 2 → 0).  A mode's pose runs right after retail's (so retail's own pose, its rand() shake and its
+-- smoothing all run unchanged) and before the billboard basis.  Hooks are installed on the first add_mode.
+function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
+  local C = {}
+  local EYE, TGT, YAW, YAW_T, FOV = 0x73de31c, 0x73de328, 0x73de39c, 0x56db060, 0x73de3a0
+  local PRESSED, STAGE, STAGE_TYPE, STAGE_CLASS = 0x73dddd4, 0x438b4dc, 0x68dd3fc, 0x438b4e8
+  local MODE_OFF = 0x2ce0c                                -- bank dword: retail's camera mode (0 / 2)
+  local VIEW = ffi.cast(FN_VOID, 0x40120c)
+  local log_ = log or function() end
+  local function v3(a) return { mem.read_f32(a), mem.read_f32(a + 4), mem.read_f32(a + 8) } end
+  function C.eye() return v3(EYE) end
+  function C.target() return v3(TGT) end
+  function C.yaw() return mem.read_f32(YAW) end
+  function C.yaw_target() return mem.read_f32(YAW_T) end
+  function C.fov() return mem.read_f32(FOV) end
+  function C.distance() return (mem.read_f32(0x438b774) or 0) + (mem.read_f32(0x695ef70) or 0) end
+  function C.height() return (mem.read_f32(0x438b778) or 0) + (mem.read_f32(0x44e2c70) or 0) end
+  function C.retail_mode() return mem.read_i32(WORK + (mem.read_i32(0x438b1e0) or 0) * STRIDE + MODE_OFF) end
+  function C.stage_type() return mem.read_i32(STAGE_TYPE + 4 * 0x6cf * (mem.read_i32(STAGE) or 0)) end
+  -- the house camera is the one retail's mode applies to: game scene, stage view type 0..4
+  function C.house()
+    local t = C.stage_type()
+    return mem.read_i32(0x438b1c0) == 1 and t ~= nil and t >= 0 and t <= 4
+  end
+
+  local modes, cur = {}, 0                               -- registered mod modes; 0 = retail's own
+  local yaw_off, yaw_base, yaw_ours = 0, nil, nil
+  function C.modes() local t = {} for i, m in ipairs(modes) do t[i] = m.name end return t end
+  -- 0 / 2 = retail's; a string = the mod mode in charge (while retail's dword is 2)
+  function C.mode() if cur > 0 then return modes[cur].name end return C.retail_mode() end
+  -- a mod mode is in charge and the game camera is the free-roam one (no cinematic stage class, house)
+  function C.active() return cur > 0 and C.house() and mem.read_i32(STAGE_CLASS) == 0 and C.retail_mode() == 2 end
+  -- yaw offset (rad) from retail's own yaw target while the mode is active; retail's ease + camera-relative
+  -- movement follow it.  Back to retail's value on leave / during cinematics.
+  function C.set_yaw_offset(r) yaw_off = r or 0 end
+  function C.yaw_offset() return yaw_off end
+
+  local function call(m, f, ...)
+    if m[f] then local ok, e = pcall(m[f], ...); if not ok then log_('[camera] ' .. m.name .. '.' .. f .. ': ' .. tostring(e)) end end
+  end
+  local function leave()
+    if cur == 0 then return end
+    local m = modes[cur]; cur = 0
+    yaw_off = 0
+    if yaw_base and yaw_ours then mem.write_f32(YAW_T, yaw_base) end
+    yaw_ours = nil
+    call(m, 'on_leave')
+  end
+  local function enter(i)
+    cur = i; yaw_off = 0
+    call(modes[i], 'on_enter')
+    cfg_set('rml.camera_mode', modes[i].name)
+  end
+  -- jump straight to a mod mode (nil = back to retail's 2); only while retail's own mode is 2 (the dword isn't ours)
+  function C.set_mode(name)
+    if name ~= nil and C.retail_mode() ~= 2 then return false end
+    leave()
+    for i, m in ipairs(modes) do if m.name == name then enter(i); return true end end
+    cfg_set('rml.camera_mode', '')
+    return name == nil
+  end
+
+  -- Button 4 at retail's cycle point (0x486c66 tests the pressed byte; reached after the 0x46f621 call at 0x486c42
+  -- when 0x73dddb4 == 0, with 0x48960d in between when 0x438b924 == 0).  true = take the press from retail.
+  local function cycle()
+    if cur > 0 and C.retail_mode() ~= 2 then leave() end
+    if cur == 0 then
+      if C.retail_mode() ~= 2 or #modes == 0 then return false end
+      enter(1); return true
+    end
+    local nxt = cur + 1
+    leave()
+    if nxt <= #modes then enter(nxt); return true end
+    cfg_set('rml.camera_mode', '')
+    return false
+  end
+  local pend = false
+  local function take() mem.write_u8(PRESSED, bit.band(mem.read_u8(PRESSED), 0x7f)) end
+
+  local scratch = { eye = { 0, 0, 0 }, target = { 0, 0, 0 } }
+  local restored = false
+  local function sim_pre()
+    local scene = mem.read_i32(0x438b1c0)
+    if scene ~= 1 then restored = false end              -- title / loading: restore the saved mode once back in
+    if cur > 0 and scene == 1 and C.retail_mode() ~= 2 then leave() end
+    if cur == 0 and not restored and C.house() and C.retail_mode() == 2 then
+      restored = true
+      local want = cfg_get('rml.camera_mode')
+      if want and want ~= '' then for i, m in ipairs(modes) do if m.name == want then enter(i) end end end
+    elseif C.house() then restored = true end
+    -- yaw: track retail's own target (anything it writes), steer it by the offset while active
+    local t = mem.read_f32(YAW_T)
+    if yaw_ours == nil or t ~= yaw_ours then yaw_base = t end
+    if C.active() and yaw_off ~= 0 then
+      local v = yaw_base + yaw_off
+      local tau = 2 * math.pi
+      v = v - tau * math.floor((v + math.pi) / tau)        -- keep it in [-π, π)
+      mem.write_f32(YAW_T, v); yaw_ours = mem.read_f32(YAW_T)
+    elseif yaw_ours ~= nil then
+      if t == yaw_ours then mem.write_f32(YAW_T, yaw_base) end
+      yaw_ours = nil
+    end
+    if cur > 0 then call(modes[cur], 'on_tick', C.active()) end
+  end
+  local function pose_post()
+    if cur == 0 or not C.active() then return end
+    local m = modes[cur]
+    if not m.pose then return end
+    local e, t = scratch.eye, scratch.target
+    for k = 0, 2 do e[k + 1] = mem.read_f32(EYE + 4 * k); t[k + 1] = mem.read_f32(TGT + 4 * k) end
+    scratch.yaw, scratch.R, scratch.H = mem.read_f32(YAW), C.distance(), C.height()
+    local ok, apply = pcall(m.pose, scratch)
+    if not ok then log_('[camera] ' .. m.name .. '.pose: ' .. tostring(apply)); return end
+    if not apply then return end
+    for k = 0, 2 do mem.write_f32(EYE + 4 * k, e[k + 1]); mem.write_f32(TGT + 4 * k, t[k + 1]) end
+    VIEW()
+  end
+
+  local installed = false
+  local function install()
+    if installed then return true end
+    local function one(target, lo, hi)
+      for _, s in ipairs(hook.calls_to(target)) do if s >= lo and s < hi then return s end end
+    end
+    local s_pose = one(0x441c3e, 0x45bbf9, 0x45bc7f)       -- 0x45bc0b
+    local s_gate = one(0x46f621, 0x486c42, 0x486c43)       -- 0x486c42
+    local s_mid  = one(0x48960d, 0x486c61, 0x486c62)       -- 0x486c61
+    local s_sim  = hook.calls_to(0x4536cb)[1]              -- the loop's sim_a call
+    if not (s_pose and s_gate and s_mid and s_sim) then
+      log_('[camera] call sites not found — mod camera modes off'); return false
+    end
+    hook.callsite(s_sim, { pre = sim_pre })
+    hook.callsite(s_pose, { post = pose_post })
+    hook.callsite(s_gate, { post = function()
+      pend = false
+      if mem.read_i32(0x73dddb4) ~= 0 or bit.band(mem.read_u8(PRESSED) or 0, 0x80) == 0 then return end
+      if cycle() then
+        if mem.read_i32(0x438b924) == 0 then pend = true else take() end
+      end
+    end })
+    hook.callsite(s_mid, { post = function() if pend then pend = false; take() end end })
+    -- the house 2D pass (0x40c962(3, 1, 0), render only): a mode's draw() goes on top (help box, reticle)
+    local nd = 0
+    for _, s in ipairs(hook.calls_to(0x40c962)) do
+      nd = nd + 1
+      hook.callsite(s, { post = function()
+        if cur > 0 and modes[cur].draw and C.active() then call(modes[cur], 'draw') end
+      end })
+    end
+    installed = true
+    log_(('[camera] 2D draw sites: %d'):format(nd))
+    log_(('[camera] mod modes: pose post 0x%x, cycle 0x%x/0x%x, sim 0x%x'):format(s_pose, s_gate, s_mid, s_sim))
+    return true
+  end
+
+  -- add_mode{name, on_enter(), on_leave(), on_tick(active) (each game tick, before the sim), pose(p) → true to apply
+  -- (p.eye / p.target {x,y,z} = retail's pose this frame, edit in place; p.yaw, p.R, p.H = retail's yaw / distance /
+  -- height), draw() (house 2D pass, render; mod.ui.native drawing)}.  Order of registration = order in the cycle.
+  function C.add_mode(m)
+    assert(type(m) == 'table' and m.name, 'add_mode{name=…}')
+    if not install() then return false end
+    modes[#modes + 1] = m
+    log_('[camera] mode added: ' .. m.name .. ' (#' .. #modes .. ')')
+    return true
+  end
+  return C
 end
 
 return B

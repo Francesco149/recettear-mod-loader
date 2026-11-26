@@ -3,3 +3,13 @@
 # never read by the sim) — mod.ui.native draws through the same functions (ENGINE-MAP "Projection / 2D").
 # Measured: title-options with display + ui_demo (the page header quads, 30 dwords at f1800).
 00605208-00647e08
+# 0x73dde44..0x73de164 + 0x73de658..0x73dfc48 = retail's glyph cache (0x47cbcb, called by the text draws 0x47ca05 /
+# 0x47d14c / 0x47d2db): 200 generated glyph textures + 200 × 28-byte entries {.., char, in use, age}; evicted by age,
+# render only (+ its counter 0x73dfcfc).  A mod's text (mod.ui.native.text / help_box) fills entries retail's own text would have used.
+# Measured: market-buy-display with cam_det + free-camera's help box (S6).
+073dde44-073de164
+073de658-073dfc48
+073dfcfc-073dfd00
+# 0x6a47aac..0x6a48d6c = retail's debug text screen (80 × 60 chars, cleared by 0x451863, written by 0x451874 from ~40
+# sites, never read by the game): 0x47c29d (from sim_a) prints the glyph cache's fill there, so mod text shows up.
+06a47aac-06a48d6c

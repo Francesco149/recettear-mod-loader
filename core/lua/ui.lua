@@ -105,7 +105,16 @@ function N.art(name, x, y, w, h, argb)
   return N.quad(slot(a[1]), x, y, w or (a[4] - a[2]), h or (a[5] - a[3]), a[2], a[3], a[4], a[5], argb)
 end
 -- the panel: retail's 320×360 dungeonbord at any size (stretched; the frame is soft enough)
-function N.panel(x, y, w, h) return N.art('panel', x, y, w or 320, h or 360) end
+-- Where retail hasn't loaded it (the shop / dungeon: dungeonbord.tga is a menu texture) a dark translucent box with a
+-- gold edge stands in.
+function N.panel(x, y, w, h)
+  w, h = w or 320, h or 360
+  if N.art('panel', x, y, w, h) then return true end
+  N.fill(x, y, w, h, 0xb0180c04)
+  N.fill(x, y, w, 2, 0xffc89a48); N.fill(x, y + h - 2, w, 2, 0xffc89a48)
+  N.fill(x, y, 2, h, 0xffc89a48); N.fill(x + w - 2, y, 2, h, 0xffc89a48)
+  return false
+end
 -- a title plate of width w centred on cx (≥ 160), with the page arrows; text in it
 function N.plate(cx, y, w, title, arrows)
   w = math.max(w or 240, 160)

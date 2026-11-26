@@ -74,3 +74,14 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   `tools/rml tap R "D .*8 D .*8 A .*40"` (house pause list: Items · Encyclopedia · Options).
 - `rml det` masks retail's 2D quad array `0x605208..` when the two sides run different mods (`tests/lockstep/env-draw.txt`):
   a mod that draws 2D leaves different vertices there.
+
+## Commands (S6)
+
+- `tools/rml up R --movie market-buy-display --end-at 1640 --mods free-camera` + `tools/rml test R tests/lua/camera.lua` — the
+  camera binding + free camera from the shop's free roam (16 checks).
+- `tools/rml det market-buy-display --base cam_det --mods cam_det,free-camera --end-at 1640` (and `day2-shop --end-at 4300`:
+  customers + counter) — free active, unrotated, == vanilla. `tests/mods/cam_det` presses Button 4 at the first house
+  tick and asks for `free` 30 ticks later on both sides; its log lines show every mode / active / stage-class change.
+- `rml up` starts `rml_mods.cfg` from `--modcfg` only; `--keep-modcfg` keeps the run dir's (restart persistence).
+- Live: `tools/rml lua R 'mod.game.camera.set_mode("free"); free_camera.yaw = math.rad(90); return 1'` (`free_camera` =
+  the mod's state: yaw / dist / height / help).

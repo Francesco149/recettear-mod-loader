@@ -1,0 +1,6 @@
+[mod]
+id = "cam_det"
+render_only = true
+
+[loader]
+api = "1.5"

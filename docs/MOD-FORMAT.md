@@ -17,11 +17,12 @@ target_games = ["recettear_steam_en_1108"]
 render_only  = true        # NEW: held to the lockstep gate (no sim-state change)
 
 [loader]
-api          = "1.4"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
+api          = "1.5"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/on_render/on_present, game.title/save/scene);
                            # 1.2 = S3 (mod.screen.info / shot(path, which) / lose_device / resets)
                            # 1.3 = S4 (mod.screen.draws / reload_hud; info.view_w / aspect / wide)
                            # 1.4 = S5 (mod.gfx.apply / modes / monitor / wanted, mod.ui.native, mod.assets.slot / path,
                            #           mod.game.options)
+                           # 1.5 = S6 (mod.game.camera)
 min_version  = "0.1.0"
 
 [config.fov]               # schema → mod.config + the launcher + native options pages
@@ -60,7 +61,7 @@ Native mods: `rml_mod_api.h` (`RmlApi`, append-only; API 1.1 added `on_tick/on_r
 | `mod.game.title` | `codes()`, `cursor()`, `page()`, `unlock_mask()` (runs the scan), `rebuild()`, `picker()`, `CODE.*` | S2 ✅ |
 | `mod.game.save` | `bank(i)` {occupied, gold, game_mode, day, clear_item}, `occupied()`, `checksum(i)` → stored, computed, `slot()`, `bank_va/work_va`, `finished()` (restamp: S11) | S2 ✅ |
 | `mod.game.scene` | `id/name`, `dialog`, `mode`, `stage`, `stage_class`, `loading`, `paused`, `in_cinematic` | S2 ✅ |
-| `mod.game.camera` | `eye/target/yaw/yaw_target/fov/near/far`, `mode` (incl. mod-added), `add_mode{name, on_enter, on_tick, on_leave, pose(eye,target)}`, `billboard_sync` | S6 |
+| `mod.game.camera` | house camera: `eye() / target()` {x,y,z}, `yaw() / yaw_target() / fov() / distance() / height()`, `retail_mode()` (0 / 2, the save's dword), `mode()` (0 / 2 or the mod mode's name), `modes()`, `house()`, `active()` (a mod mode in charge of the free-roam camera now), `add_mode{name, on_enter, on_leave, on_tick(active) (each tick, before the sim), pose(p) → true (p.eye / p.target edited in place after retail's pose; p.yaw, p.R, p.H), draw() (house 2D pass)}` — mod modes follow retail's 2 in the Button-4 cycle, the dword stays 2; `set_mode(name \| nil)`; `set_yaw_offset(rad)` (steers retail's yaw target: movement follows, retail's value back on leave / in cinematics); last mode in `rml_mods.cfg` `rml.camera_mode`, restored at the first house tick. FOV / near override: S7 | S6 ✅ |
 | `mod.game.party` | Recette/partner/Tear pos, facing, octant, `hide_self` | S6–S7 |
 | `mod.game.options` | `get(k)` / `all()` / `max(k)`: music / sound / voice (0..9), message_speed (0..2), skip_unread (0..1) — retail's save-header fields | S5 ✅ |
 | `mod.game.draw2d/font` | → `mod.ui.native.quad / text / measure` (one drawing module) | S5 ✅ |

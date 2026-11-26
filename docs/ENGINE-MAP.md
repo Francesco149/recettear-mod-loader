@@ -125,6 +125,14 @@ Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` build
 - Eye `0x73de31c..24`, target `0x73de328..30`, up (0,1,0); smoothed sources eye `0x438cc38`, target
   `0x438cc50`. Yaw `0x73de39c` (rad) eases toward **`0x56db060`** (0.0628 rad/tick) — write the target,
   not the yaw. FOV `0x73de3a0` (deg, 45).
+- **S6 (as used by `mod.game.camera`)**: edit point = the post of the pose call `0x45bc0b` (inside render `0x45bbf9`;
+  retail's pose runs unchanged — it calls `rand()` in its shake), then `0x40120c` rebuilds the view and `0x4424e7`
+  follows. Cycle point `0x486c66` (after the `0x46f621` call `0x486c42`, and `0x48960d` at `0x486c61` when
+  `0x438b924` == 0): clearing pressed bit 0x80 there keeps the dword at 2. The yaw steps a fixed 0.0628 rad/tick
+  toward the target (`0x482ae7`, sim `0x48b850`); shop free-roam target = π. House 2D pass = `0x40c962` (4 sites in
+  `0x4547ab`) — a mode's `draw()` goes after it. `bmp/dungeonbord.tga` isn't loaded in the shop (`mod.ui.native.panel`
+  falls back to a drawn box). Text a mod draws fills retail's glyph cache (render scratch). openrecet
+  `docs/findings/house-camera-and-modes.md`. [probe]
 - Distance `0x438b774 + 0x695ef70(14)`, height `0x438b778 + 0x44e2c70(21)`, target-y add `0x69b2f78`
   (−1.8).
 - Pose `0x441c3e` (eye = target + (sin yaw·R, H, −cos yaw·R), room clamp, 0.2 ease) → view `0x40120c`
