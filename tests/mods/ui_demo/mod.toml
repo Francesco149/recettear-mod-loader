@@ -1,0 +1,6 @@
+[mod]
+id = "ui_demo"
+render_only = true
+
+[loader]
+api = "1.4"

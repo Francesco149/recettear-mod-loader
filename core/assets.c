@@ -51,9 +51,37 @@ const char *assets_path(const void *tex) {
 }
 unsigned assets_count(void) { return g_count; }
 
+// path → the slot it was last loaded into (retail's slots are static: {texture, w, h, ...})
+#define NSLOT 1024
+static struct { int *slot; char path[88]; } g_slots[NSLOT];
+static unsigned g_nslots;
+static void put_slot(int *slot) {
+    const char *p = assets_path((const void *)(uintptr_t)slot[0]);
+    if (!p) return;
+    EnterCriticalSection(&g_cs);
+    unsigned i = 0;
+    while (i < g_nslots && strcmp(g_slots[i].path, p)) i++;
+    if (i == g_nslots && g_nslots < NSLOT) { g_nslots++; strcpy(g_slots[i].path, p); }
+    if (i < NSLOT) g_slots[i].slot = slot;
+    LeaveCriticalSection(&g_cs);
+}
+int *assets_slot(const char *path) {
+    char k[88]; size_t n = 0;
+    for (; path && path[n] && n < sizeof k - 1; n++) k[n] = path[n] == '\\' ? '/' : (char)tolower((unsigned char)path[n]);
+    k[n] = 0;
+    int *r = NULL;
+    EnterCriticalSection(&g_cs);
+    for (unsigned i = 0; i < g_nslots; i++) if (!strcmp(g_slots[i].path, k)) { r = g_slots[i].slot; break; }
+    LeaveCriticalSection(&g_cs);
+    if (r) {   // still holding that picture (slots get freed / reused)
+        const char *cur = r[0] ? assets_path((const void *)(uintptr_t)r[0]) : NULL;
+        if (!cur || strcmp(cur, k)) r = NULL;
+    }
+    return r;
+}
 static void __cdecl load_detour(int key, int *slot, const char *path, int w, int h) {
     g_orig(key, slot, path, w, h);
-    if (slot && slot[0]) put((const void *)(uintptr_t)slot[0], path);
+    if (slot && slot[0]) { put((const void *)(uintptr_t)slot[0], path); put_slot(slot); }
 }
 
 void assets_install(void) {

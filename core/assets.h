@@ -13,6 +13,7 @@ extern "C" {
 void        assets_install(void);           // bring-up (known edition only)
 const char *assets_path(const void *tex);   // the path a UI texture was loaded from (lower case, '/'), or NULL
 unsigned    assets_count(void);             // textures seen
+int        *assets_slot(const char *path);  // the retail slot {texture, w, h} last loaded from path, if it still holds it
 
 #ifdef __cplusplus
 }

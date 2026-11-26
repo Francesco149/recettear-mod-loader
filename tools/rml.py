@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rml — run the REAL retail Recettear with the mod loader in it, under wine, for agents and tests.
 
-  tools/rml up R [--exe unpacked|steam] [--mods hello,...] [--save @fresh|SHA|PATH] [--cfg k=v ...] [--no-proxy]
+  tools/rml up R [--exe unpacked|steam] [--mods hello,...] [--save @fresh|SHA|PATH] [--cfg k=v ...] [--modcfg mod.k=v ...] [--no-proxy]
   tools/rml ping R                       # frame / armed / edition / presents (no Lua)
   tools/rml lua R 'return mod.edition'   # Lua on the engine thread, JSON result; -f FILE for a file
   tools/rml wait R 'expr'                # poll a Lua expression until truthy
@@ -270,6 +270,11 @@ def cmd_up(a):
         with open(os.path.join(d, "rml_loader.cfg"), "w") as f:
             for k, v in cfg.items():
                 f.write(f"{k}={v}\n")
+        if getattr(a, "modcfg", None):   # rml_mods.cfg: per-mod values ("<modid>.<key>=v"), as the display page saves them
+            with open(os.path.join(d, "rml_mods.cfg"), "w") as f:
+                for kv in a.modcfg:
+                    k, _, v = kv.partition("=")
+                    f.write(f"{k} = {v}\n")
     if a.save is None and a.movie:
         a.save = movie_save(a.movie) or "@fresh"
     if a.save is None:
@@ -683,6 +688,7 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("up"); p.add_argument("run"); p.add_argument("--exe", default="unpacked")
     p.add_argument("--mods"); p.add_argument("--save"); p.add_argument("--cfg", nargs="*")
+    p.add_argument("--modcfg", nargs="*", help="rml_mods.cfg <modid>.<key>=v (per-mod saved settings)")
     p.add_argument("--no-proxy", action="store_true", help="vanilla: no d3d8.dll (baseline)")
     p.add_argument("--settle", type=float, default=20, help="--no-proxy: seconds to wait before returning")
     p.add_argument("--timeout", type=float, default=90)

@@ -31,12 +31,14 @@ static void build(lua_State *L, const char *id) {
 static void inst_title(lua_State *L) { build(L, "title"); }
 static void inst_save(lua_State *L)  { build(L, "save"); }
 static void inst_scene(lua_State *L) { build(L, "scene"); }
+static void inst_options(lua_State *L) { build(L, "options"); }
 
 void recet_bindings_register(void) {
     static const gb_def D[] = {
         { "title", "title menu rows / unlock scan / picker (0x49a43d, 0x49a324, 0x49b4f4)", inst_title, 1 },
         { "save",  "save.dat arena 0x56e5770 banks, checksum, live working banks",          inst_save,  1 },
         { "scene", "scene id / dialog / mode / stage / loading / pause",                     inst_scene, 1 },
+        { "options", "retail's Options values (save header: music / sound / voice / message speed / skip)", inst_options, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

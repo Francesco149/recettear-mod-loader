@@ -4,6 +4,7 @@
 -- Builders get (mem, sym) and return the binding's API table.  Reads are guarded (nil on bad memory).
 local B = {}
 local ffi = require('ffi')
+local FN_INT = ffi.typeof('int (*)(void)')   -- once: a declaration string per cast mints a new ctype every call
 
 local STRIDE = 0x2dfc8                       -- one save bank (both arenas)
 local SAVE_ARENA, SAVE_HEADER = 0x56e5770, 0xb10   -- save.dat = this arena; banks at +0xb10
@@ -24,11 +25,11 @@ function B.title(mem, sym)
   function T.page() return mem.read_i32(SUB) end   -- 0 rows, 1 picker, 2 options, 3 encyclopedia, 4 records
   function T.unlock_mask()          -- retail's scan, run now (bit0 a cleared save, bit1 + a clear item)
     local va = sym.va('title_unlock_mask')
-    return va and ffi.cast('int (*)(void)', va)() or nil
+    return va and ffi.cast(FN_INT, va)() or nil
   end
   function T.rebuild()              -- re-run the row build (after changing what it reads)
     local va = sym.va('title_build')
-    if va then ffi.cast('int (*)(void)', va)() end
+    if va then ffi.cast(FN_INT, va)() end
     return T.codes()
   end
   function T.picker()               -- banks listed by the NG+/Survival picker (0x9643380, count 0x5d1bbc)
@@ -84,6 +85,22 @@ function B.scene(mem, sym)
   function C.paused() return C.id() == 9 or (mem.read_i32(0x438b150) or 0) ~= 0 end
   function C.in_cinematic() return C.stage_class() == 1 or C.dialog() end
   return C
+end
+
+-- ── mod.game.options ── retail's own settings: save.dat header fields, edited in place by both Options pages
+-- (title 0x49a59e, pause 0x47fc44); written to disk by retail's save (openrecet title-settings-submenu.md) [port]
+function B.options(mem, sym)
+  local O = {}
+  local F = { music = { 0x56e5778, 9 }, sound = { 0x56e5774, 9 }, voice = { 0x56e577c, 9 },
+              message_speed = { 0x56e5784, 2 }, skip_unread = { 0x56e5782, 1, 16 } }
+  O.FIELDS = F
+  function O.get(k)
+    local f = F[k]; if not f then return nil end
+    return f[3] == 16 and mem.read_u16(f[1]) or mem.read_i32(f[1])
+  end
+  function O.all() local t = {} for k in pairs(F) do t[k] = O.get(k) end return t end
+  function O.max(k) return F[k] and F[k][2] end
+  return O
 end
 
 return B

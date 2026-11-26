@@ -27,6 +27,7 @@ void recet_bindings_register(void);
 #include "input.h"
 #include "lockstep.h"
 #include "sym.h"
+#include "assets.h"
 
 #include <string.h>
 #include <math.h>
@@ -139,6 +140,37 @@ static int l_gfx_apply(lua_State *L) {
     if (need_reset && !gfx_request(&q)) { lua_pushnil(L); lua_pushstring(L, "needs backend=d3d9 (restart to apply)"); return 2; }
     lua_pushboolean(L, 1); lua_pushstring(L, need_reset ? "reset" : "live");
     return 2;
+}
+// mod.assets.slot(path) — retail's texture slot {tex, w, h} holding that UI picture now (nil if not loaded);
+// mod.assets.path(tex) — the path a texture pointer was loaded from
+static int l_asset_slot(lua_State *L) {
+    int *s = assets_slot(luaL_checkstring(L, 1));
+    if (s) lua_pushnumber(L, (lua_Number)(uintptr_t)s); else lua_pushnil(L);
+    return 1;
+}
+static int l_asset_path(lua_State *L) {
+    const char *p = assets_path((const void *)(uintptr_t)(uint32_t)luaL_checknumber(L, 1));
+    if (p) lua_pushstring(L, p); else lua_pushnil(L);
+    return 1;
+}
+// mod.ui.native — core/lua/ui.lua, built once (shared by every mod: one page registry, one set of hooks)
+extern const char rml_lua_ui[];
+static int g_ui_ref = LUA_NOREF;
+static int l_ui_log(lua_State *L) { ml_log("%s", luaL_checkstring(L, 1)); return 0; }
+static void push_ui(lua_State *L) {
+    if (g_ui_ref == LUA_NOREF) {
+        if (luaL_loadbuffer(L, rml_lua_ui, strlen(rml_lua_ui), "=ui.lua") != 0) {
+            ml_log("[ui] ui.lua failed to load: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return;
+        }
+        mem_push_lua(L); sym_push_lua(L); hooks_push_table(L);
+        lua_pushcfunction(L, l_ui_log);
+        lua_newtable(L);
+        lua_pushcfunction(L, l_asset_slot); lua_setfield(L, -2, "slot");
+        lua_pushcfunction(L, l_frame);
+        if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[ui] ui.lua failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return; }
+        g_ui_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_ui_ref);
 }
 // mod.gfx.modes() — the adapter's display modes {w, h, hz} (32-bit, distinct, sorted); mod.gfx.monitor() — the game
 // window's monitor {w, h, hz} (the desktop mode); mod.gfx.wanted() — what was asked {display, width, height, aspect, fullbg, hud}
@@ -285,6 +317,13 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_gfx_monitor);     lua_setfield(L, -2, "monitor");
     lua_pushcfunction(L, l_gfx_wanted);      lua_setfield(L, -2, "wanted");
     lua_setfield(L, -2, "gfx");
+    lua_newtable(L);                                                          // mod.assets (S5 seed; S8 adds the rest)
+    lua_pushcfunction(L, l_asset_slot);      lua_setfield(L, -2, "slot");
+    lua_pushcfunction(L, l_asset_path);      lua_setfield(L, -2, "path");
+    lua_setfield(L, -2, "assets");
+    lua_newtable(L);                                                          // mod.ui (S5): .native = the shared kit
+    push_ui(L);                              lua_setfield(L, -2, "native");
+    lua_setfield(L, -2, "ui");
 
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in
     // rml_mods.cfg.  Built by the embedded factory (CONFIG_LUA).  get/set/schema; nil if the factory
