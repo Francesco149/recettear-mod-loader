@@ -22,6 +22,7 @@ Native mod loader (`d3d8.dll` proxy + LuaJIT + native mods) for retail Recettear
 - Terse prose (owner policy). Commit in logical units on master. **No GitHub repo / push until the PoC mods work with showcase
   screenshots** (owner 2026-11-26), and then only when asked.
 - Hosts: wine on maximus first; cutestation (`RHOST_WIN=win-wifi`) for real-GPU / feel checks (its RAM
-  was unstable 2026-11-25 — results provisional until memslammer is clean); lame = GPU for upscaling.
+  was unstable 2026-11-25 — results provisional until memslammer is clean); S9 image models (upscale / outpaint) are tested on
+  cutestation's RTX 5060 8 GB (owner 2026-11-26), not lame.
 - Human checks: one command to set up + exactly what to look for.
 - Subagents: no `model` override unless the owner asks (global rule).
