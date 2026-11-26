@@ -81,6 +81,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D8_CreateDevice(IDirect3D8 *This, UI
     g_dev = d;
     g_presents = 0;
     *out = (IDirect3DDevice8 *)d;
+    exec_device_created();   // mods init now: main thread, window + device exist, before any scene init
     return hr;
 }
 

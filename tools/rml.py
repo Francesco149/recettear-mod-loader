@@ -357,7 +357,7 @@ def cmd_shot(a):
     m = meta(a.run)
     out = a.out or os.path.join(m["dir"], f"shot-{int(time.time() * 1000)}.png")
     if not a.x and m.get("proxy"):
-        bmp = os.path.join(m["dir"], "_shot.bmp")
+        bmp = os.path.join(m["dir"], f"_shot-{int(time.time() * 1000)}.bmp")   # unique: the log line is the done-signal
         if os.path.exists(bmp):
             os.unlink(bmp)
         ok, txt = lua(m, f"return mod.screen.shot([[{winpath(bmp)}]])")
@@ -374,6 +374,22 @@ def cmd_shot(a):
     xwd = subprocess.run(["xwd", "-root", "-display", m["display"], "-silent"], capture_output=True, check=True).stdout
     subprocess.run(["magick", "xwd:-", out], input=xwd, check=True)
     print(out)
+
+
+def cmd_tap(a):
+    """rd-style input (U D L R A B C X Y 1-5, '.', '~', *N), one token per tick; --wait blocks until played"""
+    m = meta(a.run)
+    ok, txt = lua(m, f"return dev.tap([[{' '.join(a.spec)}]])")
+    if not ok:
+        die(txt)
+    if a.wait:
+        t0 = time.time()
+        while time.time() - t0 < a.timeout:
+            ok, txt = lua(m, "return dev.tap_left()")
+            if txt == "0":
+                break
+            time.sleep(0.2)
+    print(txt)
 
 
 def cmd_log(a):
@@ -604,6 +620,8 @@ def main():
     p.add_argument("--every", type=float, default=0.25); p.set_defaults(f=cmd_wait)
     p = sp.add_parser("shot"); p.add_argument("run"); p.add_argument("out", nargs="?")
     p.add_argument("--x", action="store_true", help="the X screen instead of the back buffer"); p.set_defaults(f=cmd_shot)
+    p = sp.add_parser("tap"); p.add_argument("run"); p.add_argument("spec", nargs="+"); p.add_argument("--wait", action="store_true")
+    p.add_argument("--timeout", type=float, default=120); p.set_defaults(f=cmd_tap)
     p = sp.add_parser("log"); p.add_argument("run"); p.add_argument("-n", type=int, default=40); p.set_defaults(f=cmd_log)
     p = sp.add_parser("down"); p.add_argument("run", nargs="?"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_down)
     p = sp.add_parser("ls"); p.set_defaults(f=cmd_ls)

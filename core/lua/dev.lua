@@ -43,3 +43,36 @@ function dev.repr(...)
   return enc({...}, 0)
 end
 dev.json = enc
+
+-- dev.tap(spec): rd-style input, one token per game tick, injected through the pad filter.
+-- Tokens: U D L R A B C X Y 1..5 (combine: "UR"), "." = nothing, "~" = ESC, "*N" repeats ("A*3", ".*60").
+local BTN = { R = 0x1, L = 0x2, U = 0x4, D = 0x8, A = 0x10, B = 0x20, C = 0x40, X = 0x80, Y = 0x100,
+              ["1"] = 0x200, ["2"] = 0x400, ["3"] = 0x800, ["4"] = 0x1000, ["5"] = 0x2000 }
+local tapq = {}
+local tap_armed = false
+function dev.tap(spec)
+  for tok in spec:gmatch('%S+') do
+    local body, n = tok:match('^(.-)%*(%d+)$')
+    body = body or tok; n = tonumber(n) or 1
+    local m, esc = 0, false
+    if body == '~' then esc = true
+    elseif body ~= '.' then for c in body:gmatch('.') do m = m + assert(BTN[c], 'bad button ' .. c) end end
+    for _ = 1, n do tapq[#tapq + 1] = { m = m, esc = esc } end
+  end
+  if not tap_armed then
+    tap_armed = true
+    mod.on_tick(function()
+      local e = table.remove(tapq, 1)
+      if not e then return end
+      if e.esc then dev.esc() else mod.input.inject(e.m) end
+    end)
+  end
+  return #tapq
+end
+function dev.tap_left() return #tapq end
+local ffi = require('ffi')
+ffi.cdef[[ int PostMessageA(void *h, unsigned m, unsigned w, long l); ]]
+function dev.esc()
+  local h = ffi.cast('void*', mod.mem.read_u32(0x73dfc7c))
+  ffi.C.PostMessageA(h, 0x100, 0x1b, 0x00010001); ffi.C.PostMessageA(h, 0x101, 0x1b, 0xC0010001)
+end

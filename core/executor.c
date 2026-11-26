@@ -37,6 +37,9 @@ static void run_list(int ev);
 static int  g_inited_flag(void);
 static int  render_pre(uint32_t *regs, void *u)  { (void)regs; (void)u; g_frames++; exec_on_safepoint(); return 0; }
 static void render_post(uint32_t *regs, void *u) { (void)regs; (void)u; run_list(EXEC_EV_RENDER_POST); }
+static void run_deferred_once(void);
+// mods init before the FIRST game tick's logic (the title builds its rows in tick 1's sim)
+static int  sim_a_pre(uint32_t *regs, void *u)   { (void)regs; (void)u; if (!g_inited_flag()) run_deferred_once(); return 0; }
 static void sim_a_post(uint32_t *regs, void *u)  { (void)regs; (void)u; g_ticks++; if (g_inited_flag()) run_list(EXEC_EV_TICK); }
 
 uint32_t exec_frame(void) { return g_frames; }
@@ -87,6 +90,8 @@ static void run_deferred(void) {
     for (int i = 0; i < g_ndeferfn; i++) g_deferfn[i]();
 }
 void exec_run_deferred_inline(void) { run_deferred(); }   // fallback (loader thread)
+void exec_device_created(void) { if (g_armed) run_deferred_once(); }   // CreateDevice (main thread): mods init before any scene
+static void run_deferred_once(void) { if (!g_inited) { g_inited = 1; if (!g_main_tid) g_main_tid = GetCurrentThreadId(); run_deferred(); } }
 
 // ── job queue (mod.main) + on_frame list — each entry is a Lua ref OR a native C cb ──
 typedef struct { int is_c; int ref; RmlJobFn cfn; void *user; } exec_cb;
@@ -146,7 +151,7 @@ void exec_on_safepoint(void) {
     static volatile long in_sp;
     if (InterlockedExchange(&in_sp, 1)) return;   // reentrancy guard
     if (!g_main_tid) g_main_tid = GetCurrentThreadId();
-    if (!g_inited) { g_inited = 1; run_deferred(); }   // mods init here — on the main thread
+    if (!g_inited) run_deferred_once();   // mods init here — on the main thread (normally sim_a pre got there first)
     drain_jobs();
     run_list(EXEC_EV_FRAME);
     run_list(EXEC_EV_RENDER_PRE);
@@ -211,7 +216,7 @@ int exec_bringup(void) {
         return 0;
     }
     if (!cs_add_c(g_site_render, render_pre, render_post, NULL, -100)) return 0;
-    if (!cs_add_c(g_site_sim_a, NULL, sim_a_post, NULL, -100)) return 0;
+    if (!cs_add_c(g_site_sim_a, sim_a_pre, sim_a_post, NULL, -100)) return 0;
     g_armed = 1;
     ml_log("[exec] armed: render site 0x%08x, sim_a site 0x%08x (main thread %lu)", (unsigned)g_site_render,
            (unsigned)g_site_sim_a, (unsigned long)g_main_tid);

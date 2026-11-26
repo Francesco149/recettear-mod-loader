@@ -30,7 +30,8 @@ void exec_push_on_frame(struct lua_State *L);  // push the mod.on_frame closure
 void exec_push_on_ev(struct lua_State *L, int ev);  // mod.on_tick / mod.on_present
 void exec_push_on_render(struct lua_State *L); // mod.on_render(pre, post)
 void exec_on_ev_c(int ev, RmlJobFn fn, void *user); // native: any event list
-void exec_on_present(void);                    // d3d8_wrap Present (engine thread)
+void exec_on_present(void);
+void exec_device_created(void);                // CreateDevice returned (main thread): run the deferred mod inits                    // d3d8_wrap Present (engine thread)
 uint32_t exec_tick(void);                      // sim_a calls since armed (game ticks)
 
 void exec_defer_mod(const char *name, const char *dir, const char *init_path);  // Lua mod init at the first frame
