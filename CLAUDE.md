@@ -9,6 +9,13 @@ Native mod loader (`d3d8.dll` proxy + LuaJIT + native mods) for retail Recettear
 3. Engine facts: `docs/ENGINE-MAP.md`, then `../openrecet/docs/findings/` + `tools/drive/vars.json`.
    Reverse nothing that's already there. New engine facts → openrecet findings (pointer here).
 
+## Session end
+- `tools/win_install.py` — refreshes the owner's **"Recettear (modded)"** desktop shortcut on cutestation
+  (`C:\rml-play`: separate play copy, own saves; builds, installs d3d8.dll + every `../recettear-mods/mods` mod,
+  VERSION.txt; never touches the owner's `rml_loader.cfg` there). Run it after every session that changed the loader
+  or a mod; if it refuses (game open), tell the owner.
+- Tell the owner what to try with it (one line per new thing).
+
 ## Rules
 - Invariants: `docs/DESIGN.md` (1–11). Saves stay vanilla; never ship or commit game data / derived
   assets / save blobs.

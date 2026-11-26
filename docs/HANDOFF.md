@@ -29,6 +29,13 @@ Per SESSIONS.md S4. Notes from S3:
   `tools/win_steam.py feel --cfg display=borderless scale=2 --secs 600` runs it for 10 min on the desktop).
 - Open owner decision still: unlock-menu option (b).
 
+## Owner's desktop shortcut (2026-11-26)
+
+"Recettear (modded)" on cutestation's desktop → `C:\rml-play\recettear.exe` (a play copy: game data + the Steamless
+exe + its own save.dat, copied once from the Steam dir; the Steam install stays vanilla). `tools/win_install.py`
+refreshes it (session end, CLAUDE.md). Its `rml_loader.cfg` starts as borderless / 2× / vsync and is the owner's to
+edit afterwards; `VERSION.txt` says which commits are installed.
+
 ## Steam exe on cutestation
 
 `tools/win_steam.py TAG --cfg … [--frames F,F] [--alttab S]` (the S1 recipe as one command: stage →
