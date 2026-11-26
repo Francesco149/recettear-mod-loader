@@ -109,6 +109,7 @@ static int poll_pre(uint32_t *regs, void *u) {
 }
 static void poll_post(uint32_t *regs, void *u) {
     (void)regs; (void)u;
+    input_frame_begin();   // the game's input tick: latch key edges / mouse deltas / wheel for this tick's readers
     g_real = *(volatile uint16_t *)DAT_MASK;
     ls_record_mask(g_real);
     if (overlay_wants_keys()) g_consume = 0xffff;   // typing into the dev overlay doesn't drive the game

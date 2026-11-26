@@ -57,6 +57,29 @@ local co = coroutine.create(function()
   fc.yaw = 0
   press(P.X); press(P.X)
   check('0 → 2 → free again', c.mode() == 'free')
+  -- real window messages through the loader's WndProc (what the keyboard / mouse send)
+  local ffi = require('ffi')
+  pcall(ffi.cdef, 'int PostMessageA(void *h, unsigned m, unsigned w, long l);')
+  local hwnd = ffi.cast('void *', mod.mem.read_u32(0x73dfc7c))
+  local function post(m, w, l) ffi.C.PostMessageA(hwnd, m, w, l) end
+  local function xy(x, y) return y * 65536 + x end
+  fc.yaw, fc.dist, fc.height = 0.8, 25, 15
+  frames(5)
+  post(0x100, 0x08, 0); frames(2); post(0x101, 0x08, 0xC0000001); frames(10)   -- Backspace
+  check('Backspace resets', fc.yaw == 0 and fc.dist == nil and fc.height == nil,
+        ('yaw %s dist %s'):format(tostring(fc.yaw), tostring(fc.dist)))
+  post(0x200, 0, xy(300, 200)); frames(2)                                       -- cursor somewhere
+  post(0x204, 2, xy(300, 200)); frames(2)                                       -- right button down
+  for i = 1, 5 do post(0x200, 2, xy(300 + 20 * i, 200)); frames(1) end           -- drag right 100 px
+  post(0x205, 0, xy(400, 200)); frames(5)
+  check('right-drag turns', math.abs(fc.yaw) > 0.5, ('yaw %.3f'):format(fc.yaw))
+  post(0x200, 0, xy(500, 200)); frames(5)                                       -- move without a button
+  local y1 = fc.yaw
+  frames(5)
+  check('plain move does not turn', fc.yaw == y1)
+  post(0x20A, bit.lshift(bit.band(-240, 0xffff), 16), xy(300, 200)); frames(5)  -- wheel 2 notches toward you
+  check('wheel zooms out', fc.dist ~= nil and fc.dist > 18, ('dist %s'):format(tostring(fc.dist)))
+  fc.yaw, fc.dist, fc.height = 0, nil, nil
   c.set_mode(nil)
   check('set_mode(nil) → retail 2', c.mode() == 2)
   TEST.done = true

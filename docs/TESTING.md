@@ -78,7 +78,7 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 ## Commands (S6)
 
 - `tools/rml up R --movie market-buy-display --end-at 1640 --mods free-camera` + `tools/rml test R tests/lua/camera.lua` — the
-  camera binding + free camera from the shop's free roam (16 checks).
+  camera binding + free camera from the shop's free roam (20 checks; keys / mouse / wheel posted to the window).
 - `tools/rml det market-buy-display --base cam_det --mods cam_det,free-camera --end-at 1640` (and `day2-shop --end-at 4300`:
   customers + counter) — free active, unrotated, == vanilla. `tests/mods/cam_det` presses Button 4 at the first house
   tick and asks for `free` 30 ticks later on both sides; its log lines show every mode / active / stage-class change.

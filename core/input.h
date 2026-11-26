@@ -24,7 +24,7 @@
 struct lua_State;
 
 int  input_bringup(void);              // main thread, after the window exists: subclass + filter site
-void input_frame_begin(void);          // render pre: latch this frame's edges / deltas
+void input_frame_begin(void);          // the poll's post (once per game input tick): latch edges / deltas / wheel
 void input_install_lua(struct lua_State *L);
 void input_push_lua(struct lua_State *L);
 
