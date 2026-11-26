@@ -32,6 +32,8 @@ static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: sol
 static const void *g_tex;
 static float g_tex_w;
 static int   g_need_clear;   // a pillarboxed full-screen picture: clear the margins before drawing it
+static int   g_margins_used; // this frame drew into the margins (3D, a stretched or anchored quad): a full-screen
+                             // picture now is an overlay (pause_bg_rete.tga over the scene RT) — keep what is there
 static const char *g_tex_path;
 static uint8_t *g_buf; static size_t g_cap;
 static uint32_t g_census[8];  // 0 RHW UP draws, 2/3 RHW VB draws, 4 stretched, 5 centred, 6 off-target, 7 markers, 1 anchored
@@ -164,6 +166,7 @@ void wide_install(void) {
 static uint32_t g_fvf, g_hist_fvf[16], g_hist_n[16][4];
 void wide_hist(int kind) {   // census of every draw by (FVF / shader handle, call kind)
     if (!g_on) return;
+    if (!g_fvf_rhw && g_target_game) g_margins_used = 1;   // 3D into the game target
     for (int i = 0; i < 16; i++) {
         if (g_hist_n[i][0] + g_hist_n[i][1] + g_hist_n[i][2] + g_hist_n[i][3] == 0) g_hist_fvf[i] = g_fvf;
         if (g_hist_fvf[i] == g_fvf) { g_hist_n[i][kind & 3]++; return; }
@@ -264,7 +267,7 @@ static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         int fill = g_tex_kind != 3 || (uhi - ulo) * g_tex_w < 32.0f;
         int screen = ylo <= 0.5f && yhi >= g_h - 0.5f;
         if (fill || g_fullbg) act = A_STRETCH;
-        else if (screen) g_need_clear = 1;
+        else if (screen && !g_margins_used) g_need_clear = 1;
     }
     if (act == A_CENTRE && !full && g_nrule) {
         const rule_t *r = match(lo * kx, ylo * ky, hi * kx, yhi * ky);
@@ -274,6 +277,7 @@ static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
     int vis = 1;
     if (act == A_CENTRE && g_clip) vis = clip_group(v, n, stride, lo, hi) != 2;
     g_census[act == A_STRETCH ? 4 : act == A_CENTRE ? 5 : 1]++;
+    if (act != A_CENTRE) g_margins_used = 1;
     for (uint32_t i = 0; i < n; i++) {
         float *x = (float *)(v + i * stride);
         *x = act == A_STRETCH ? *x * g_sx : *x + dx;
@@ -313,6 +317,7 @@ void wide_frame(void) {
     if (!g_on) return;
     g_cur ^= 1;
     g_ninv[g_cur] = 0;
+    g_margins_used = 0;
     memset(g_ghit[g_cur], 0, sizeof g_ghit[g_cur]);
     if (++g_frames % 600 == 0) {
         ml_log("[wide] census /600 presents: RHW draws %u: stretched %u centred %u anchored %u; off-target %u, "
