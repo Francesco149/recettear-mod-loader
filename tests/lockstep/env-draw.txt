@@ -1,0 +1,5 @@
+# Render scratch a mod's own 2D drawing leaves behind: masked when the two sides of `rml det` run different mods.
+# 0x605208..0x647e08 = retail's per-frame pre-transformed 2D quad array (filled by 0x404efc, drawn + reset by 0x405354;
+# never read by the sim) — mod.ui.native draws through the same functions (ENGINE-MAP "Projection / 2D").
+# Measured: title-options with display + ui_demo (the page header quads, 30 dwords at f1800).
+00605208-00647e08

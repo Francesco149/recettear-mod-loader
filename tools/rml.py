@@ -571,6 +571,7 @@ def cmd_diffdump(a):
 VOLATILE = os.path.join(ROOT, "tests", "lockstep", "volatile.txt")
 ENV_D3D = os.path.join(ROOT, "tests", "lockstep", "env-d3d.txt")
 ENV_SIZE = os.path.join(ROOT, "tests", "lockstep", "env-size.txt")
+ENV_DRAW = os.path.join(ROOT, "tests", "lockstep", "env-draw.txt")
 
 
 def wait_result(m, timeout):
@@ -642,6 +643,9 @@ def cmd_det(a):
     if not a.calibrate and sorted(a.cfg_a or []) != sorted(a.cfg_b or []):
         vol |= read_volatile(ENV_SIZE)
         print(f"  sides differ in cfg: render-size fields masked ({os.path.relpath(ENV_SIZE, ROOT)})")
+    if not a.calibrate and sides[0][1] != sides[1][1] and os.path.exists(ENV_DRAW):
+        vol |= read_volatile(ENV_DRAW)
+        print(f"  sides differ in mods: 2D draw scratch masked ({os.path.relpath(ENV_DRAW, ROOT)})")
     ptrs = [] if not a.calibrate else None
     d = diff_dumps(da, db, vol, ptrs)
     if a.calibrate:

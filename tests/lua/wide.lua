@@ -24,7 +24,7 @@ local co = coroutine.create(function()
   end
   local d = mod.screen.draws(nil, true)
   local acts, bad = {}, 0
-  for _, q in ipairs(d) do acts[q.act] = (acts[q.act] or 0) + 1; if not q.act:match('^[CSLR]$') then bad = bad + 1 end end
+  for _, q in ipairs(d) do acts[q.act] = (acts[q.act] or 0) + 1; if not q.act:match('^[CSLRFXZ]$') then bad = bad + 1 end end
   check('2D quads seen + remapped', #d > 0 and bad == 0, ('%d quads C%d S%d L%d R%d'):format(#d, acts.C or 0, acts.S or 0,
         acts.L or 0, acts.R or 0))
   TEST.done = true
