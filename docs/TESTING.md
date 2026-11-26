@@ -45,7 +45,7 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 
 ## Commands (S4)
 
-- `tools/rml up R --cfg width=854 height=480 aspect=fill [hud=0..100] [fullbg=stretch] [clip2d=0]` — widescreen
+- `tools/rml up R --cfg width=854 height=480 aspect=fill [hud=0..100] [fullbg=auto|pillar|cover|stretch] [clip2d=0]` — widescreen
   (core/gfx.h, core/wide.h); `aspect=16:9 | 21:9 | 2.39 | fill | 4:3` (4:3 = retail, the default).
 - `tools/rml test R tests/lua/wide.lua` — wide geometry, retail's 4:3 view globals, Hor+ projection (`m11/m00` =
   aspect), the 2D remap (5 checks; needs an output wider than 4:3). `gfx.lua` / `hooks.lua` also pass wide.

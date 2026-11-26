@@ -31,6 +31,8 @@ Per SESSIONS.md S5. Notes from S4:
   (borderless 1080p 2×, widescreen, alt-tab, F10).
 - unlock-menu decision taken (owner): menu unlocked regardless of saves (0.2, empty slot = fresh NG+ / Survival).
 - S4.1 (owner feedback) landed: minimap whole, standees at the edges, title backdrop cover — SESSIONS "S4.1 result".
+- S4.2: `fullbg=auto|pillar|cover|stretch` (zoom + crop = the interim until S9, which is now built LAST), table action
+  X (procedural frame extension, the title frame). S5's display mod should offer `fullbg` as a widescreen mode.
 
 ## Owner's desktop shortcut (2026-11-26)
 
@@ -43,7 +45,8 @@ edit afterwards; `VERSION.txt` says which commits are installed.
 
 `tools/win_steam.py TAG --cfg … [--frames F,F] [--alttab S]` (the S1 recipe as one command: stage →
 rhost-runner job in the interactive session with `SteamAppId=SteamGameId=70400` → fetch → remove what it added).
-RAM on that box still provisional (memslammer).
+RAM on that box: assumed fine unless results look odd (owner 2026-11-26; memslammer 2 h clean, opensummoners'
+long tests still failed there).
 
 ## S4 notes (reference)
 - Every 2D draw is `DrawPrimitiveUP` FVF `0x1c4`; HUD widgets are atlas plates; pause background = scene RT

@@ -3,8 +3,9 @@
 One focused session each; each ends with its gate green, a commit in the repo(s) it touched, HANDOFF.md
 updated, and any new engine facts recorded in `../openrecet/docs/findings/`. `[L]` = this repo,
 `[M]` = `../recettear-mods`. Hosts: **wine on maximus** = default (fast, headless-able, no RAM issue);
-**cutestation** (`RHOST_WIN=win-wifi`) = real GPU / fullscreen / refresh-rate / feel checks; its RAM was
-unstable 2026-11-25 (memslammer), so nothing is trusted there until memslammer runs clean. **S9 image-model
+**cutestation** (`RHOST_WIN=win-wifi`) = real GPU / fullscreen / refresh-rate / feel checks; its RAM: memslammer
+ran 2 h clean (2026-11-26) but opensummoners' long tests still failed there — assumed fine (owner 2026-11-26)
+unless results look odd; then suspect the RAM first. **S9 image-model
 bench = cutestation's RTX 5060 8 GB** (owner 2026-11-26: where the shortcut is; a realistic user GPU), not lame. The
 shipped path must run on a user's PC.
 
@@ -18,18 +19,19 @@ the showcase screenshots exist (S12).
 | S2 ✅ | Hooks, symbols, input, lockstep | [L] MinHook registry + E8 call-site redirect; `on_frame/on_tick/on_render/on_present`; `tools/symgen.py` from openrecet (vars.json, ledger, ENGINE-MAP) → `core/gen/recet_syms.c` with code hashes; `mod.sym`, `mod.mem`; WndProc input + pad filter; **lockstep clock** (hook `0x47be2f`) + `rml movie` (record/replay pad masks) + `rml det` (mod on/off state compare); [M] **unlock-menu** mod (first real mod) | `rml det` hello on/off identical; unlock-menu: fresh `@fresh` boot shows 8 rows; NG+ / Survival start per owner decision; a save from it loads vanilla |
 | S3 ✅ | Graphics backend | [L] vendored d3d8to9 → D3D9Ex; `backend=d3d8\|d3d9`, `chain=`; display mode (windowed w/o menu bar / borderless / exclusive), resolution, VSYNC, pacing, render scale (SSAA incl. the RT textures), D24S8; device-reset survival; ImGui DX9 dev overlay (F10) on the snapshot pipeline | wine + cutestation: title / shop / dungeon screenshots at 1080p, 2× scale; alt-tab + mode switch in exclusive survive; `rml det` unchanged with backend d3d9 |
 | S4 ✅ | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
-| S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
+| S5 | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
-| S9 | HD textures + wide pictures | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
+| S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
 path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to configure it); camera work
-(S6–S7) needs S2's input + S3's depth; the wardrobe (S8) and HD textures (S9) share the asset layer; S10
+(S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
+upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
 ## S1 result (2026-11-26)
@@ -76,6 +78,19 @@ Deviations / moved:
 - `backend=d3d8` gets the same remap (it lives in the D3D8 wrapper) but no letterbox around it.
 - Live aspect change → S5 (display mod; the remap reads `g_gfx` at bring-up).
 - Owner feel check on cutestation still due (S3's + widescreen): one command in HANDOFF.
+
+## S4.2 result (2026-11-26) — interim pictures until S9 (owner: AI upscale + extension built last)
+
+- `fullbg = auto | pillar | cover | stretch` (core/gfx.h): **auto** (default) = the HUD table's per-picture choice,
+  else pillarbox; **pillar** = every picture pillarboxed (table ignored); **cover** = every full-screen picture zoomed
+  to the full width, rows cropped evenly (no distortion); **stretch** = every picture stretched. The display mod (S5)
+  exposes it as a widescreen mode.
+- Table action **X** (extend): a frame / border quad → three quads (left half at native scale on the left edge,
+  right half on the right, the source's centre column stretched between) — `title_waku.tga` now keeps its rounded
+  corners at the screen corners. The D3D8 wrapper draws the rebuilt buffer (`wide_out_prims`).
+- Looked at (wine, 854 / 1120 × 480): title (cover backdrop + extended frame), town-rounds-week3 event `bg_hiro1.bmp`
+  auto (pillarbox) vs cover, guild backdrop cover. Gates: `wide.lua` 6/6, `gfx.lua` 14/14 (fullbg=cover), `hooks.lua`
+  11/11, `rml det market-buy-display` 640×480 vs 854×480 fill + cover IDENTICAL (RNG `754817b6`).
 
 ## S4.1 result (2026-11-26) — owner feedback on the S4 build
 
@@ -159,4 +174,5 @@ Deviations / moved:
 - **HUD anchoring** is heuristic by nature; an explicit per-texture table is the fallback (S4).
 - **Recolour segmentation** of anti-aliased truecolour art: soft masks, human-checked (S8).
 - **Free camera / FP show the dioramas' missing sides** — clamp ranges per room; accept as a known look.
-- **Windows RAM**: any cutestation-only result is provisional until memslammer is clean.
+- **Windows RAM**: assumed fine (memslammer 2 h clean; opensummoners' long tests still failed there) — an odd
+  cutestation-only result → suspect the RAM, re-run on wine.

@@ -15,8 +15,11 @@
 //   overlay = 0|1              the ImGui dev overlay (d3d9; toggled with F10; default 1 = available, hidden)
 //   aspect  = 4:3 | fill | W:H | float   the picture's aspect (default 4:3 = retail); fill = the output's.  Clamped
 //                              to 4:3 .. 4:1; wider than 4:3 = widescreen (core/wide.h)
-//   fullbg  = pillar | stretch   widescreen: full-screen 2D images (title / menu backgrounds) centred at 4:3
-//                              (default) or stretched; fades, solid fills and the scene RT always stretch
+//   fullbg  = auto | pillar | cover | stretch   widescreen: full-screen 2D pictures (title / event / menu backgrounds).
+//                              auto (default) = the HUD table's per-picture choice (cover / stretch / extend), else
+//                              pillarbox (centred at 4:3, black margins); pillar = every picture pillarboxed (table
+//                              ignored); cover = every picture zoomed to the full width, rows cropped evenly; stretch =
+//                              every picture stretched.  Fades, solid fills and the scene RT always stretch
 //
 // Geometry: base = the largest rect of the picture aspect in the output, centred (pillar/letterbox); game buffer
 // = base × scale.  The game's back-buffer size globals 0x5cbc04/08 are set to view_w × game_h — the 4:3 part

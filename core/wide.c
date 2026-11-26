@@ -18,14 +18,16 @@
 #define VA_PROJECT     0x490d29u   // world → 640×480 virtual (out[0..2]), cdecl; sole caller 0x490c78
 
 enum { PT_POINTLIST = 1, PT_LINELIST, PT_LINESTRIP, PT_TRIANGLELIST, PT_TRIANGLESTRIP, PT_TRIANGLEFAN };
-enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F' };
+enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X' };
+enum { BG_AUTO, BG_PILLAR, BG_COVER, BG_STRETCH };
 
 static int   g_on;
 static float g_vw, g_h;      // retail's view (game px): view_w × game_h
 static float g_ox, g_sx;     // centre offset, full-width stretch
 static float g_hud = 1.0f;   // HUD anchors: fraction of the margin to move (hud= %)
 static int   g_clip = 1;     // clip centred 2D to the 4:3 column (clip2d=)
-static int   g_fullbg;       // full-width image quads: 1 stretch, 0 pillarbox (centred)
+static int   g_fullbg;       // full-width pictures: BG_* (fullbg=)
+static int   g_extend;       // this draw has quads to extend (A_EXTEND): wide_remap rebuilds the buffer
 static int   g_fvf_rhw, g_uv_off;
 static int   g_target_game;  // the current target is game-sized (back buffer / scene RT)
 static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: solid fills), 3 image
@@ -87,7 +89,8 @@ static void parse_rules(const char *txt, const char *src) {
         if (gi == g_ngroup) { if (g_ngroup >= MAX_GROUPS) continue; strcpy(g_gname[g_ngroup++], g); }
         rule_t *r = &g_rule[g_nrule++];
         r->group = gi; r->side = (char)(side[0] & ~0x20);
-        if (r->side != A_LEFT && r->side != A_RIGHT && r->side != A_STRETCH && r->side != A_COVER) r->side = A_CENTRE;
+        if (r->side != A_LEFT && r->side != A_RIGHT && r->side != A_STRETCH && r->side != A_COVER &&
+            r->side != A_EXTEND) r->side = A_CENTRE;
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
@@ -147,8 +150,9 @@ void wide_install(void) {
     g_vw = (float)g_gfx.view_w; g_h = (float)g_gfx.game_h;
     g_ox = (float)(g_gfx.game_w - g_gfx.view_w) * 0.5f;
     g_sx = (float)g_gfx.game_w / g_vw;
-    const char *bg = config_get_str("fullbg", "pillar");
-    g_fullbg = bg && !_stricmp(bg, "stretch");
+    const char *bg = config_get_str("fullbg", "auto");
+    g_fullbg = !bg ? BG_AUTO : !_stricmp(bg, "stretch") ? BG_STRETCH : !_stricmp(bg, "cover") ? BG_COVER
+             : !_stricmp(bg, "pillar") ? BG_PILLAR : BG_AUTO;
     int hud = config_get_int("hud", 100);
     g_hud = (float)(hud < 0 ? 0 : hud > 100 ? 100 : hud) / 100.0f;
     g_clip = config_get_bool("clip2d", 1);
@@ -161,7 +165,7 @@ void wide_install(void) {
     ml_log("[wide] aspect %.4f: view %dx%d in target %dx%d (offset %.1f, stretch %.4f); projection sites %d/%d, "
            "marker site 0x%08x %s; full-width images %s; hud %d%%; clip2d %d", (double)g_gfx.game_w / g_gfx.game_h,
            g_gfx.view_w, g_gfx.game_h, g_gfx.game_w, g_gfx.game_h, (double)g_ox, (double)g_sx, ok, n, (unsigned)ps,
-           okp ? "ok" : "FAILED", g_fullbg ? "stretched" : "pillarboxed", (int)(g_hud * 100 + 0.5f), g_clip);
+           okp ? "ok" : "FAILED", (const char *[]){"auto", "pillarboxed", "cover", "stretched"}[g_fullbg], (int)(g_hud * 100 + 0.5f), g_clip);
 }
 
 static uint32_t g_fvf, g_hist_fvf[16], g_hist_n[16][4];
@@ -241,7 +245,7 @@ static int clip_group(uint8_t *v, uint32_t n, uint32_t stride, float lo, float h
     return 1;
 }
 
-static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
+static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
     float lo = 1e30f, hi = -1e30f, ylo = 1e30f, yhi = -1e30f;
     for (uint32_t i = 0; i < n; i++) {
         float x = *(float *)(v + i * stride), y = *(float *)(v + i * stride + 4);
@@ -267,10 +271,23 @@ static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         }
         int fill = g_tex_kind != 3 || (uhi - ulo) * g_tex_w < 32.0f;
         int screen = ylo <= 0.5f && yhi >= g_h - 0.5f;
-        const rule_t *r = (!fill && g_nrule) ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
-        if (r && (r->side == A_STRETCH || r->side == A_COVER)) act = r->side;
-        else if (fill || g_fullbg) act = A_STRETCH;
+        const rule_t *r = (!fill && g_nrule && g_fullbg == BG_AUTO) ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
+        if (fill || g_fullbg == BG_STRETCH) act = A_STRETCH;
+        else if (r && (r->side == A_STRETCH || r->side == A_COVER || r->side == A_EXTEND)) act = r->side;
+        else if (g_fullbg == BG_COVER && screen) act = A_COVER;
         else if (screen && !g_margins_used) g_need_clear = 1;
+    }
+    if (act == A_EXTEND) {   // positions stay retail's (+ centre offset); wide_remap splits the quad in three
+        g_extend = 1;
+        g_margins_used = 1;
+        int k = g_ninv[g_cur];
+        if (k < MAX_INV) {
+            wide_draw_t *d = &g_inv[g_cur][k];
+            d->tex = g_tex; d->path = g_tex_path; d->kind = g_tex_kind; d->act = act;
+            d->x0 = lo * kx; d->x1 = hi * kx; d->y0 = ylo * ky; d->y1 = yhi * ky;
+            g_ninv[g_cur] = k + 1;
+        }
+        return act;
     }
     if (act == A_COVER) {   // scale to the full width, crop rows evenly (v about its centre): no distortion
         if (g_uv_off >= 0 && (uint32_t)g_uv_off + 8 <= stride) {
@@ -308,7 +325,38 @@ static void remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         d->x0 = lo * kx; d->x1 = hi * kx; d->y0 = ylo * ky; d->y1 = yhi * ky;
         g_ninv[g_cur] = k + 1;
     }
+    return act;
 }
+
+// A_EXTEND: a full-width picture quad (6 vertices, triangle list) → three quads: its left half at native scale on
+// the left edge, its right half on the right edge, the source's centre column stretched over the gap (frames /
+// borders whose middle is uniform along x).  Each piece is the original six vertices with x / u re-targeted, so
+// the winding and the other fields stay retail's.
+static void extend_quad(const uint8_t *src, uint8_t *dst, uint32_t stride) {
+    float lo = 1e30f, hi = -1e30f, ulo = 0, uhi = 0;
+    for (int i = 0; i < 6; i++) {
+        float x = *(const float *)(src + i * stride);
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+    }
+    for (int i = 0; i < 6; i++) {
+        float x = *(const float *)(src + i * stride), u = *(const float *)(src + i * stride + g_uv_off);
+        if (x == lo) ulo = u; else uhi = u;
+    }
+    float W = (float)g_gfx.game_w, half = (hi - lo) * 0.5f, um = (ulo + uhi) * 0.5f;
+    const float px[3][2] = { { 0, half }, { half, W - half }, { W - half, W } }, pu[3][2] = { { ulo, um }, { um, um }, { um, uhi } };
+    for (int p = 0; p < 3; p++)
+        for (int i = 0; i < 6; i++) {
+            uint8_t *o = dst + (size_t)(p * 6 + i) * stride;
+            memcpy(o, src + i * stride, stride);
+            int at_lo = *(const float *)(src + i * stride) == lo;
+            *(float *)o = px[p][at_lo ? 0 : 1];
+            *(float *)(o + g_uv_off) = pu[p][at_lo ? 0 : 1];
+        }
+}
+static uint8_t *g_buf2; static size_t g_cap2;
+static uint32_t g_out_prims;
+uint32_t wide_out_prims(void) { uint32_t n = g_out_prims; g_out_prims = 0; return n; }
 
 const void *wide_remap(int prim, uint32_t nprim, const void *verts, uint32_t n, uint32_t stride) {
     (void)nprim;
@@ -326,8 +374,34 @@ const void *wide_remap(int prim, uint32_t nprim, const void *verts, uint32_t n, 
     if (prim == PT_TRIANGLELIST) grp = (n % 6 == 0) ? 6 : 3;
     else if (prim == PT_LINELIST) grp = 2;
     else if (prim == PT_POINTLIST) grp = 1;
-    for (uint32_t i = 0; i + grp <= n; i += grp) remap_group(g_buf + (size_t)i * stride, grp, stride);
-    return g_buf;
+    g_extend = 0;
+    char acts[512]; uint32_t ng = 0;
+    for (uint32_t i = 0; i + grp <= n; i += grp, ng++) {
+        char a = remap_group(g_buf + (size_t)i * stride, grp, stride);
+        if (ng < sizeof acts) acts[ng] = a;
+    }
+    if (!g_extend) return g_buf;
+    // rebuild with the extended quads (triangle lists of whole quads only; otherwise draw as remapped)
+    if (prim != PT_TRIANGLELIST || grp != 6 || g_uv_off < 0 || (uint32_t)g_uv_off + 8 > stride || ng > sizeof acts) {
+        for (uint32_t g = 0; g < ng && g < sizeof acts; g++)   // fall back: centre what was meant to extend
+            if (acts[g] == A_EXTEND) for (uint32_t i = 0; i < grp; i++) *(float *)(g_buf + ((size_t)g * grp + i) * stride) += g_ox;
+        return g_buf;
+    }
+    uint32_t out = 0;
+    for (uint32_t g = 0; g < ng; g++) out += acts[g] == A_EXTEND ? 18 : 6;
+    if ((size_t)out * stride > g_cap2) {
+        uint8_t *b = (uint8_t *)realloc(g_buf2, (size_t)out * stride);
+        if (!b) return g_buf;
+        g_buf2 = b; g_cap2 = (size_t)out * stride;
+    }
+    uint8_t *o = g_buf2;
+    for (uint32_t g = 0; g < ng; g++) {
+        const uint8_t *q = g_buf + (size_t)g * 6 * stride;
+        if (acts[g] == A_EXTEND) { extend_quad(q, o, stride); o += 18 * stride; }
+        else { memcpy(o, q, 6 * stride); o += 6 * stride; }
+    }
+    g_out_prims = out / 3;
+    return g_buf2;
 }
 
 void wide_count_vb(int indexed) { if (g_on && g_fvf_rhw) g_census[indexed ? 3 : 2]++; }

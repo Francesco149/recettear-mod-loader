@@ -229,7 +229,8 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitiveUP(IDirect3DDe
     long r[8];
     if (w && wide_take_clear(r))
         IDirect3DDevice8_Clear(((WrapDev *)This)->real, 2, (const D3DRECT *)r, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
-    return IDirect3DDevice8_DrawPrimitiveUP(((WrapDev *)This)->real, t, n, w ? w : v, stride);
+    UINT n2 = w ? wide_out_prims() : 0;
+    return IDirect3DDevice8_DrawPrimitiveUP(((WrapDev *)This)->real, t, n2 ? n2 : n, w ? w : v, stride);
 }
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitiveUP(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT mn,
                                                                             UINT nv, UINT n, CONST void *idx, D3DFORMAT fmt,

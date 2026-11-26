@@ -118,8 +118,8 @@ game_h` (a size class it already supports); only the real render target is `game
 wide: the projection aspect at the 18 `0x4a3ee8` call sites (Hor+: same vertical FOV), the scene RT texture created at
 the real size (CreateTexture), and a copy-and-remap of every pre-transformed (XYZRHW) `DrawPrimitiveUP` into a
 game-sized target, per quad: full-width fills (no texture / RT / tiny or a few atlas texels stretched) → stretched;
-full-screen pictures → centred with the margins cleared black (`fullbg=stretch` to stretch; per picture in the table:
-`S` stretch, `F` cover); HUD widgets matched by
+full-screen pictures → `fullbg=auto` (default: the table's per-picture `S` stretch / `F` cover / `X` extend, else
+centred with black margins) | `pillar` | `cover` (zoom + crop) | `stretch`; HUD widgets matched by
 the anchor table → pushed toward the edge (`hud=` %); everything else → centred and clipped to the 4:3 column (no
 off-screen layout leaks into the margins; `clip2d=0` off). 3D→2D markers (`0x490d29`) are widened so they stay on
 their actor. The 2D vertex copy is ours; what does change in game memory is render state (the projection matrices,
