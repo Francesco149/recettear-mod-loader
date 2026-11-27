@@ -46,6 +46,7 @@ static void inst_save(lua_State *L)  { build(L, "save"); }
 static void inst_scene(lua_State *L) { build(L, "scene"); }
 static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
+static void inst_party(lua_State *L)  { build(L, "party"); }
 
 void recet_bindings_register(void) {
     static const gb_def D[] = {
@@ -54,6 +55,7 @@ void recet_bindings_register(void) {
         { "scene", "scene id / dialog / mode / stage / loading / pause",                     inst_scene, 1 },
         { "options", "retail's Options values (save header: music / sound / voice / message speed / skip)", inst_options, 1 },
         { "camera", "house camera: eye / target / yaw, mod camera modes in the Button-4 cycle (0x441c3e post, 0x48670f)", inst_camera, 1 },
+        { "party", "Recette: position / facing, hide her billboard + shadow (0x4564d4, 0x45ae17)", inst_party, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

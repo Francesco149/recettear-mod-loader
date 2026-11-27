@@ -86,6 +86,15 @@ function B.scene(mem, sym)
   function C.loading() return (mem.read_i32(0x6a49958) or 0) ~= 0 or (mem.read_i32(0x6a49960) or 0) ~= 0 end
   function C.paused() return C.id() == 9 or (mem.read_i32(0x438b150) or 0) ~= 0 end
   function C.in_cinematic() return C.stage_class() == 1 or C.dialog() end
+  function C.submenu() return mem.read_i32(0x438cc04) end            -- 1 = a table's display menu (over cc08 1)
+  -- the house free roam with control: cc08 1 (shop closed) / 4 (open), no display menu, dialog, pause or cinematic
+  -- stage class.  cc08 0 = the counter's choice list (A at the counter: 1 → 0, counter-move-tables f581) and the
+  -- opening prologue; 10 counter menu, 15..18 / 30 Tear's pages, 2 / 3 / 0x17 table + decor editors.
+  function C.free_roam()
+    local m = C.mode()
+    return C.id() == 1 and (m == 1 or m == 4) and (C.submenu() or 0) == 0 and not C.dialog()
+           and (C.stage_class() or 0) == 0
+  end
   return C
 end
 
@@ -141,6 +150,7 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
 
   local modes, cur = {}, 0                               -- registered mod modes; 0 = retail's own
   local yaw_off, yaw_base, yaw_ours = 0, nil, nil
+  local proj, proj_armed = nil, false                    -- set_projection{…}; armed from the pose post to the 3D pass end
   function C.modes() local t = {} for i, m in ipairs(modes) do t[i] = m.name end return t end
   -- 0 / 2 = retail's; a string = the mod mode in charge (while retail's dword is 2)
   function C.mode() if cur > 0 then return modes[cur].name end return C.retail_mode() end
@@ -148,7 +158,9 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
   function C.active() return cur > 0 and C.house() and mem.read_i32(STAGE_CLASS) == 0 and C.retail_mode() == 2 end
   -- yaw offset (rad) from retail's own yaw target while the mode is active; retail's ease + camera-relative
   -- movement follow it.  Back to retail's value on leave / during cinematics.
-  function C.set_yaw_offset(r) yaw_off = r or 0 end
+  -- snap = also put the yaw itself there (no 0.0628 rad/tick step: mouse look)
+  local yaw_snap = false
+  function C.set_yaw_offset(r, snap) yaw_off = r or 0; yaw_snap = snap and true or false end
   function C.yaw_offset() return yaw_off end
 
   local function call(m, f, ...)
@@ -157,13 +169,13 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
   local function leave()
     if cur == 0 then return end
     local m = modes[cur]; cur = 0
-    yaw_off = 0
+    yaw_off = 0; yaw_snap = false; proj = nil
     if yaw_base and yaw_ours then mem.write_f32(YAW_T, yaw_base) end
     yaw_ours = nil
     call(m, 'on_leave')
   end
   local function enter(i)
-    cur = i; yaw_off = 0
+    cur = i; yaw_off = 0; yaw_snap = false; proj = nil
     call(modes[i], 'on_enter')
     cfg_set('rml.camera_mode', modes[i].name)
   end
@@ -204,6 +216,7 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
       local want = cfg_get('rml.camera_mode')
       if want and want ~= '' then for i, m in ipairs(modes) do if m.name == want then enter(i) end end end
     elseif C.house() then restored = true end
+    if cur > 0 then call(modes[cur], 'on_tick', C.active()) end   -- before the yaw: an offset set now applies this tick
     -- yaw: track retail's own target (anything it writes), steer it by the offset while active
     local t = mem.read_f32(YAW_T)
     if yaw_ours == nil or t ~= yaw_ours then yaw_base = t end
@@ -212,14 +225,34 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
       local tau = 2 * math.pi
       v = v - tau * math.floor((v + math.pi) / tau)        -- keep it in [-π, π)
       mem.write_f32(YAW_T, v); yaw_ours = mem.read_f32(YAW_T)
+      if yaw_snap then mem.write_f32(YAW, yaw_ours) end
     elseif yaw_ours ~= nil then
       if t == yaw_ours then mem.write_f32(YAW_T, yaw_base) end
       yaw_ours = nil
     end
-    if cur > 0 then call(modes[cur], 'on_tick', C.active()) end
+  end
+  -- projection override for the house 3D pass while the mode is active: {hfov = deg (horizontal, at the real aspect) |
+  -- fov = deg (vertical), near = n}; applies to the projections into 0x73de2dc with zn 1.0 (the pose step 0x45bc5b +
+  -- the 3D passes under 0x459dfd: world / characters / effects, far 350 / 2000 / 1100…).  nil = retail's.
+  function C.set_projection(t) proj = t end
+  function C.projection() return proj end
+  local function persp_pre(ctx)
+    if not (proj_armed and proj) then return end
+    local a = ctx.esp
+    if mem.read_u32(a) ~= 0x73de2dc then return end
+    if mem.read_f32(a + 12) ~= 1.0 then return end
+    local asp = mem.read_f32(a + 8) or (4 / 3)
+    if proj.hfov then
+      mem.write_f32(a + 4, 2 * math.atan(math.tan(math.rad(proj.hfov) / 2) / asp))
+    elseif proj.fov then
+      mem.write_f32(a + 4, math.rad(proj.fov))
+    end
+    if proj.near then mem.write_f32(a + 12, proj.near) end
   end
   local function pose_post()
+    proj_armed = false
     if cur == 0 or not C.active() then return end
+    proj_armed = proj ~= nil
     local m = modes[cur]
     if not m.pose then return end
     local e, t = scratch.eye, scratch.target
@@ -255,6 +288,12 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
       end
     end })
     hook.callsite(s_mid, { post = function() if pend then pend = false; take() end end })
+    -- projection override: every PerspectiveFovRH site (after wide.c's aspect, prio -10); disarmed after the 3D pass
+    local np = 0
+    for _, s in ipairs(hook.calls_to(0x4a3ee8)) do if hook.callsite(s, { pre = persp_pre }) then np = np + 1 end end
+    local s_3d = one(0x459dfd, 0x45bbf9, 0x45bc7f)
+    if s_3d then hook.callsite(s_3d, { post = function() proj_armed = false end }) end
+    log_(('[camera] projection sites: %d, 3D pass 0x%x'):format(np, s_3d or 0))
     -- the house 2D pass (0x40c962(3, 1, 0), render only): a mode's draw() goes on top (help box, reticle)
     local nd = 0
     for _, s in ipairs(hook.calls_to(0x40c962)) do
@@ -271,14 +310,73 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
 
   -- add_mode{name, on_enter(), on_leave(), on_tick(active) (each game tick, before the sim), pose(p) → true to apply
   -- (p.eye / p.target {x,y,z} = retail's pose this frame, edit in place; p.yaw, p.R, p.H = retail's yaw / distance /
-  -- height), draw() (house 2D pass, render; mod.ui.native drawing)}.  Order of registration = order in the cycle.
+  -- height), draw() (house 2D pass, render; mod.ui.native drawing), order (cycle position: lower first, default 100;
+  -- ties keep registration order)}.
   function C.add_mode(m)
     assert(type(m) == 'table' and m.name, 'add_mode{name=…}')
     if not install() then return false end
-    modes[#modes + 1] = m
-    log_('[camera] mode added: ' .. m.name .. ' (#' .. #modes .. ')')
+    -- the cycle order: m.order (default 100), then registration order (mods load in folder order)
+    local at = #modes + 1
+    while at > 1 and (modes[at - 1].order or 100) > (m.order or 100) do at = at - 1 end
+    if cur >= at then cur = cur + 1 end
+    table.insert(modes, at, m)
+    log_('[camera] mode added: ' .. m.name .. ' (#' .. at .. ' of ' .. #modes .. ')')
     return true
   end
+  return C
+end
+
+-- ── mod.game.party ── Recette (party slot 0): position, facing, hiding her own billboard + shadow [doc + probe]
+-- (openrecet docs/findings/house-camera-and-modes.md "Party").  Facing 0x56db05c (rad): she walks along (sin f, cos f);
+-- camera-relative movement = pad angle − yaw (pad Up = 0, Right = −π/2), so the camera's forward (−sin yaw, cos yaw)
+-- is facing −yaw.  The octant 0x56dab00 follows the facing every tick.
+-- Sprite: walker 0x4552d0's party loop calls the billboard leaf 0x45a56f at 0x4564d4 (arg0 = 0x56daae8 + 0x2c·slot);
+-- the shadow loop in 0x45aa36 builds each slot's quad at 0x45ae17 (0x40d11b(0x64bd88, colour); ebx = slot) and draws
+-- it with DrawPrimitiveUP(TRIANGLESTRIP, 2, buf, 24).  Sprite top: 0x438cedc[char·0x5058] px × scale/100 × 0.03
+-- (Recette 114 px → 3.42).
+function B.party(mem, sym, hook, log)
+  local C = {}
+  local log_ = log or function() end
+  local POS, FACE, OCT, REC0 = 0x56da1d8, 0x56db05c, 0x56dab00, 0x56daae8
+  function C.pos(slot) local a = POS + 12 * (slot or 0) return { mem.read_f32(a), mem.read_f32(a + 4), mem.read_f32(a + 8) } end
+  function C.facing() return mem.read_f32(FACE) end
+  function C.set_facing(r) mem.write_f32(FACE, r) end
+  function C.octant() return mem.read_i32(OCT) end
+  function C.sprite_top(slot)   -- world units above the feet
+    local idx = mem.read_i32(0x56da1cc + 4 * (slot or 0))
+    if not idx or idx < 0 then return nil end
+    return (mem.read_i32(0x438cedc + 0x5058 * idx) or 0) * ((mem.read_i32(0x438ced8 + 0x5058 * idx) or 100) / 100) * 0.03
+  end
+  local hidden, installed, ok = false, false, false
+  local function install()
+    if installed then return ok end
+    installed = true
+    local function one(target, lo, hi)
+      for _, s in ipairs(hook.calls_to(target)) do if s >= lo and s < hi then return s end end
+    end
+    local s_leaf = one(0x45a56f, 0x4564d4, 0x4564d5)
+    local s_shad = one(0x40d11b, 0x45ae17, 0x45ae18)
+    if not (s_leaf and s_shad) then log_('[party] call sites not found — hide_self off'); return false end
+    hook.callsite(s_leaf, { pre = function(ctx)
+      if hidden and mem.read_u32(ctx.esp) == REC0 then ctx.skip = true end
+    end })
+    hook.callsite(s_shad, { post = function(ctx)
+      if hidden and ctx.ebx == 0 then
+        local b = ctx.edi
+        for i = 0, 3 do for k = 0, 2 do mem.write_f32(b + 24 * i + 4 * k, 0) end end   -- a degenerate strip
+      end
+    end })
+    ok = true
+    log_(('[party] hide_self sites: leaf 0x%x, shadow 0x%x'):format(s_leaf, s_shad))
+    return true
+  end
+  -- render only: her billboard + floor shadow are skipped while on (what she does in the sim is untouched)
+  function C.hide_self(on)
+    if on and not install() then return false end
+    hidden = on and true or false
+    return true
+  end
+  function C.hidden() return hidden end
   return C
 end
 
