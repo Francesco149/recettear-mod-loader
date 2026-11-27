@@ -37,7 +37,8 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 ## Next: finish S12 (launcher + release built; showcase in a parallel session; the FIRST push only when asked)
 
 - Built (SESSIONS "S12"): `launcher/`, `loader.toml`, `tools/release.py`, `tools/win_launcher.py`; [M] `tools/registry/`.
-- Left: owner looks at the launcher's windows (`C:\rml-release\recettear-launcher.exe` on cutestation, below); a save
+- Left: owner looks at the launcher's windows (`C:\rml-release\recettear-launcher.exe` on cutestation: it picks up
+  `C:\rml-play`; Browse has nothing to fetch until the mods repo is pushed — Installed / Loader settings / Launch work); a save
   made with every mod on loads in the vanilla exe; at push time: tag `<id>-<version>` per mod in [M] (the registry's
   URLs point at those tags), a GitHub release with `build/dist/*.zip`; then S9.
 - Releasing a mod: bump `mod.toml` version, add its `tools/registry/notes.json` entry, `tools/registry/registry.py`, tag.

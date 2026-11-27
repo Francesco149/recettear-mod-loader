@@ -47,6 +47,9 @@ is research-heavy and last among the graphics items because nothing else depends
   registry, installed display / first-person / free-camera / unlock-menu / wardrobe (12 files, hashes verified),
   installed the proxy, launched; rml.log: 5 × `mod ok`, borderless 1920×1080 fill, 144 Hz recording; `save.dat` sha256
   unchanged; game dir = the vanilla files + d3d8.dll + mods\ + rml_*.
+- All render-only mods at once: `rml det market-buy-display --end-at 1640 --mods display,free-camera,wardrobe,dashboard`
+  IDENTICAL. With unlock-menu added (declared `render_only = false`): 12 dwords differ, all title-menu state
+  (`0x9643358..`, `0x9643510`, `0x9643540`, `0x5d1bb4`), RNG equal.
 - Open: the launcher's windows looked at by the owner (it has only run headless), vanilla save round trip from a
   modded save, tags + the first push (owner), README showcase ([M], parallel session).
 
