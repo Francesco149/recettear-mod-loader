@@ -173,3 +173,37 @@ Exposed as `mod.sym` (`tools/symgen.py` → `core/gen/recet_syms.c`: the functio
 `../openrecet/tools/drive/vars.json` — 300+ named globals (scene `0x438b1c0`, dlg, pause, stage, day,
 gold, merchant level, options, actors table `0x76b970 + i·0xba4`, …), most probe-validated. The binding
 generator (S2) imports it.
+
+## World bindings (S11 — `core/lua/world.lua`)
+
+Sources: openrecet `item-table.md`, `customer-service-haggle-RE.md`, `merchant-guild-RE.md`, `encyclopedia-RE.md`,
+`news-daily-RE.md`, `audio-backend.md`, `bosses/combat-core.md`, `tools/save_arena_map.json`, port `src/`. Bank = the
+working bank `0x44e3798 + slot·0x2dfc8`, `Bd X` = its dword X. Tags: [probe] = read live in S11's tests on a probe
+scenario; [port] = ported / golden-checked in openrecet, read here without a dedicated probe.
+
+- **Items** [probe]: records `0x95d37d0 + slot·0x2cc` (count `0x5c80ac` = 571): +4 price, +8..14 atk / def / matk / mdef,
+  +0x20 rank, +0x28 attr mask, +0x34 id, +0x38 category (id / 100), +0x4a name, +0x8a plural, +0xca / +0x1ca description
+  lines; id → slot `0x4681f6` (pure). Category names `0x963e5f8 + c·0x20`. **Handle** (storage / bag / grid) =
+  `id << 6 | flags`: low nibble +N (printed `"%s+%d"` for any item), bit 4 unappraised (shown as the `???` record above,
+  `0x46b5d1`), bit 5 an adventurer's own gear.
+- **Storage** `Bd 6..` (count `Bd 0xaec6`), bag `0x438b5ec` (size `0x5c5a98`); **display grid** `Bd 0x4e26` (15 × 20
+  cells); tables `0x438bfb4`, tier `Bd 0xb378`, vending `Bd 0xb1d4 + t` [probe].
+- **Customers** [probe, buy-35pct-accept]: id `0x730b56c`, kind `0x730b5a8`, state `0x730b534` (kinds 0 / 2: 1 line,
+  2 greeting, 3 pick, 6 price, 15 decide, 7 accept, 8 pushback, 9 walk-out; other kinds number their own machines),
+  item `0x730b5a4`, ask `0x5c6bb8`, base `0x5c6bc0`, offer `0x730b574`, target `0x730b588`, round `0x730b584`;
+  records `0x6a5ea90 + id·0x2c670` (+4 name: Louie 2, Guildmaster 11, Old Man 15); closeness `Bd 0xb484 + id`;
+  grade `0x460672` (reads globals only).
+- **Dialogue** [probe, intro-dialogue-lines]: the line on screen = rows `0x73652b8 + r·0x100` from `0x73a6a38`, count
+  `0x73a6bd0` (only while `0x438b1c8` ≠ 0); portrait `0x73a3e10`; script id `0x5c7a2c / 30`; start `0x44ba2c (g, n, mode)`.
+- **Audio** [probe: bgm]: current BGM `0x5d1960`, swap `0x499200 (track)`, files `0x5d190c[21]`; SE request `0x499519 (res)`,
+  voice slot `0x49933c (path)`, fade-out `0x499538 (d)` [port].
+- **Guild** [probe, guild-sell-expansion]: mode `0x9642c00` (no 3), cursor `0x9642c04`, options `0x9640624[0x5cfab4]`
+  (types 0 Buy 1 Sell 2 Talk 3 Fusion 4 Leave 6 Expansion), expansion cost `0x5cfad4[tier]`.
+- **Encyclopedia** [probe, pause-encyclopedia]: seen flags at bank `+0x279d8 + r·0x48`, `+7 + subindex` (not +8;
+  openrecet encyclopedia-RE.md fixed); completion `0x964c420 / 0x9643688` (set by the page's setup).
+- **News** [probe]: active `bank + 0x275c8 + i·0xc` (+0 item, +4 id, +8 trend i8, +9 days), headlines
+  `bank + 0x2a6c4 + r·0x100` (count `Bd 0xa9b0`), booms `bank + 0x2dde4`, trend `0x4361b2 (handle)` — **writes the
+  debug-text screen** (`0x451874`, render scratch).
+- **Calendar** [probe]: day `Bd 0xb0fb`, time `Bd 0xb0fc`, payment day `Bd 0xb0fa`, EXP `Bd 0xb0fd..ff`, level `Bd 0xb100`.
+- **Actors** [probe, dungeon0-wipe]: `0x76b970 + i·0xba4`, 128: +0x3f0..f8 pos, +0x420 yaw, +0x424 type, +0x428 use,
+  +0x42c / 434 HP / max, +0xa54 AI state, +0xae0 level.

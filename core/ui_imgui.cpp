@@ -189,9 +189,10 @@ static int l_progress(lua_State *L) {
     if (g_cur) { ImGui::ProgressBar(f, ImVec2(-1, 0), t); if (t) line(t); }
     return 0;
 }
-static int l_tree(lua_State *L) {               // tree(label, fn) — a collapsible node (closed by default)
+static int l_tree(lua_State *L) {               // tree(label, fn [, open]) — a collapsible node (open = its first state)
     const char *s = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (g_cur && lua_toboolean(L, 3)) ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
     if (g_cur && ImGui::TreeNode(s)) {
         lua_pushvalue(L, 2);
         int e = lua_pcall(L, 0, 0, 0);

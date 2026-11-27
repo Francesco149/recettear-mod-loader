@@ -134,3 +134,19 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   **shown step** (the moment on screen per present: must be one period, sd ≈ 0 — the smoothness number, S10.2);
   `--modcfg mod.k=v` seeds rml_mods.cfg (e.g. `display.fps=60 display.display=exclusive` → the stock 60 Hz switch).
 - Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.
+
+## Commands (S11)
+
+Each binding file runs beside a probe scenario's replay (start the test right after `up`: it watches from the first
+ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
+- `rml up R --movie market-buy-display --cut 1640` + `tests/lua/world_static.lua` (26: items, inventory, shop, news,
+  calendar, customer records, audio names, binding list) — and `--mods dashboard` + `tests/lua/dashboard.lua` (6).
+- `--movie buy-35pct-accept` + `world_haggle.lua` (9: the Guildmaster's Taiyaki sale, ask / base / target, gold,
+  BGM, `play_bgm`, `override`).
+- `--movie guild-sell-expansion` + `world_guild.lua` (7: modes, options, sale, expansion, tier).
+- `--movie dungeon0-wipe` + `world_dungeon.lua` (6: scripts, floor, actors, leader, BGM).
+- `--movie intro-dialogue-lines` + `world_dialog.lua` (4: lines on screen; it presses A after the movie's f320).
+- `--movie pause-encyclopedia --end-at 1990` + `world_enc.lua` (6: page, completion, seen flags = page count).
+- Any scene + `tests/lua/ui_imgui.lua` (14: mod.ui panels / windows).
+- `tests/mods/w_probe` logs every binding's view on change (`[w]` lines in rml.log) — what a new scenario shows.
+- Reads are render-only: `rml det market-buy-display --end-at 1640 --mods w_probe` IDENTICAL.

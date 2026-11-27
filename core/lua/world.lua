@@ -1,0 +1,434 @@
+-- core/lua/world.lua — mod.game breadth (S11): items, inventory, shop, customers, dialog, audio, guild,
+-- encyclopedia, news, calendar, dungeon, actors.  Embedded into d3d8.dll beside game.lua; core/recet_bindings.c
+-- merges these builders into the same registry (each a togglable binding).
+-- Every address: docs/ENGINE-MAP.md "World bindings (S11)" → ../openrecet findings (evidence tags there).
+-- Reads only, unless a function says it acts (audio.play_*, dialog.start, …: those change the sim; render_only
+-- mods must not call them).
+local B = {}
+local ffi = require('ffi')
+local bit = require('bit')
+local FN_I_I = ffi.typeof('int (__cdecl *)(int)')
+local FN_I_V = ffi.typeof('int (__cdecl *)(void)')
+local FN_I_S = ffi.typeof('int (__cdecl *)(const char *)')
+local FN_I_III = ffi.typeof('int (__cdecl *)(int, int, int)')
+
+local STRIDE = 0x2dfc8
+local function bank(mem) return 0x44e3798 + (mem.read_i32(0x438b1e0) or 0) * STRIDE end
+local function bd(mem, d) return mem.read_i32(bank(mem) + 4 * d) end
+
+-- ── item records: 0x95d37d0 + slot * 0x2cc (openrecet item-table.md; live-read S11) ──
+local IREC, ISTRIDE, ICOUNT = 0x95d37d0, 0x2cc, 0x5c80ac
+local function lookup_slot(id) return ffi.cast(FN_I_I, 0x4681f6)(id) end      -- id → slot, -1 = none (pure)
+local function record(mem, slot)
+  if not slot or slot < 0 or slot >= (mem.read_i32(ICOUNT) or 0) then return nil end
+  local b = IREC + slot * ISTRIDE
+  if (mem.read_i32(b) or 0) == 0 then return nil end
+  local st = {}
+  for k = 0, 8 do st[k + 1] = mem.read_u8(b + 0x40 + k) end
+  return { slot = slot, id = mem.read_i32(b + 0x34), category = mem.read_i32(b + 0x38), sub = mem.read_i32(b + 0x3c),
+           price = mem.read_i32(b + 4), atk = mem.read_i32(b + 8), def = mem.read_i32(b + 12), matk = mem.read_i32(b + 16),
+           mdef = mem.read_i32(b + 20), audience = mem.read_u32(b + 0x18), rank = mem.read_i32(b + 0x20),
+           attr = mem.read_u32(b + 0x28), equip = mem.read_i32(b + 0x2c), stock = st,
+           name = mem.read_cstr(b + 0x4a, 64), plural = mem.read_cstr(b + 0x8a, 64),
+           desc = { mem.read_cstr(b + 0xca, 256), mem.read_cstr(b + 0x1ca, 256) } }
+end
+-- bag / storage / grid value: id << 6 | flags; low nibble = "+N" (fusion / quality), bit 4 = unappraised (shown as
+-- the "???" record above it, no +N: 0x46b5d1), bit 5 = an adventurer's own gear
+local function handle(h)
+  if not h or h < 0 then return nil end
+  return { id = bit.rshift(h, 6), plus = bit.band(h, 0xf), unappraised = bit.band(h, 0x10) ~= 0,
+           own = bit.band(h, 0x20) ~= 0, raw = h }
+end
+
+function B.items(mem)
+  local I = {}
+  I.REC, I.STRIDE = IREC, ISTRIDE
+  function I.count() return mem.read_i32(ICOUNT) end
+  function I.record(slot) return record(mem, slot) end
+  function I.slot(id) local s = lookup_slot(id) return s >= 0 and s or nil end
+  function I.get(id) return record(mem, I.slot(id)) end
+  I.handle = handle
+  function I.make(id, plus) return bit.bor(bit.lshift(id, 6), plus or 0) end
+  function I.name(h)              -- as retail prints a handle: "Steel Sword+2" ("%s+%d"), unappraised = its "???" record
+    local d = handle(h); if not d then return nil end
+    local s = I.slot(d.id); if not s then return nil end
+    if d.unappraised then
+      while s > 0 and mem.read_i32(IREC + s * ISTRIDE + 4) ~= -1 do s = s - 1 end
+      return mem.read_cstr(IREC + s * ISTRIDE + 0x4a, 64)
+    end
+    local n = mem.read_cstr(IREC + s * ISTRIDE + 0x4a, 64)
+    return d.plus > 0 and ('%s+%d'):format(n, d.plus) or n
+  end
+  function I.find(pat)            -- ids whose name matches a Lua pattern (case-insensitive)
+    local t, p = {}, pat:lower()
+    for s = 0, (I.count() or 0) - 1 do
+      local b = IREC + s * ISTRIDE
+      if (mem.read_i32(b) or 0) ~= 0 then
+        local n = mem.read_cstr(b + 0x4a, 64) or ''
+        if n:lower():find(p) then t[#t + 1] = mem.read_i32(b + 0x34) end
+      end
+    end
+    return t
+  end
+  function I.category_name(c) return mem.read_cstr(0x963e5f8 + c * 0x20, 32) end
+  function I.category_tag(c) return mem.read_cstr(0x963c5f8 + c * 0x20, 32) end
+  return I
+end
+
+local function hlist(mem, t)       -- handles → {handle, id, plus, name}
+  local out = {}
+  for i, h in ipairs(t) do
+    local d = handle(h)
+    if d then
+      local s = lookup_slot(d.id)
+      d.name = s >= 0 and mem.read_cstr(IREC + s * ISTRIDE + 0x4a, 64) or nil
+      d.index = i - 1
+      out[#out + 1] = d
+    end
+  end
+  return out
+end
+
+-- ── inventory: storage (bank dwords 6..), the dungeon bag (0x438b5ec) ──
+function B.inventory(mem)
+  local V = {}
+  function V.count() return bd(mem, 0xaec6) end                 -- storage: first empty slot (recomputed on load)
+  function V.raw(i) return bd(mem, 6 + i) end
+  function V.storage()
+    local t = {}
+    for i = 0, (V.count() or 0) - 1 do t[#t + 1] = bd(mem, 6 + i) end
+    return hlist(mem, t)
+  end
+  function V.bag_size() return mem.read_i32(0x5c5a98) end      -- 20 / 25 / 30 / 35 by merchant level
+  function V.bag()
+    local t = {}
+    for i = 0, (V.bag_size() or 0) - 1 do
+      local h = mem.read_i32(0x438b5ec + 4 * i)
+      if h and h > 0 then t[#t + 1] = h end
+    end
+    return hlist(mem, t)
+  end
+  function V.has(id)               -- copies of item id in storage
+    local n = 0
+    for i = 0, (V.count() or 0) - 1 do
+      local h = bd(mem, 6 + i)
+      if h and h >= 0 and bit.rshift(h, 6) == id then n = n + 1 end
+    end
+    return n
+  end
+  return V
+end
+
+-- ── shop: display grid, tables, vending, today's sales ──
+function B.shop(mem)
+  local S = {}
+  S.ROWS, S.COLS = 15, 20
+  function S.grid()                -- items on the tables: {cell, row, col, handle, id, plus, name}
+    local t, cells = {}, {}
+    for c = 0, 299 do
+      local h = bd(mem, 0x4e26 + c)
+      if h and h ~= -1 then t[#t + 1] = h; cells[#t] = c end
+    end
+    local out = hlist(mem, t)
+    for i, d in ipairs(out) do d.cell = cells[d.index + 1]; d.row = math.floor(d.cell / 20); d.col = d.cell % 20; d.index = nil end
+    return out
+  end
+  function S.cell(row, col) return bd(mem, 0x4e26 + row * 20 + col) end
+  function S.tables() return mem.read_i32(0x438bfb4) end      -- 3 / 4 / 6 / 10 by tier
+  function S.tier() return bd(mem, 0xb378) end                -- shop size 0..3 (guild expansions)
+  function S.table_kind() return bd(mem, 0xb37c) end          -- counter item id − 5301 (0 Wooden, 1 Legendary, 3 Barrel)
+  function S.table_origin(t) return bd(mem, 0xb384 + 2 * t), bd(mem, 0xb385 + 2 * t) end
+  function S.vending(t)            -- nil = an ordinary table; else {item, stock = {handle | -1 × 6}}
+    local h = bd(mem, 0xb1d4 + t)
+    if not h or h == 0 then return nil end
+    local st = {}
+    for k = 0, 5 do st[k + 1] = bd(mem, 0xb1e8 + 20 * t + k) end
+    return { item = h, stock = st }
+  end
+  function S.today(k)              -- k = 'sold' | 'bought' | 'found': today's list (raw dwords)
+    local i = ({ sold = 0, bought = 1, found = 2 })[k or 'sold']
+    local t = {}
+    for j = 0, math.min(bd(mem, 0xb0f3 + i) or 0, 100) - 1 do t[#t + 1] = bd(mem, 0xafc7 + 100 * i + j) end
+    return t
+  end
+  function S.open() return (mem.read_i32(0x438cc08) or 0) == 4 end
+  return S
+end
+
+-- ── customers + haggle (0x730b5xx machine; openrecet customer-service-haggle-RE.md) ──
+local CREC, CSTRIDE = 0x6a5ea90, 0x2c670
+-- state names: kinds 0 (sell to you) and 2 (buy) — FUN_004658ab + probe buy-35pct-accept; other kinds number their own machines (raw `state`)
+local STATES = { [0] = 'idle', [1] = 'greeting_line', [2] = 'greeting', [3] = 'pick', [6] = 'price', [7] = 'accept', [8] = 'pushback',
+                 [9] = 'walk_out', [15] = 'decide' }
+local KINDS = { [0] = 'sell_to_you', [1] = 'request', [2] = 'buy', [3] = 'order', [4] = 'order_back', [5] = 'order_late' }
+function B.customers(mem)
+  local C = {}
+  C.STATES, C.KINDS = STATES, KINDS
+  function C.record(id)
+    if not id or id < 0 or id >= 50 then return nil end
+    local b = CREC + id * CSTRIDE
+    return { id = id, name = mem.read_cstr(b + 4, 0x20), gullibility = mem.read_i32(b + 0x51bc),
+             budget_lo = mem.read_i32(b + 0x51d0), budget_hi = mem.read_i32(b + 0x51d4),
+             initial_pct = mem.read_i32(b + 0x51c8) }
+  end
+  function C.closeness(id)         -- bank dword 0xb484 + id: low i16 = closeness ×10, high = loyalty level 0..8
+    local v = bd(mem, 0xb484 + id) or 0
+    local lo = bit.band(v, 0xffff); if lo >= 0x8000 then lo = lo - 0x10000 end
+    return lo / 10, bit.rshift(bit.band(v, 0x7fff0000), 16)
+  end
+  function C.state() return mem.read_i32(0x730b534) end
+  function C.active() local s = C.state() return s ~= nil and s ~= 0 and (mem.read_i32(0x438cc08) or 0) == 4 end
+  function C.current()             -- the customer in service (nil = none)
+    local st = C.state()
+    if not st or st == 0 then return nil end
+    local id = mem.read_i32(0x730b56c)
+    local r = C.record(id) or {}
+    local kind = mem.read_i32(0x730b5a8)
+    local w = mem.read_i32(0x730b5a4)
+    local wd = handle(w)
+    local wname
+    if wd then local s = lookup_slot(wd.id) if s >= 0 then wname = mem.read_cstr(IREC + s * ISTRIDE + 0x4a, 64) end end
+    return { id = id, name = r.name, state = st, state_name = (kind == 0 or kind == 2) and STATES[st] or nil, kind = kind,
+             kind_name = KINDS[kind] or tostring(kind), item = w, item_name = wname,
+             ask = mem.read_i32(0x5c6bb8), base = mem.read_i32(0x5c6bc0), unit = mem.read_i32(0x5c6bbc),
+             qty = mem.read_i32(0x5c6bc4), offer = mem.read_i32(0x730b574), target = mem.read_i32(0x730b588),
+             work = mem.read_i32(0x730b57c), floor = mem.read_i32(0x730b580), round = mem.read_i32(0x730b584),
+             patience = mem.read_i32(0x730b590), cursor = mem.read_i32(0x730b560),
+             line = mem.read_cstr(0x730b31c, 256) }
+  end
+  -- retail's own grade of the ask in the price box against the customer's reference: 1 accept (±0.5 %),
+  -- 2 counter (±5 %), 0 reject (0x460672 reads globals only)
+  function C.grade() return ffi.cast(FN_I_V, 0x460672)() end
+  function C.served() return mem.read_i32(0x730b528) end
+  function C.queue()               -- today's visits: {customer, orderee, kind, item, days, qty}
+    local t = {}
+    for i = 0, math.min(mem.read_i32(0x730ac98) or 0, 64) - 1 do
+      local b = 0x730aca0 + i * 24
+      t[#t + 1] = { customer = mem.read_i32(b), orderee = mem.read_i32(b + 4), kind = mem.read_i32(b + 8),
+                    item = mem.read_i32(b + 12), days = mem.read_i32(b + 16), qty = mem.read_i32(b + 20) }
+    end
+    return t
+  end
+  function C.eligible()
+    local t = {}
+    for i = 0, 19 do local v = mem.read_i32(0x6a5d450 + 4 * i) if not v or v == -2 then break end t[#t + 1] = v end
+    return t
+  end
+  return C
+end
+
+-- ── dialog / event scripts (iv/iv%d_%d.ivt; openrecet scene1_dialogue*) ──
+function B.dialog(mem)
+  local D = {}
+  function D.state() return mem.read_i32(0x438b1c8) end       -- 0 none, 2 loading, 1 running
+  function D.active() return (D.state() or 0) ~= 0 end
+  function D.script() return mem.read_i32(0x5c7a2c), mem.read_i32(0x5c7a30) end   -- group, number (current / last)
+  function D.row(r) return mem.read_cstr(0x73652b8 + r * 0x100, 256) end
+  function D.rows() return mem.read_i32(0x73a6bd0) end        -- rows of the current line (from 0x73a6a38)
+  function D.line()                -- the line on screen: {first_row, rows = {…}, revealed, speaker, portrait} or nil
+    local f = mem.read_i32(0x73a6a38)
+    if not D.active() or not f or f < 0 then return nil end
+    local t = {}
+    for r = f, f + math.min(D.rows() or 0, 8) - 1 do t[#t + 1] = D.row(r) or '' end
+    return { first_row = f, rows = t, revealed = (mem.read_i32(0x73a3e04) or 0) ~= 0,
+             reveal = mem.read_i32(0x73a3e00), speaker = mem.read_i32(0x73a6da0), portrait = mem.read_i32(0x73a3e10) }
+  end
+  function D.bubble()              -- the speech bubble over an actor (up to 4 lines)
+    local n = mem.read_i32(0x648244) or 0
+    if n <= 0 then return nil end
+    local t = {}
+    for i = 0, math.min(n, 4) - 1 do t[#t + 1] = mem.read_cstr(0x647e24 + i * 256, 256) end
+    return t
+  end
+  -- acts: start event script group/num (retail no-ops while another runs); changes the sim
+  function D.start(group, num, mode) return ffi.cast(FN_I_III, 0x44ba2c)(group, num, mode or 0) end
+  return D
+end
+
+-- ── audio (DirectMusic 8; openrecet audio-backend.md) ──
+local TRACKS = { [0] = 'title', 'town', 'sougen', 'cave', 'forest', 'ruins', 'boss', 'over', 'open', 'close',
+                 [11] = 'fanfare', [13] = 'clear', [15] = 'rival', [17] = 'lastd', [18] = 'fever', [20] = 'water' }
+function B.audio(mem, sym, hook, log)
+  local A = {}
+  A.TRACKS = TRACKS
+  function A.bgm() return mem.read_i32(0x5d1960) end           -- the playing track (-1 none)
+  function A.bgm_name(t) return TRACKS[t or A.bgm()] end
+  function A.bgm_file(t)
+    local p = mem.read_u32(0x5d190c + 4 * t)
+    return p and p ~= 0 and mem.read_cstr(p, 128) or nil
+  end
+  -- acts: swap the BGM now (0..20, -2 stop).  Retail's selector (sim_b 0x49966a) asks for its own track again on
+  -- the next tick (measured S11: play_bgm(3) → 9 a tick later), so a lasting change is `override`.
+  function A.play_bgm(t) return ffi.cast(FN_I_I, 0x499200)(t) end
+  -- override(track | nil): every BGM swap retail asks for (0x499200, the selector included) plays `track` instead;
+  -- nil = retail's own pick again (the next swap call).  A Tier-2 hook, installed on first use.
+  local ov, hooked
+  function A.override(t)
+    if t ~= nil and not hooked then
+      hooked = hook.typed(0x499200, 'int __cdecl (int)', { pre = function(ctx) if ov ~= nil then ctx.args[1] = ov end end })
+      if not hooked then return false end
+      log('[audio] bgm override hook on 0x499200')
+    end
+    ov = t
+    if t ~= nil then ffi.cast(FN_I_I, 0x499200)(t) end
+    return true
+  end
+  function A.overridden() return ov end
+  function A.play_se(res) return ffi.cast(FN_I_I, 0x499519)(res) end   -- an SE by resource id (0x143 confirm, 0x146 cursor, 333 sale): played by sim_b
+  function A.play_file(path) return ffi.cast(FN_I_S, 0x49933c)(path) ~= 0 end   -- the voice slot (one at a time)
+  function A.fade_out(d) return ffi.cast(FN_I_I, 0x499538)(d) end
+  function A.volumes() return { music = mem.read_i32(0x56e5778), sound = mem.read_i32(0x56e5774), voice = mem.read_i32(0x56e577c) } end
+  return A
+end
+
+-- ── Merchants' Guild / Market (scene 6; openrecet merchant-guild-RE.md) ──
+-- no mode 3 (never set: probe guild-sell-expansion); Buy and Sell share list 0 → quantity 8
+local GMODES = { [0] = 'list', [1] = 'main', [2] = 'talk', [4] = 'expansion', [5] = 'fusion_confirm', [6] = 'result', [8] = 'quantity' }
+function B.guild(mem)
+  local G = {}
+  G.MODES = GMODES
+  function G.here() return (mem.read_i32(0x438b1c0) or 0) == 6 end
+  function G.market() return (mem.read_i32(0x963c5f0) or 0) ~= 0 end   -- 0 guild, 1 market
+  function G.mode() return mem.read_i32(0x9642c00) end
+  function G.mode_name() return GMODES[G.mode()] end
+  function G.cursor() return mem.read_i32(0x9642c04) end
+  function G.list_cursor() return mem.read_i32(0x9642c10), mem.read_i32(0x9642c0c) end    -- cursor, scroll
+  function G.fusion_cursor() return mem.read_i32(0x9642c30), mem.read_i32(0x9642c34) end
+  function G.quantity() return { qty = mem.read_i32(0x9642c5c), unit = mem.read_i32(0x9642c60), item = mem.read_i32(0x9642c58), max = mem.read_i32(0x5cfae4) } end
+  function G.stock(slot)           -- guild stock by item slot: count, timer (bank +0x295f8, i16 × 2)
+    local b = bank(mem) + 0x295f8 + 4 * slot
+    return mem.read_i16(b), mem.read_i16(b + 2)
+  end
+  function G.expansion_cost(tier) return mem.read_i32(0x5cfad4 + 4 * tier) end
+  function G.recipes() return mem.read_i32(0x9642bf4) end
+  G.OPTIONS = { [0] = 'buy', 'sell', 'talk', 'fusion', 'leave', [6] = 'expansion' }
+  function G.options()             -- the main list as shown: option types (0x9640624, count 0x5cfab4)
+    local t = {}
+    for i = 0, math.min(mem.read_i32(0x5cfab4) or 0, 16) - 1 do t[#t + 1] = mem.read_i32(0x9640624 + 4 * i) end
+    return t
+  end
+  return G
+end
+
+-- ── encyclopedia (pause / title; openrecet encyclopedia-RE.md, probes/pause-encyclopedia.md) ──
+function B.encyclopedia(mem)
+  local E = {}
+  function E.open() return (mem.read_i32(0x9643690) or 0) > 0 and (mem.read_i32(0x964c42c) or 0) > 0 end
+  function E.cursor() return { category = mem.read_i32(0x964c428), row = mem.read_i32(0x964c410), col = mem.read_i32(0x964c430),
+                               top = mem.read_i32(0x9646640), rows = mem.read_i32(0x9643690), detail = mem.read_i32(0x964c434) ~= 0 } end
+  function E.categories() return mem.read_i32(0x964c42c) end
+  function E.completion() return mem.read_i32(0x964c420), mem.read_i32(0x9643688) end   -- seen, total (set by the page's setup)
+  -- persistent seen flags: bank +0x279d8 + r * 0x48 {category key, count, flags by subindex}
+  function E.seen(id)
+    local b0 = bank(mem) + 0x279d8
+    local cat, sub = math.floor(id / 100), id % 100
+    for r = 0, 99 do
+      local b = b0 + r * 0x48
+      if mem.read_i32(b) == cat then return (mem.read_u8(b + 7 + sub) or 0) ~= 0 end   -- +7 + sub (S11 probe: items 1..3 = bytes +8..+10)
+    end
+    return false
+  end
+  return E
+end
+
+-- ── news (Tear's News Summary; openrecet news-daily-RE.md) ──
+function B.news(mem)
+  local N = {}
+  function N.definition(id)
+    if not id or id <= 0 or id > (mem.read_i32(0x6a46f88) or 0) then return nil end
+    local b = 0x56e0e00 + (id - 1) * 0xbc
+    return { id = id, body = mem.read_cstr(b, 128), category = mem.read_i32(b + 0xa0), item = mem.read_i32(b + 0xa4),
+             attr = mem.read_u32(b + 0x9c), rate = mem.read_i32(b + 0x90) }
+  end
+  function N.active()              -- today's news: {item (-1 = a category / attribute), id, trend (-2..2, 100 generic), days, body}
+    local t, b0 = {}, bank(mem) + 0x275c8
+    for i = 0, 19 do
+      local b = b0 + i * 12
+      local id = mem.read_i32(b + 4)
+      if id and id > 0 then
+        local d = N.definition(id)
+        t[#t + 1] = { item = mem.read_i32(b), id = id, trend = mem.read_i8(b + 8), days = mem.read_u8(b + 9),
+                      body = d and d.body }
+      end
+    end
+    return t
+  end
+  function N.headlines()           -- the summary rows as Tear shows them
+    local t, b = {}, bank(mem)
+    for r = 0, math.min(bd(mem, 0xa9b0) or 0, 64) - 1 do
+      t[#t + 1] = (mem.read_cstr(b + 0x2a6c4 + r * 0x100, 256) or ''):gsub('%s+$', '')
+    end
+    return t
+  end
+  function N.booms()               -- {item, ttl} pairs (bank +0x2dde4)
+    local t, b = {}, bank(mem) + 0x2dde4
+    for i = 0, 19 do
+      local id = mem.read_i16(b + 4 * i)
+      if id and id > 0 then t[#t + 1] = { item = id, ttl = mem.read_i16(b + 4 * i + 2) } end
+    end
+    return t
+  end
+  -- retail's trend for a handle: -2..1 (0x4361b2; it also writes the debug-text screen = render scratch)
+  function N.trend(h) return ffi.cast(FN_I_I, 0x4361b2)(h) end
+  return N
+end
+
+-- ── calendar, debt, merchant level (bank dwords 0xb0f6..0xb100, 0xb759) ──
+function B.calendar(mem)
+  local K = {}
+  K.TIMES = { [0] = 'morning', 'noon', 'afternoon', 'evening', 'night' }
+  function K.day() return bd(mem, 0xb0fb) end                  -- 0-based (the HUD shows +1)
+  function K.time() return bd(mem, 0xb0fc) end                 -- 0 morning .. 3 evening; 4 ends the day
+  function K.game_mode() return bd(mem, 0xb759) end
+  function K.payment_day() return bd(mem, 0xb0fa) end          -- the next payment day (cached)
+  -- story mode's payment due by payment day (0x48d997): survival / endless use a weekly table → nil here
+  function K.payment_due(pday)
+    pday = pday or K.payment_day()
+    if not pday then return nil end
+    if pday <= 8 then return 10000 elseif pday <= 15 then return 30000 elseif pday <= 22 then return 80000
+    elseif pday <= 29 then return 200000 else return 500000 end
+  end
+  function K.gold() return bd(mem, 3) end
+  function K.day_start_gold() return bd(mem, 0xb0f6) end
+  function K.score() return bd(mem, 0xb0f7), bd(mem, 0xb0f8) end   -- total, today
+  function K.level() return bd(mem, 0xb100) end                -- merchant level, 0-based
+  function K.exp() return { exp = bd(mem, 0xb0fd), from = bd(mem, 0xb0fe), to = bd(mem, 0xb0ff) } end
+  return K
+end
+
+-- ── dungeon (openrecet tools/drive/vars.json; bosses/combat-core.md) ──
+function B.dungeon(mem)
+  local G = {}
+  function G.here() return (mem.read_i32(0x438b4dc) or 0) >= 4 and (mem.read_i32(0x438b1c0) or 0) == 1 end
+  function G.id() return mem.read_i32(0x438b4c8) end
+  function G.floor() return mem.read_i32(0x438b4cc) end        -- 0-based (HUD +1)
+  function G.leader() return { hp = mem.read_f32(0x56db0bc), sp = mem.read_f32(0x56db0c0), atk = mem.read_i32(0x56db0ac),
+                               def = mem.read_i32(0x56db0b0) } end
+  function G.exit_cell() return mem.read_i32(0x438b43c), mem.read_i32(0x438b440) end
+  function G.portal() return mem.read_i32(0x438be9c), mem.read_i32(0x438bea8) == 1 end   -- prompt up, a return portal
+  function G.control() return mem.read_i32(0x438b8b0) == -1 end
+  return G
+end
+
+-- ── actors: the dungeon actor table 0x76b970 + i * 0xba4, 128 records (combat-core.md) ──
+function B.actors(mem)
+  local A = {}
+  A.BASE, A.STRIDE, A.MAX = 0x76b970, 0xba4, 128
+  function A.get(i)
+    local b = A.BASE + i * A.STRIDE
+    local use = mem.read_i32(b + 0x428)
+    if not use or use == 0 then return nil end
+    return { index = i, type = mem.read_i32(b + 0x424), state = use, x = mem.read_f32(b + 0x3f0), y = mem.read_f32(b + 0x3f4),
+             z = mem.read_f32(b + 0x3f8), yaw = mem.read_f32(b + 0x420), hp = mem.read_f32(b + 0x42c),
+             max_hp = mem.read_f32(b + 0x434), level = mem.read_i32(b + 0xae0), ai = mem.read_i32(b + 0xa54),
+             age = mem.read_i32(b + 0x398) }
+  end
+  function A.list()
+    local t = {}
+    for i = 0, A.MAX - 1 do local a = A.get(i) if a then t[#t + 1] = a end end
+    return t
+  end
+  return A
+end
+
+return B

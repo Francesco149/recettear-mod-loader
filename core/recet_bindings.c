@@ -15,6 +15,7 @@
 #include "lauxlib.h"
 
 extern const char rml_lua_game[];
+extern const char rml_lua_world[];   // S11 breadth: merged into the same builder table
 static int g_builders = LUA_NOREF;
 
 // builders get (mem, sym, hook, log, cfg_get, cfg_set): the camera binding installs call-site hooks and keeps
@@ -33,6 +34,14 @@ static void build(lua_State *L, const char *id) {
             ml_log("[game] game.lua failed: %s", lua_tostring(L, -1));
             lua_pop(L, 1); lua_newtable(L); return;
         }
+        if (luaL_loadbuffer(L, rml_lua_world, strlen(rml_lua_world), "=world.lua") != 0 || lua_pcall(L, 0, 1, 0) != 0) {
+            ml_log("[game] world.lua failed: %s", lua_tostring(L, -1));
+            lua_pop(L, 1);
+        } else {
+            lua_pushnil(L);
+            while (lua_next(L, -2)) { lua_pushvalue(L, -2); lua_insert(L, -2); lua_settable(L, -5); }
+            lua_pop(L, 1);
+        }
         g_builders = luaL_ref(L, LUA_REGISTRYINDEX);
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, g_builders);
@@ -49,6 +58,9 @@ static void inst_scene(lua_State *L) { build(L, "scene"); }
 static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
 static void inst_party(lua_State *L)  { build(L, "party"); }
+#define W(n) static void inst_##n(lua_State *L) { build(L, #n); }
+W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors)
+#undef W
 
 void recet_bindings_register(void) {
     static const gb_def D[] = {
@@ -58,6 +70,18 @@ void recet_bindings_register(void) {
         { "options", "retail's Options values (save header: music / sound / voice / message speed / skip)", inst_options, 1 },
         { "camera", "house camera: eye / target / yaw, mod camera modes in the Button-4 cycle (0x441c3e post, 0x48670f)", inst_camera, 1 },
         { "party", "Recette: position / facing, hide her billboard + shadow (0x4564d4, 0x45ae17)", inst_party, 1 },
+        { "items", "item records 0x95d37d0 (name, price, rank, stats, descriptions), handles, id lookup 0x4681f6", inst_items, 1 },
+        { "inventory", "storage (bank dwords 6..), dungeon bag 0x438b5ec", inst_inventory, 1 },
+        { "shop", "display grid (bank 0x4e26), tables, tier, vending machines, today's sales", inst_shop, 1 },
+        { "customers", "customer in service + haggle (0x730b5xx), records 0x6a5ea90, closeness, visit queue, grade 0x460672", inst_customers, 1 },
+        { "dialog", "event scripts: state, script id, the line on screen (0x73652b8 rows), bubble, start 0x44ba2c", inst_dialog, 1 },
+        { "audio", "BGM 0x5d1960 / 0x499200, SE request 0x499519, voice slot 0x49933c, fade", inst_audio, 1 },
+        { "guild", "Merchants' Guild / Market menu (0x9642c00..), stock, expansion costs", inst_guild, 1 },
+        { "encyclopedia", "encyclopedia page cursor / completion, persistent seen flags", inst_encyclopedia, 1 },
+        { "news", "today's news (bank +0x275c8), headlines, booms, trend 0x4361b2", inst_news, 1 },
+        { "calendar", "day / time / payments / score / merchant level + EXP", inst_calendar, 1 },
+        { "dungeon", "dungeon id / floor / leader / exit / portal", inst_dungeon, 1 },
+        { "actors", "dungeon actor table 0x76b970 (128 × 0xba4)", inst_actors, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

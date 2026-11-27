@@ -14,6 +14,7 @@ import argparse, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODS = os.path.join(ROOT, "..", "recettear-mods", "mods")
+EXAMPLES = ["dashboard"]   # + these from examples/
 HOST = os.environ.get("RHOST_WIN", "win-wifi")
 STEAM = r"C:\Program Files (x86)\Steam\steamapps\common\Recettear"
 PLAY = r"C:\rml-play"
@@ -72,6 +73,9 @@ if (-not (Test-Path "$p\\recettear.exe")) {{ Copy-Item "$s\\recettear.unpacked.e
     names = sorted(n for n in os.listdir(MODS) if os.path.isdir(os.path.join(MODS, n))) if os.path.isdir(MODS) else []
     for n in names:
         subprocess.run(["cp", "-r", os.path.join(MODS, n), os.path.join(stage, "mods", n)], check=True)
+    for n in EXAMPLES:   # loader examples the owner uses too (dev overlay only: F10)
+        subprocess.run(["cp", "-r", os.path.join(ROOT, "examples", n), os.path.join(stage, "mods", n)], check=True)
+    names = names + EXAMPLES
     open(os.path.join(stage, "rml_loader.cfg"), "w", newline="\r\n").write(CFG)
     ver = (f"loader {git('log', '-1', '--format=%h %cs %s')}{' (+uncommitted)' if git('status', '--porcelain', '--', 'core') else ''}\n"
            f"mods   {git('log', '-1', '--format=%h %cs %s', cwd=os.path.join(ROOT, '..', 'recettear-mods'))}\n"

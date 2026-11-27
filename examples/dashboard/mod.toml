@@ -1,0 +1,14 @@
+[mod]
+id = "dashboard"
+name = "Dashboard"
+version = "0.1.0"
+description = "Dev overlay (F10) window with the live game state from the mod.game bindings: day, money, payment, merchant level, the customer at the counter (haggle numbers), news, shelves, dungeon, dialogue, music. Reads only."
+render_only = true
+
+[loader]
+api = "1.11"
+
+[config.open]
+type = "bool"
+default = true
+label = "Open the window with the overlay"

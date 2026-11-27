@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-27, S10 done)
+## Where we are (2026-11-27, S11 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -17,7 +17,10 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   reload-by-glob through retail's own free + loader; [M] `wardrobe` (Options page "Wardrobe", rules in `regions.txt`).
 - High refresh (S10, `core/interp.h`): `fps = 60|auto|N`; above 60 the shim replays each recorded D3D9 frame with matched
   draws interpolated (one tick behind the sim); [M] display's Frame Rate row (default Auto).
-- Mod API 1.10 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- World bindings (S11, `core/lua/world.lua`): items, inventory, shop, customers / haggle, dialog, audio, guild,
+  encyclopedia, news, calendar, dungeon, actors; `mod.ui` ImGui panels / windows in the dev overlay; `examples/dashboard`.
+  Tests: TESTING "Commands (S11)".
+- Mod API 1.11 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -31,16 +34,22 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Next: S11 — bindings breadth
+## Next: S12 — launcher + release + showcase (then the FIRST push, only when asked)
 
-Per SESSIONS.md S11 (S9 is built last, after S12 — owner 2026-11-26). Notes:
-- Owner checks due: S4–S8 + S10 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8,10}-sheets/`), cutestation feel
-  check (display, free camera, first person, wardrobe, **high refresh + first-person mouse look at 144 Hz**): shortcut → load a save → shop → Button 4
-  (2 → Free → First Person); pause → Options → Up → Right to "Wardrobe"; Display Settings → Frame Rate (Auto follows
-  the monitor: set Windows to 144 Hz first — the desktop is at 60 now).
+Per SESSIONS.md S12 (S9 after it). Notes:
+- Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel
+  check (display, free camera, first person, wardrobe): shortcut → load a save → shop → Button 4 (2 → Free → First
+  Person); pause → Options → Up → Right to "Wardrobe". S10.2 high refresh: owner-confirmed smooth (2026-11-27).
+- Dashboard: `examples/dashboard` is a loader example (not installed by win_install, which takes `../recettear-mods/mods`);
+  copy it to `C:\rml-play\mods\` to try it, F10.
 - Pause-menu entries are still unbuilt (the wardrobe used an Options page) — pick up if a later mod needs one.
 - Widescreen: black rectangles at the shop's corners at 854×480 fill (pre-existing, seen in S10's sheets; likely the
   diorama's edges beyond the 4:3 view) — look at it with the owner's eyes before S12's showcase.
+
+## S11 notes (reference)
+- Each binding's addresses + evidence: ENGINE-MAP "World bindings (S11)"; new retail facts: openrecet
+  `docs/findings/probes/mod-loader-s11-bindings.md`.
+- `tests/mods/w_probe` = the quickest look at what the bindings see over any movie.
 
 ## S10 notes (reference)
 - Interpolation lives below the game: `interp_draws()` shows each draw's match / lerp flags; `interp_shots` gives

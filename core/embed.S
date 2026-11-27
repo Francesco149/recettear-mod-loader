@@ -8,6 +8,10 @@ _rml_lua_dev:
 _rml_lua_game:
     .incbin "lua/game.lua"
     .byte 0
+    .globl _rml_lua_world
+_rml_lua_world:
+    .incbin "lua/world.lua"
+    .byte 0
     .globl _rml_lua_ui
 _rml_lua_ui:
     .incbin "lua/ui.lua"

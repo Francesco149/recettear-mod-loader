@@ -1,0 +1,9 @@
+[mod]
+id = "w_probe"
+name = "World probe"
+version = "0.1.0"
+description = "Test: logs mod.game breadth bindings on change (customer, dialog line, BGM, guild mode, encyclopedia, dungeon)."
+render_only = true
+
+[loader]
+api = "1.11"

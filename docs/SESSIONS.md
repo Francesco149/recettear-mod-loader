@@ -24,7 +24,7 @@ the showcase screenshots exist (S12).
 | S7 ✅ | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 ✅ | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
 | S10 ✅ | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
-| S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
+| S11 ✅ | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
@@ -33,6 +33,26 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S11 result (2026-11-27)
+
+- [L] `core/lua/world.lua` (embedded beside game.lua, merged into the binding registry): `mod.game.items` (records,
+  handles as retail prints them, find), `inventory` (storage, bag), `shop` (display grid, tables, tier, vending, today),
+  `customers` (the one at the counter with the haggle numbers, records, closeness, queue, retail's grade),
+  `dialog` (script, the line on screen, bubble, start), `audio` (BGM, `override` = a pre-hook on 0x499200: retail's
+  selector re-asks every tick, so `play_bgm` alone lasts one tick), `guild`, `encyclopedia` (page + persistent seen
+  flags), `news` (active, headlines, booms, trend), `calendar` (day, payments, EXP), `dungeon`, `actors`. API 1.11.
+- [L] `mod.ui` — sotes' ImGui panel / window API on the dev overlay (engine thread, direct calls), `tree`, `table`.
+- [L] `examples/dashboard` — the bindings live in one overlay window (day, payment, level + EXP bar, the customer +
+  haggle, news, shelves, dungeon actors, dialogue, music).
+- Gate: every binding has a test on a probe scenario (TESTING "Commands (S11)": 8 files incl. the dashboard, 78 checks, all pass);
+  `rml det … --mods w_probe` IDENTICAL; hooks / gfx / ui / ui_imgui green. Untested acts: `dialog.start`,
+  `audio.play_se / play_file / fade_out` ([port] signatures).
+- RE (openrecet `probes/mod-loader-s11-bindings.md`): the encyclopedia flag is `+7 + subindex` (the doc said +8);
+  dialogue row count `0x73a6bd0`; kind-0 customers share kind 2's state numbers; the BGM selector re-asks every tick;
+  handle bit 4 = unappraised (from the port).
+- Not done: speaker names as text (only the nameplate cell exists), a per-category market table (none in retail),
+  the outstanding-orders table (port-only layout), the "dashboard" as a player-facing native page (it is a dev window).
 
 ## S10.2 (2026-11-27) — owner: "not perfectly smooth"; stock 60 option
 

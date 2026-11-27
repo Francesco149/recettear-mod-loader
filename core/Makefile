@@ -65,7 +65,7 @@ $(OBJ)/im_%.o: $(IMGUI)/%.cpp
 $(OBJ)/im_%.o: $(IMGUI)/backends/%.cpp
 	@mkdir -p $(OBJ)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
-$(OBJ)/overlay.o: overlay.cpp overlay.h gfx.h ui_imgui.h
+$(OBJ)/overlay.o: overlay.cpp overlay.h gfx.h ui_imgui.h loader_internal.h
 	@mkdir -p $(OBJ)
 	$(CXX) $(CXXFLAGS) -Wall -c $< -o $@
 $(OBJ)/ui_imgui.o: ui_imgui.cpp ui_imgui.h overlay.h lua_host.h
