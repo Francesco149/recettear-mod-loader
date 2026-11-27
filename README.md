@@ -1,28 +1,52 @@
 # Recettear Mod Loader
 
-A stability-first native **mod loader + mod API** for *Recettear: An Item Shop's Tale* (Steam). Ships as a
-drop-in **`d3d8.dll`** beside the game exe (the exe is never modified). It hosts a **LuaJIT** modding
-runtime and native DLL mods with a **chained hook registry**, a **main-thread executor**, a modern
-**graphics layer** (D3D8 → D3D9Ex: any resolution, borderless, VSYNC, render scale, widescreen, frames interpolated
-up to the display's refresh rate), an **asset layer** (replace / recolour textures by game path), and a **native UI kit** so mod
-pages look like the game's own menus.
+Mods for *Recettear: An Item Shop's Tale* (Steam): widescreen, high refresh rate, display settings in the game's own
+Options menu, a free camera, first person, a wardrobe for Recette — and the loader + mod API they are built on.
 
-![The dev overlay at 144 Hz, 1920×1080, in the shop](docs/img/overlay-144hz.jpg)
+![The shop at 1920×1080 widescreen and 144 Hz, Recette recoloured by the wardrobe mod, the developer overlay and a mod's dashboard window open](docs/img/overlay-wardrobe-144hz.jpg)
 
-*The real game at 1920×1080 widescreen, presenting at 144 Hz (the game simulates at 60), with the developer overlay
-(F10) and a mod's dashboard window open.*
+*The real game at 1920×1080 widescreen, presenting at 144 Hz (the game simulates at 60), Recette in the wardrobe
+mod's Midnight preset, with the developer overlay (F10) and a mod's dashboard window open.*
+
+## Get it running (Steam install, 2 minutes)
+
+You need Recettear on Steam (English, version 1.108), installed.
+
+1. Download **`recettear-mod-loader-0.1.0.zip`** from the
+   [latest release](https://github.com/Francesco149/recettear-mod-loader/releases/latest) and unzip it anywhere
+   **outside** the game folder (Desktop is fine).
+2. Run **`recettear-launcher.exe`**. It finds your Steam install by itself; if it does not, point it at the folder
+   that holds `recettear.exe`. (It is not signed: Windows SmartScreen may ask — *More info* → *Run anyway*.)
+3. Open the **Browse** tab and press *Install* on the mods you want: `display`, `free-camera`, `first-person`,
+   `wardrobe`, `unlock-menu` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
+4. Open the **Launch** tab and press **Launch game**. From now on, start the game from the launcher or from Steam as
+   usual: the mods stay on.
+5. In the game:
+   - **Options** (title screen or pause menu) → press **Up** from the first row, then **Left / Right**: the mods'
+     pages (Display Settings, First Person, Wardrobe).
+   - In the shop, **Button 4** cycles the cameras: standard → low → Free → First Person.
+   - **F10** opens the developer overlay.
+
+Your game exe and your saves are not modified (saves stay ordinary Recettear saves). To switch one mod off, untick
+it in the launcher's *Installed* tab; to remove everything, *Launch* tab → **Uninstall proxy**. More: the release's `README.txt`.
+
+**Showcase video:** [watch](https://github.com/Francesco149/recettear-mod-loader/releases/download/v0.1.0/showcase_readme.mp4)
+(1 minute: every mod above in the real game).
+
+## What the loader is
+
+A stability-first native **mod loader + mod API**. It ships as a drop-in **`d3d8.dll`** beside the game exe (the exe
+is never modified) and hosts a **LuaJIT** modding runtime and native DLL mods with a **chained hook registry**, a
+**main-thread executor**, a modern **graphics layer** (D3D8 → D3D9Ex: any resolution, borderless, VSYNC, render
+scale, widescreen, frames interpolated up to the display's refresh rate), an **asset layer** (replace / recolour
+textures by game path), **world bindings** (items, shop, customers, calendar, …) and a **native UI kit** so mod pages
+look like the game's own menus.
 
 > North star: a bad mod can't crash the game, two mods can't clobber each other, and a cosmetic mod
 > can't change the game (proven by lockstep replay). See [`docs/DESIGN.md`](docs/DESIGN.md).
 
-Mods built on it: **[recettear-mods](https://github.com/Francesco149/recettear-mods)** (display settings /
-widescreen / high refresh, free camera, first person, wardrobe, unlock-menu) — screenshots there.
-
-## Install (players)
-
-Unzip the release, run `recettear-launcher.exe`: it finds the Steam install, installs mods from the registry
-(Browse), puts the loader beside the game exe and starts the game (Launch). The game exe and your saves are not
-modified; "Uninstall proxy" removes the loader. Details: the release's `README.txt`.
+Mods built on it: **[recettear-mods](https://github.com/Francesco149/recettear-mods)**. Writing your own:
+[`docs/MOD-FORMAT.md`](docs/MOD-FORMAT.md), [`examples/`](examples/).
 
 ## Status
 

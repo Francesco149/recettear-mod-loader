@@ -49,6 +49,9 @@ def main():
     ap.add_argument("--secs", type=int, default=25); ap.add_argument("--out")
     ap.add_argument("--frames"); ap.add_argument("--alttab", type=int)
     ap.add_argument("--modcfg", nargs="*", default=[], help="mod.key=value lines for rml_mods.cfg")
+    ap.add_argument("--encode", type=int, help="fps: every mods\\**\\NAME_00001.bmp sequence -> out\\NAME.mkv (x264 RGB, near lossless) on the Windows box, BMPs deleted")
+    ap.add_argument("--crf", type=int, default=8)
+    ap.add_argument("--grab", type=int, metavar="SECS", help="record the desktop for SECS from the game's start (ffmpeg ddagrab, 60 fps, NVENC) -> out\\grab.mkv; use --alttab to put the game in front of other windows: real-time footage (what --encode's frame dump cannot show: the overlay's own fps)")
     ap.add_argument("--dll", default=os.path.join(ROOT, "build", "d3d8.dll"), help="another build's d3d8.dll (A/B runs)")
     a = ap.parse_args()
     if a.frames and "shot_frames" not in a.mods.split(","):
@@ -72,6 +75,29 @@ def main():
     for n in ("d3d8.dll", "rml_loader.cfg", "rml_mods.cfg", "mods"):
         scp_to(os.path.join(loc, n), st + "\\" + n)
     alttab = ALT.format(a=a) if a.alttab else ""
+    encode = ""
+    if a.encode:
+        encode = f"""Get-ChildItem (Join-Path $g 'mods') -Recurse -Filter *_00001.bmp | ForEach-Object {{
+  $pre = $_.FullName.Substring(0, $_.FullName.Length - 10)
+  $fs = Get-ChildItem ($pre + '_*.bmp') | Sort-Object Name
+  $last = [int]$fs[-1].BaseName.Substring($fs[-1].BaseName.Length - 5)
+  for ($i = 2; $i -le $last; $i++) {{   # a tick without a Present (a device Reset): the picture stays
+    $f = '{{0}}_{{1:D5}}.bmp' -f $pre, $i
+    if (-not (Test-Path $f)) {{ Copy-Item ('{{0}}_{{1:D5}}.bmp' -f $pre, ($i - 1)) $f; 'filled ' + (Split-Path $f -Leaf) }}
+  }}
+  $n = $last
+  & $ff -v error -y -framerate {a.encode} -i ($pre + '_%05d.bmp') -c:v libx264rgb -preset veryfast -crf {a.crf} (Join-Path $s ('out\\' + (Split-Path $pre -Leaf) + '.mkv'))
+  'encoded ' + (Split-Path $pre -Leaf) + ': ' + $n + ' frames'
+  Remove-Item ($pre + '_*.bmp')
+}}
+"""
+    grab0 = grab1 = ""
+    if a.grab:
+        grab0 = """$grab = Start-Process -FilePath $ff -ArgumentList @('-v','error','-y','-f','lavfi','-i','ddagrab=output_idx=0:framerate=60:draw_mouse=0','-t','%d','-c:v','h264_nvenc','-preset','p5','-rc','constqp','-qp','12',('"' + (Join-Path $s 'out\\grab.mkv') + '"')) -PassThru -WindowStyle Hidden
+""" % a.grab
+        grab1 = """Wait-Process -Id $grab.Id -Timeout %d -ErrorAction SilentlyContinue   # it ends on its own -t (a killed mkv loses its tail)
+if (-not $grab.HasExited) { Stop-Process -Id $grab.Id -Force }
+""" % (a.grab + 15)
     rest = a.secs - (a.alttab + 3 if a.alttab else 0)
     job = f"""$ErrorActionPreference = 'Continue'
 $g = '{GAME}'; $s = '{st}'
@@ -80,14 +106,17 @@ foreach ($n in 'd3d8.dll','rml_loader.cfg','rml.log','rml_mods.cfg','mods') {{ i
 if ($added -notcontains 'd3d8.dll' -or $added -notcontains 'mods') {{ 'game dir already has d3d8.dll or mods\\ - refusing'; exit 3 }}
 Copy-Item (Join-Path $s 'd3d8.dll') $g; Copy-Item (Join-Path $s 'rml_loader.cfg') $g; Copy-Item -Recurse (Join-Path $s 'mods') $g
 if ($added -contains 'rml_mods.cfg') {{ Copy-Item (Join-Path $s 'rml_mods.cfg') $g }}
+$ff = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source; if (-not $ff) {{ $ff = Join-Path $env:LOCALAPPDATA 'Microsoft\\WinGet\\Links\\ffmpeg.exe' }}
+New-Item -ItemType Directory -Force (Join-Path $s 'out') | Out-Null
 $env:SteamAppId = '70400'; $env:SteamGameId = '70400'
-$p = Start-Process -FilePath (Join-Path $g 'recettear.exe') -WorkingDirectory $g -PassThru
-{alttab}Start-Sleep -Seconds {rest}
-if (-not $p.HasExited) {{ Stop-Process -Id $p.Id -Force }}
+{grab0}$p = Start-Process -FilePath (Join-Path $g 'recettear.exe') -WorkingDirectory $g -PassThru
+{alttab}$t0 = Get-Date   # until --secs, the game exits, or a mod writes done.txt
+while (((Get-Date) - $t0).TotalSeconds -lt {rest} -and -not $p.HasExited -and -not (Get-ChildItem (Join-Path $g 'mods') -Recurse -Filter done.txt)) {{ Start-Sleep -Milliseconds 500 }}
+{grab1}if (-not $p.HasExited) {{ Stop-Process -Id $p.Id -Force }}
 Start-Sleep -Seconds 2
 New-Item -ItemType Directory -Force (Join-Path $s 'out') | Out-Null
 Copy-Item (Join-Path $g 'rml.log') (Join-Path $s 'out') -ErrorAction SilentlyContinue
-Get-ChildItem (Join-Path $g 'mods') -Recurse -Filter *.bmp | ForEach-Object {{ Copy-Item $_.FullName (Join-Path $s 'out') }}
+{encode}Get-ChildItem (Join-Path $g 'mods') -Recurse -Filter *.bmp | ForEach-Object {{ Copy-Item $_.FullName (Join-Path $s 'out') }}
 foreach ($n in $added) {{ Remove-Item -Recurse -Force (Join-Path $g $n) -ErrorAction SilentlyContinue }}
 'cleaned: ' + ($added -join ',')
 """
@@ -97,12 +126,12 @@ foreach ($n in $added) {{ Remove-Item -Recurse -Force (Join-Path $g $n) -ErrorAc
     scp_to(jl, f"{QUEUE}\\{jid}.job.ps1.tmp")
     ssh(f"Move-Item '{QUEUE}\\{jid}.job.ps1.tmp' '{QUEUE}\\{jid}.job.ps1'")
     t0 = time.time()
-    while time.time() - t0 < a.secs + 120:
+    while time.time() - t0 < a.secs + (600 if a.encode else 120):
         time.sleep(3)
         if ssh(f"Test-Path '{QUEUE}\\{jid}.done'").strip() == "True":
             break
     else:
-        sys.exit(f"job {jid} not done after {a.secs + 120}s")
+        sys.exit(f"job {jid} not done in time")
     print(ssh(f"Get-Content '{QUEUE}\\{jid}.out'", check=False).strip())
     subprocess.run(["scp", "-q", "-r", f"{HOST}:{st.replace(chr(92), '/')}/out", out])
     for f in sorted(os.listdir(os.path.join(out, "out"))):

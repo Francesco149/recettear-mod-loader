@@ -36,10 +36,14 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 
 ## Next: S9 (HD textures), after the S12 leftovers
 
-- S12 built + pushed (SESSIONS "S12", "S12.1"). Leftovers: the owner's look at the launcher (`C:\rml-play\recettear-launcher.exe`,
-  installed by win_install with `rml_installed.json` for the hand-copied mods); a GitHub release with
-  `build/dist/*.zip` (not made: ask); the owner adds the high-refresh video to [M] README; a save made with every
-  mod on loaded in the vanilla exe.
+- S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
+  with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/showcase.py`
+  (clips = `tools/win_steam.py … --mods …,video --encode 60`; the overlay clip = `--grab N --alttab 5`, real time).
+  Leftovers: the owner's look at the launcher; the owner uploads `~/Videos/showcase/showcase_1080p60.mp4` to YouTube and
+  drags `showcase_readme.mp4` into the README on github.com (an inline player needs a user-attachments URL; the README
+  links the release asset until then); a save made with every mod on loaded in the vanilla exe.
+- Seen while recording: a live device Reset inside the pause menu (Aspect Ratio row) leaves the pause background black
+  until the menu closes (the blurred scene RT is not redrawn) — open.
 - Releasing a mod: [M] CLAUDE.md.
 
 Notes:
