@@ -35,6 +35,21 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S13.2 (2026-11-27) — owner: emote marks out of place in widescreen dialogue, a standee jumps when it crosses
+
+- Reproduced on a copy of the owner's slot-0 save (counter → Open Store → script 5/7): `ase` (sweat, 0..128) and
+  `hatena` ("?", 180..308) had no rule and stayed centred while Recette's standee (−102..410) went to the left edge;
+  `giku` / `tameiki` anchored by their own centre. A standee crossing the screen switched L → C → R at 290 / 350.
+- `core/wide.c` sides **P** (standees: shift ∝ the quad's centre, −1 at 154, 0 at 320, +1 at 486+) and **N** (emote
+  marks: the shift of the nearest P quad this frame, else the previous one); `hud.txt`: `stand P`, `emote N` for ase /
+  bikuri / giku / hatena / ikari / tameiki / zzz / kemuri / oya. Looked at: the three marks sit beside her head as at
+  4:3; 5/7's crossing (centre 178 → 478) is continuous.
+- "A charred lizard, a bat wing, and a slime liver? But we have those now! See?" — the same line break and the same
+  touch of the bubble's edge in stock 4:3 (side by side): retail's layout, left alone.
+- Label edges: width 2, near-black (pause entry `STYLE.menu*`, the mod's banner).
+- Gates: rebalance 23, rebalance_banner 5, wide 6; `det day1-tutorial-to-day2 --end-at 3000 --cfg-a width=640
+  height=480 --cfg-b width=854 height=480 aspect=fill` IDENTICAL.
+
 ## S13.1 (2026-11-27) — owner's first look: label style, banner on requests, a stray "8" on the price dial
 
 - **Pause label**: plain glyph text stood out. `core/label.c` + `mod.ui.native.label / draw_label / STYLE`: the text is

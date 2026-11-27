@@ -1,6 +1,7 @@
 # HUD anchor table (core/wide.c) — widescreen only.  One rule per line:
 #   group  side  texture  x0 y0 x1 y1  [key]
-# side: L / R (pushed toward that screen edge by `hud=` % of the margin) or C (stays centred: an exception);
+# side: L / R (pushed toward that screen edge by `hud=` % of the margin), C (stays centred: an exception), P (pushed
+#       in proportion to its centre: event standees) or N (the shift of the nearest P quad: emote marks);
 #       full-width pictures only (used with fullbg=auto, the default, and fullbg=cover): S (stretched to the full width), F (cover: full
 #       width, rows cropped evenly) or X (extend: left / right halves at native scale on the screen edges, the
 #       centre column stretched between — frames / borders uniform along x).
@@ -54,15 +55,20 @@ hint    R  bmp/data_win.tga   440 440 632 472  key
 hint2   R  bmp/data_win.tga   472  16 672  80  key
 
 # event standees (bmp/ivent/NNname_NN.tga, 512 px pictures hanging off the 4:3 column: Tear at -102..410, Recette at
-# 240..752) + the emote marks drawn beside them: each goes to the edge on its side, so the picture is cut by the real
-# screen edge as at 4:3 instead of by the 4:3 column; one in the middle band stays centred.  Keyless: always live.
-standc  C  bmp/ivent/##*_*.tga   290 -1000  350 1480
-standl  L  bmp/ivent/##*_*.tga -1000 -1000  290 1480
-standr  R  bmp/ivent/##*_*.tga   350 -1000 1640 1480
-standl  L  bmp/ivent/giku.tga  -1000 -1000  320 1480
-standr  R  bmp/ivent/giku.tga    320 -1000 1640 1480
-standl  L  bmp/ivent/tameiki.tga -1000 -1000 320 1480
-standr  R  bmp/ivent/tameiki.tga  320 -1000 1640 1480
+# 240..752): P = pushed toward the edge on its side in proportion to where its centre is (−1 at centre 154, 0 at 320,
+# +1 at 496), so the picture is cut by the real screen edge as at 4:3 and a standee crossing the screen (5/7's end)
+# moves continuously.  The emote marks beside them (128 px: sweat 0..128, "?" / shock 180..308 for the left speaker):
+# N = the shift of the nearest standee, so each keeps retail's place relative to the face.  Keyless: always live.
+stand   P  bmp/ivent/##*_*.tga  -3000 -1000 3640 1480
+emote   N  bmp/ivent/ase.tga     -3000 -1000 3640 1480
+emote   N  bmp/ivent/bikuri.tga  -3000 -1000 3640 1480
+emote   N  bmp/ivent/giku.tga    -3000 -1000 3640 1480
+emote   N  bmp/ivent/hatena.tga  -3000 -1000 3640 1480
+emote   N  bmp/ivent/ikari.tga   -3000 -1000 3640 1480
+emote   N  bmp/ivent/tameiki.tga -3000 -1000 3640 1480
+emote   N  bmp/ivent/zzz.tga     -3000 -1000 3640 1480
+emote   N  bmp/ivent/kemuri.tga  -3000 -1000 3640 1480
+emote   N  bmp/ivent/oya.tga     -3000 -1000 3640 1480
 
 # title: the scrolling town (title_bg2.bmp: 640x840 in a 1024² texture, a 640x480 window scrolled down by 0x49c644)
 # has no columns past 640 → cover (full width, rows cropped; the scroll still shows the whole picture); the soft white

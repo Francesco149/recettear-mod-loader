@@ -18,7 +18,7 @@
 #define VA_PROJECT     0x490d29u   // world → 640×480 virtual (out[0..2]), cdecl; sole caller 0x490c78
 
 enum { PT_POINTLIST = 1, PT_LINELIST, PT_LINESTRIP, PT_TRIANGLELIST, PT_TRIANGLESTRIP, PT_TRIANGLEFAN };
-enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X', A_ONCOVER = 'Z' };
+enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X', A_ONCOVER = 'Z', A_PROP = 'P', A_NEAR = 'N' };
 enum { BG_AUTO, BG_PILLAR, BG_COVER, BG_STRETCH };
 
 static int   g_on;
@@ -92,7 +92,7 @@ static void parse_rules(const char *txt, const char *src) {
         rule_t *r = &g_rule[g_nrule++];
         r->group = gi; r->side = (char)(side[0] & ~0x20);
         if (r->side != A_LEFT && r->side != A_RIGHT && r->side != A_STRETCH && r->side != A_COVER &&
-            r->side != A_EXTEND && r->side != A_ONCOVER) r->side = A_CENTRE;
+            r->side != A_EXTEND && r->side != A_ONCOVER && r->side != A_PROP && r->side != A_NEAR) r->side = A_CENTRE;
         for (int i = 0; tex[i]; i++) tex[i] = tex[i] == '\\' ? '/' : (char)(tex[i] | ((tex[i] >= 'A' && tex[i] <= 'Z') ? 0x20 : 0));
         snprintf(r->tex, sizeof r->tex, "%s", tex);
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
@@ -223,6 +223,9 @@ void wide_set_texture(void *tex, int is_rt, uint32_t w, uint32_t h) {
 // the rule for a quad (virtual bbox), or NULL.  Key rules: the texture's quad with this x-range and size (±3; any
 // y: HUD widgets slide in vertically) → the group is live.  Other rules: the quad's centre inside the rect (shifted by the key's current vertical offset), while
 // the group is live (this frame or the previous one; always for a group without keys).
+#define MAX_PROP 8
+static float g_prop[2][MAX_PROP];   // centres (virtual x) of the P quads drawn this frame / the previous one
+static int   g_nprop[2];
 static const rule_t *match(float x0, float y0, float x1, float y1) {
     float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
     for (int i = 0; i < g_nrule; i++) {
@@ -373,6 +376,26 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         return act;
     }
     float dx = act == A_LEFT ? g_ox * (1.0f - g_hud) : act == A_RIGHT ? g_ox * (1.0f + g_hud) : g_ox;
+    if (act == A_PROP || act == A_NEAR) {
+        // P (event standees): the shift grows with the picture's centre — −1 at the left rest position (centre 154:
+        // Tear's −102..410), +1 at the right one (496: 240..752), 0 in the middle — so a standee walking across the
+        // screen moves continuously instead of jumping at a boundary.  N (emote marks: sweat, "?", …): the shift of
+        // the nearest standee (this frame's, else the previous frame's), so the mark stays where retail put it
+        // relative to the face.
+        float cx = (lo + hi) * 0.5f * kx;
+        if (act == A_NEAR) {
+            int f = g_nprop[g_cur] ? g_cur : g_cur ^ 1;
+            float best = 1e30f, bc = cx;
+            for (int i = 0; i < g_nprop[f]; i++) {
+                float d = fabsf(g_prop[f][i] - cx);
+                if (d < best) { best = d; bc = g_prop[f][i]; }
+            }
+            cx = bc;
+        } else if (g_nprop[g_cur] < MAX_PROP) g_prop[g_cur][g_nprop[g_cur]++] = cx;
+        float t = (cx - 320.0f) / 166.0f;
+        t = t < -1.0f ? -1.0f : t > 1.0f ? 1.0f : t;
+        dx = g_ox * (1.0f + g_hud * t);
+    }
     int vis = 1;
     if (act == A_CENTRE && g_clip) vis = clip_group(v, n, stride, lo, hi) != 2;
     g_census[act == A_STRETCH ? 4 : act == A_CENTRE ? 5 : 1]++;
@@ -473,6 +496,7 @@ void wide_frame(void) {
     if (!g_on) return;
     g_cur ^= 1;
     g_ninv[g_cur] = 0;
+    g_nprop[g_cur] = 0;
     g_margins_used = 0;
     g_covered = 0;
     g_covered_path = NULL;
