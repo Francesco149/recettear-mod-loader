@@ -1,0 +1,118 @@
+# loader.toml — the Recettear Mod Loader's own settings schema ("mod zero").
+#
+# The launcher renders this [config] with the same editor it uses for a mod's mod.toml and writes the values to
+# the game dir's flat `rml_loader.cfg` (bare `key=value`, what core/config.c reads; keys: core/gfx.h).  These are
+# the boot values: the in-game Display Settings page (the `display` mod) changes most of them live and keeps its
+# own choices in rml_mods.cfg.
+
+[mod]
+id          = "loader"
+name        = "Recettear Mod Loader"
+version     = "0.1.0"
+description = "The loader's own settings (graphics backend, display, widescreen, frame rate, dev overlay)."
+authors     = ["Francesco149"]
+
+[config.enabled]
+type        = "bool"
+default     = true
+label       = "Loader enabled"
+description = "Off = the proxy passes everything through: the vanilla game, no mods."
+
+[config.backend]
+type        = "string"
+default     = "d3d9"
+values      = ["d3d9", "d3d8"]
+label       = "Graphics backend"
+description = "d3d9 = the game's Direct3D 8 translated to Direct3D 9 (render scale, widescreen, high refresh, overlay). d3d8 = plain passthrough (the escape hatch)."
+
+[config.display]
+type        = "string"
+default     = "retail"
+values      = ["retail", "windowed", "borderless", "exclusive"]
+label       = "Display mode"
+description = "retail = what the game's own configuration tool says. borderless = a window covering the screen. exclusive = real fullscreen."
+
+[config.width]
+type        = "int"
+default     = 0
+min         = 0
+max         = 7680
+label       = "Output width"
+description = "0 = the mode's default (the desktop size for borderless / exclusive, the game's own for windowed)."
+
+[config.height]
+type        = "int"
+default     = 0
+min         = 0
+max         = 4320
+label       = "Output height"
+
+[config.scale]
+type        = "int"
+default     = 1
+min         = 1
+max         = 4
+label       = "Render scale"
+description = "The game renders at this multiple of the output size and is filtered down (supersampling)."
+
+[config.vsync]
+type        = "string"
+default     = "retail"
+values      = ["retail", "on", "off"]
+label       = "VSync"
+
+[config.refresh]
+type        = "int"
+default     = 0
+min         = 0
+max         = 500
+label       = "Refresh rate (exclusive)"
+description = "Hz; 0 = the display's default."
+
+[config.fps]
+type        = "string"
+default     = "60"
+values      = ["60", "auto", "120", "144", "165", "240"]
+label       = "Frame rate"
+description = "60 = the game's own rate. auto = the display's refresh rate: frames between two game ticks are interpolated; the game's speed doesn't change."
+
+[config.aspect]
+type        = "string"
+default     = "4:3"
+values      = ["4:3", "fill", "16:9", "16:10", "21:9"]
+label       = "Aspect"
+description = "4:3 = the game's own picture. fill = the whole output (widescreen)."
+
+[config.fullbg]
+type        = "string"
+default     = "auto"
+values      = ["auto", "pillar", "cover", "stretch"]
+label       = "Full-screen pictures (widescreen)"
+description = "How 4:3 pictures (title, event backgrounds) fill a wide screen: auto = per picture, pillar = black margins, cover = zoom and crop, stretch."
+
+[config.hud]
+type        = "int"
+default     = 100
+min         = 0
+max         = 100
+label       = "HUD anchor (widescreen)"
+description = "100 = HUD elements sit at the screen's edges, 0 = they stay inside the 4:3 area."
+
+[config.depth]
+type        = "string"
+default     = "d24s8"
+values      = ["d24s8", "retail"]
+label       = "Depth buffer"
+description = "d24s8 = 24-bit (no flicker on far geometry); retail = the game's 16-bit."
+
+[config.overlay]
+type        = "bool"
+default     = true
+label       = "Dev overlay (F10)"
+description = "The in-game developer window (frame times, mod panels). Hidden until F10."
+
+[config.keepactive]
+type        = "bool"
+default     = false
+label       = "Keep running in the background"
+description = "The game normally pauses when its window loses focus."

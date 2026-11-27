@@ -135,6 +135,16 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   `--modcfg mod.k=v` seeds rml_mods.cfg (e.g. `display.fps=60 display.display=exclusive` → the stock 60 Hz switch).
 - Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.
 
+## Commands (S12)
+
+- `nix develop .#launcher --command cargo test --manifest-path launcher/Cargo.toml` — launcher core (42; reads the real
+  `../recettear-mods/registry.json`, `loader.toml`).
+- `tools/release.py` — builds core + launcher, writes `build/dist/recettear-mod-loader-<ver>{/,.zip}`.
+- `tools/win_launcher.py TAG [--mods a,b] [--cfg k=v …] [--keep]` — the release on a clean copy (`C:\rml-clean`) on
+  cutestation: registry + mods served from maximus over HTTP, the launcher's `--smoke --install … --proxy --launch`,
+  then `out/smoke.txt`, `rml.log`, `files.txt`, `save_before/after.txt` (must be equal).
+- [M] `tools/registry/registry.py --check` — registry.json matches the mods.
+
 ## Commands (S11)
 
 Each binding file runs beside a probe scenario's replay (start the test right after `up`: it watches from the first

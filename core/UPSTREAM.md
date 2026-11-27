@@ -29,6 +29,11 @@ on the engine thread — sotes' `ui.cpp` snapshot pipeline was DX11 on its own t
 Recettear callback already runs on the render thread).  `tools/gen_d3d8_fwd.py d3d9` generates the shim's
 forwarders.
 
+S12: `../launcher/` = sotes' `launcher/` at `d3e641f` (2026-11-27): renames (`sml`→`rml`, `oss_`→`rml_`), the proxy
+rewritten for `d3d8.dll` (no `realver.dll`; marker-string identity, `d3d8_chain.dll` for a foreign one), `values`
+drop-downs, exe-relative bundled DLL, Steam app id env on launch, smoke `--proxy --launch`, several `--install`.
+`../loader.toml` is new (our cfg keys).
+
 Not forked yet: `ui.cpp` + ImGui snapshot pipeline (not needed, see above), `setup.c` first-run setup (S8),
 `prof.c`, `syms.c` (S2 brings `symgen.py` from openrecet instead), every `sotes_*` / `voice` / `music` / `resov` /
 `dinput_inject` / `ddraw_present` TU (SotES-specific).

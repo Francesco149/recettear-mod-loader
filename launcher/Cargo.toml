@@ -1,0 +1,27 @@
+# The launcher is a Cargo workspace, split so the plumbing is testable on Linux and
+# only the GUI needs the Windows cross-toolchain (see DESIGN.md "Tech decision"):
+#
+#   core/  rml-core — registry / verify / modconfig / cfg  (pure logic, unit-tested here)
+#   gui/   rml-gui  — the eframe app  (a thin layer over rml-core)
+#
+# `gui` is a member but NOT a default member: it builds for the Windows target (its GL +
+# windowing link against the mingw / Win32 libs), so a host build would need Linux GL/X11
+# libs we don't ship. Thus `cargo test` / `cargo build` with no args stay on `core` and are
+# fast; the GUI is built explicitly: `cargo build -p rml-gui --target x86_64-pc-windows-gnu`.
+[workspace]
+resolver = "2"
+members = ["core", "gui"]
+default-members = ["core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.8", features = ["preserve_order"] }
+sha2 = "0.10"
+hex = "0.4"
+anyhow = "1"
+tempfile = "3"

@@ -13,13 +13,20 @@ pages look like the game's own menus.
 Mods built on it: **[recettear-mods](../recettear-mods)** (unlock-menu, display, free camera, first
 person, wardrobe, HD textures).
 
-## Status — S1 (loader boots)
+## Install (players)
 
-`d3d8.dll` proxy + LuaJIT + native mods come up in retail Recettear (Steam EN 1.108, checked under wine on
-the unpacked exe). No player-facing mods yet. Build: `nix develop --command make -C core`; run:
-`tools/rml up R --mods hello`. Next sessions: [`docs/SESSIONS.md`](docs/SESSIONS.md).
+Unzip the release, run `recettear-launcher.exe`: it finds the Steam install, installs mods from the registry
+(Browse), puts the loader beside the game exe and starts the game (Launch). The game exe and your saves are not
+modified; "Uninstall proxy" removes the loader. Details: the release's `README.txt`.
 
-## Layout (planned)
+## Status
+
+Loader, graphics layer (D3D9, widescreen, render scale, high refresh), native UI kit, camera / asset / world
+bindings, launcher and release bundle are built (Steam EN 1.108); HD textures are the remaining planned session.
+Build: `nix develop --command make -C core`; run under wine: `tools/rml up R --mods hello`; release:
+`tools/release.py`. Sessions: [`docs/SESSIONS.md`](docs/SESSIONS.md).
+
+## Layout
 
 ```
 core/       the loader: d3d8 proxy, bring-up, graphics layer, hooks, executor, input, assets, Lua, UI

@@ -34,9 +34,15 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Next: S12 — launcher + release + showcase (then the FIRST push, only when asked)
+## Next: finish S12 (launcher + release built; showcase in a parallel session; the FIRST push only when asked)
 
-Per SESSIONS.md S12 (S9 after it). Notes:
+- Built (SESSIONS "S12"): `launcher/`, `loader.toml`, `tools/release.py`, `tools/win_launcher.py`; [M] `tools/registry/`.
+- Left: owner looks at the launcher's windows (`C:\rml-release\recettear-launcher.exe` on cutestation, below); a save
+  made with every mod on loads in the vanilla exe; at push time: tag `<id>-<version>` per mod in [M] (the registry's
+  URLs point at those tags), a GitHub release with `build/dist/*.zip`; then S9.
+- Releasing a mod: bump `mod.toml` version, add its `tools/registry/notes.json` entry, `tools/registry/registry.py`, tag.
+
+Notes:
 - Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel
   check (display, free camera, first person, wardrobe): shortcut → load a save → shop → Button 4 (2 → Free → First
   Person); pause → Options → Up → Right to "Wardrobe". S10.2 high refresh: owner-confirmed smooth (2026-11-27).

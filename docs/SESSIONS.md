@@ -34,6 +34,22 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S12 — launcher + release (2026-11-27; showcase runs in a parallel session, push still waits for the owner)
+
+- [L] `launcher/` forked from sotes (`core/UPSTREAM.md`): `rml-core` (42 host tests) + `recettear-launcher.exe`.
+  Proxy = `d3d8.dll` only; an older loader build is refreshed, a foreign `d3d8.dll` moves to `d3d8_chain.dll`.
+  `loader.toml` = the loader's settings schema (15 keys; string settings with `values` = drop-downs). Its own
+  devshell `.#launcher` (rust-overlay; the default shell is unchanged).
+- [L] `tools/release.py` → `build/dist/recettear-mod-loader-0.1.0.zip` (8.5 MB: launcher, d3d8.dll, README.txt, LICENSES).
+- [M] `tools/registry/registry.py` → `registry.json` from `mods/*/mod.toml` + `notes.json` (5 mods; URLs = raw files at
+  the tag `<id>-<version>`, sha256-pinned; `--base` for a local server; `--check`).
+- Gate, part 1 (`tools/win_launcher.py s12b`, clean copy `C:\rml-clean` on cutestation): the launcher fetched the
+  registry, installed display / first-person / free-camera / unlock-menu / wardrobe (12 files, hashes verified),
+  installed the proxy, launched; rml.log: 5 × `mod ok`, borderless 1920×1080 fill, 144 Hz recording; `save.dat` sha256
+  unchanged; game dir = the vanilla files + d3d8.dll + mods\ + rml_*.
+- Open: the launcher's windows looked at by the owner (it has only run headless), vanilla save round trip from a
+  modded save, tags + the first push (owner), README showcase ([M], parallel session).
+
 ## S11.1 (2026-11-27) — owner: the overlay drops the game below 60 fps (in game, not at the title)
 
 - Cause: the overlay built its UI on every Present (144/s with high refresh) and every guarded read was a
