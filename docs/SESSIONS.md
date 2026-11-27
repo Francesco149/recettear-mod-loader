@@ -23,7 +23,7 @@ the showcase screenshots exist (S12).
 | S6 ✅ | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 ✅ | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 ✅ | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
-| S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
+| S10 ✅ | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
@@ -33,6 +33,45 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S10 result (2026-11-27)
+
+Gate (owner's monitor is a 144 Hz panel, desktop at 60 → measured at **144**, not 165): cutestation RTX 5060, Steam exe,
+exclusive 1920×1080 @144, vsync on, `fps=auto`, walking the shop (`tests/mods/interp_probe`): **144.0 presents/s at
+60.0 ticks/s** (no speed change), present interval 6.94 ms sd 0.5 max 8.4, replay 0.1 ms CPU, α never steps back, 0
+lock conflicts. `rml det market-buy-display --cfg-b fps=165 interp_census=1` IDENTICAL; census on/off shots
+byte-identical; `tests/lua/interp.lua` 10/10 (wine, free play: 144 presents/s, 60 ticks/s, replay at α 1 = retail's
+frame byte for byte, fps live, device reset); regressions `gfx.lua` 14/14 (with interpolation on), `hooks.lua` 11/11,
+`wide.lua` 6/6. Owner feel check pending (smoothness / latency). Sheets: `/mnt/ephemeral/recettear-mod-loader/s10-sheets/`
+(real k-1 · α 0 · α 0.5 · real k).
+
+Built:
+- **Deviation from the plan (engine snapshot → D3D replay).** Retail's render `0x4547ab` mutates state (ESC-prompt
+  phase `0x6a4999c`, counters, glyph cache), so "render at α, restore" would need savestates of game memory around
+  every extra render. Instead `core/interp.c` records the D3D9 stream of each real frame (generated thunks in
+  `obj/d3d9_fwd.h` → `irec_call`: args, UP data, COM refs, a device-state shadow → each frame's start state), matches
+  frame k's draws to k-1's (signature + nearest anchor; camera cuts / jumps > `interp_maxd` snap) and replays k at α:
+  WORLD / VIEW / PROJECTION and DrawPrimitiveUP world positions lerped; 2D (XYZRHW), unmatched draws and animation
+  frames (UVs) as k. One tick of latency. Covers every scene at once (shop, customers, dungeon, particles, cameras of
+  the camera mods) and is render-only by construction.
+- Pacing: clock call site (pre) + the tick's Sleep `0x47bfa7` redirected; α from retail's nominal tick time
+  (`0x73de61c` − `0x73de624`/3). Shim: `present_out` factored out, `shim9_present_now`; Reset drops held frames first.
+- d3d8to9 patch: `rml_res_lock` on Lock / LockRect (a held resource rewritten = that frame shown as is) — never seen.
+- API 1.9: `mod.gfx.interp / interp_set / interp_replay / interp_draws / interp_trace`; cfg `fps = 60|auto|N`,
+  `interp_census`, `interp_maxd`, `interp_2d`. [M] display 0.2: Frame Rate row live (60 · Auto · 120 · 144 · 165 · 240,
+  default Auto = retail on a 60 Hz display), saved as `display.fps`.
+- Tests: `tests/lua/interp.lua`, `tests/mods/interp_shots` (quality pictures), `tests/mods/interp_probe` (numbers in
+  rml.log for Windows runs, optional `seq.txt` taps).
+- RE: openrecet `winmain-and-bootstrap.md` "Presentation between ticks".
+
+Deviations / not done:
+- **Latency**: the picture is one tick behind (standard for interpolation); 60 stays the lowest-latency choice.
+- First person mouse look is interpolated like everything else (camera at 60 Hz + lerp), not sampled per refresh — a
+  "late camera" hook (mods supply the view at present time) is possible later.
+- `mod.on_present` stays per game frame (Lua at every replay would cost).
+- Lerped: positions / matrices only; 2D slides (menus) snap unless `interp_2d=1` (experimental, not looked at).
+- Pre-existing, not S10: black rectangles at the shop's corners at 854×480 `aspect=fill` (there with interpolation off
+  too; likely the diorama's edges beyond the 4:3 view, cf. Risks "missing sides") — widescreen follow-up.
 
 ## S8 result (2026-11-27)
 

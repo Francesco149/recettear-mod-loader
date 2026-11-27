@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-27, S8 done)
+## Where we are (2026-11-27, S10 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -15,7 +15,9 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `mod.game.party` (pos / facing / `hide_self`); [M] `free-camera`, [M] `first-person` (+ its Options page).
 - Asset layer (S8, `core/assets.h`): texture → path, load-time recolour sets (`core/recolor.h`, C on the loading thread),
   reload-by-glob through retail's own free + loader; [M] `wardrobe` (Options page "Wardrobe", rules in `regions.txt`).
-- Mod API 1.8 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- High refresh (S10, `core/interp.h`): `fps = 60|auto|N`; above 60 the shim replays each recorded D3D9 frame with matched
+  draws interpolated (one tick behind the sim); [M] display's Frame Rate row (default Auto).
+- Mod API 1.9 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -23,17 +25,28 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det title-options --mods display,ui_demo`, `rml det pause-options-saved --mods display,ui_demo`,
   first person: `rml test R tests/lua/first_person.lua` (on `up R --movie tear-menu-pages --cut 195 --mods
   free-camera,first-person`) + `tests/lua/fp_display.lua` (on `--movie market-buy-display --cut 1640`),
-  wardrobe / assets: `rml test R tests/lua/wardrobe.lua` (on `up R --save @fresh --mods wardrobe`).
+  wardrobe / assets: `rml test R tests/lua/wardrobe.lua` (on `up R --save @fresh --mods wardrobe`),
+  high refresh: `rml test R tests/lua/interp.lua` (free play, TESTING "Commands (S10)") +
+  `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Next: S10 — high refresh
+## Next: S11 — bindings breadth
 
-Per SESSIONS.md S10 (S9 is built last, after S12 — owner 2026-11-26). Notes:
-- Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel check
-  (display, free camera, first person, wardrobe): shortcut → load a save → shop → Button 4 (2 → Free → First Person);
-  pause → Options → Up → Right to "Wardrobe".
+Per SESSIONS.md S11 (S9 is built last, after S12 — owner 2026-11-26). Notes:
+- Owner checks due: S4–S8 + S10 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8,10}-sheets/`), cutestation feel
+  check (display, free camera, first person, wardrobe, **high refresh**): shortcut → load a save → shop → Button 4
+  (2 → Free → First Person); pause → Options → Up → Right to "Wardrobe"; Display Settings → Frame Rate (Auto follows
+  the monitor: set Windows to 144 Hz first — the desktop is at 60 now).
 - Pause-menu entries are still unbuilt (the wardrobe used an Options page) — pick up if a later mod needs one.
+- Widescreen: black rectangles at the shop's corners at 854×480 fill (pre-existing, seen in S10's sheets; likely the
+  diorama's edges beyond the 4:3 view) — look at it with the owner's eyes before S12's showcase.
+
+## S10 notes (reference)
+- Interpolation lives below the game: `interp_draws()` shows each draw's match / lerp flags; `interp_shots` gives
+  real k-1 / α 0 / α 0.5 / real k pictures under lockstep (census mode); the pump never runs under lockstep.
+- A draw not matching = it snaps (2D, new / vanished objects, camera cuts). Matching keys: `core/interp.c` `add_draw`.
+- Windows numbers: `tools/win_steam.py TAG --mods interp_probe …` (TESTING "Commands (S10)").
 
 ## S8 notes (reference)
 - Rules authoring: `make -C tools/librecolor`, then `../recettear-mods/tools/wardrobe/wardrobe.py --src

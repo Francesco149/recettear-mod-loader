@@ -33,7 +33,9 @@ from decompile/docs only, **[?]** unknown / to RE.
   thirds-of-ms (60/30/20/12/6 FPS); input poll `0x47b73c` when Δ ≥ 16.67 ms; under budget → `Sleep`;
   else `sim_a 0x4536cb` + `sim_b 0x49966a` × (speed+1), then render `0x4547ab` once. [doc, rhost-proven
   single call sites: `docs/findings/in-process-retail-host.md`]
-- Logic fixed at 60 Hz; no interpolation. Present: inside `0x4547ab` (`EndScene` → `Present(0,0,0,0)`,
+- Logic fixed at 60 Hz; no interpolation (the loader adds it at the D3D level, S10). Render `0x4547ab` mutates state
+  (ESC-prompt phase `0x6a4999c`, counters, glyph cache): never call it twice per tick. Nominal tick time at render =
+  `0x73de61c` − `0x73de624`/3 ms; the tick's only Sleep = `call [0x515058]` at `0x47bfa7` (S10 redirects it). Present: inside `0x4547ab` (`EndScene` → `Present(0,0,0,0)`,
   IDA 55446).
 - Asset loads run on `CreateThread` workers (engine-quirks §119) → texture hooks may fire off-thread.
 

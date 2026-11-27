@@ -105,7 +105,7 @@ Services (settings in the `display` mod; mechanism in the loader):
 | Resolution | back buffer = window client × render scale; engine 2D already scales by `w/640` |
 | Display mode | windowed (menu bar stripped) / borderless (WS_POPUP on the monitor) / exclusive |
 | VSYNC | present interval (fullscreen retail forces ONE; windowed retail = immediate) |
-| Frame rate | 60 paced (default); "Auto (refresh)" = interpolated presentation, see below |
+| Frame rate | `fps` = 60 (retail) / auto / N: above 60, replays of the recorded frame with matched draws interpolated (S10, below) |
 | Render scale | render at k× then filtered downsample at present (SSAA); also the 640×480-only RTs |
 | Aspect | Hor+ (S4, `core/wide.h`): retail keeps a 4:3 view (`0x5cbc04` = view_w); the render target is wider; the 18 PerspectiveFovRH call sites get the real aspect; 2D remapped in the D3D8 wrapper |
 | HUD anchor | the 2D remap: centre the 4:3 view (+ clip to it), stretch fills, pillarbox full-screen pictures, push HUD widgets (key atlas quads, `profiles/en-1.108/hud.txt`) toward the edges by `hud=%` |
@@ -126,12 +126,20 @@ off-screen layout leaks into the margins; `clip2d=0` off). 3D→2D markers (`0x4
 their actor. The 2D vertex copy is ours; what does change in game memory is render state (the projection matrices,
 the marker outputs) — `rml det` across aspects is the render-only proof (TESTING "Commands (S4)").
 
-**> 60 FPS.** The sim is locked at 60 Hz (`0x47be92`: N sims then one render). A higher refresh can only
-show new information by **interpolated rendering**: snapshot the render-relevant state after each sim tick
-(camera eye/target/yaw, party + actor positions, billboard matrix), and on each display refresh render a
-frame at `alpha = t / tick` with those fields lerped, then restore. Particles/UI snap. This is its own
-research session (S11); until then "Auto" means 60 Hz sim + refresh-rate presentation with correct pacing
-(no speed-up: the clock is QPC-based, not vsync-based).
+**> 60 FPS (S10, `core/interp.h`).** The sim is locked at 60 Hz (`0x47be92`: N sims then one render), and retail's
+render mutates game state (the ESC-prompt phase `0x6a4999c`, frame / fps counters, the glyph cache — openrecet
+`winmain-and-bootstrap.md` "Presentation between ticks"), so a second retail render per tick is not render-only.
+Instead the d3d9 shim **records** every state / draw call of each real frame (generated thunks → `irec_call`: args +
+DrawPrimitiveUP data copied, COM args AddRef'd, a shadow of the device state gives each frame its start state), keeps
+frames k-1 and k, **matches** k's draws to k-1's (signature = primitive, counts, stride / FVF, stage-0 texture, VB /
+IB, render target; nearest anchor among equals: UP centroid × WORLD or the WORLD translation; camera cuts and moves
+beyond `interp_maxd` snap) and, per display refresh, **replays** frame k into the game target at α = (now − T_k) /
+tick (T_k = retail's nominal tick time): WORLD / VIEW / PROJECTION and UP world positions of matched draws lerped,
+pre-transformed 2D and unmatched draws as recorded (UVs / animation frames always k's). The picture runs one tick
+behind the sim. The pump runs at the clock call site (pre) and in the tick's Sleep `0x47bfa7` (redirected); vsync
+paces it, else a fixed cadence. Nothing in game memory is touched: render-only by construction (`rml det` with
+recording on = identical). A resource written while a frame holds it marks that frame unreplayable (shown as is).
+`fps = 60` (default) = retail; `auto` = the monitor's refresh when > 60.
 
 ### Hooks
 
@@ -148,7 +156,7 @@ pass, `0x45bbf9`, not all 19 sites).
 | mod init (`init.lua`, `RmlModInit`) | the game's `CreateDevice` returning (main thread; window + device up, before the boot scene builds the title rows) | once |
 | `mod.on_frame` / `mod.on_render(pre, post)` | render `0x4547ab`'s one call site (`0x47bf50`), pre / post | one per rendered frame (60 Hz; none while paused) |
 | `mod.on_tick` | sim_a `0x4536cb`'s one call site (`0x47bf25`), post | one per game tick (60 Hz, ×(speed+1)) |
-| `mod.on_present` | our Present wrapper | per present (incl. interpolated frames later) |
+| `mod.on_present` | our Present wrapper | per game frame (replays between ticks don't call it) |
 | `mod.main(fn)` | next `on_frame` | queue |
 
 All engine hooks of the loader itself are **call-site redirects** (`core/callsite.h`): the loop's single

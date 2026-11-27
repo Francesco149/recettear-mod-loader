@@ -116,3 +116,17 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 - Authoring (offline, no game): `make -C tools/librecolor` (core/recolor.c + imgfile.c as a host .so) and
   `../recettear-mods/tools/wardrobe/wardrobe.py --src <extracted data> overlay|sheet|lab` — the exact kernel the loader runs.
   Live in a run: `tools/rml lua R 'return wardrobe.apply{hair="#20c040"}'` (slots reloaded).
+
+## Commands (S10)
+
+- `tools/rml up R --save 5816458d --cfg width=854 height=480 aspect=fill fps=144 vsync=off`, `tools/rml tap R "A .*90 A
+  .*90 A .*120"` (title → the shop), `tools/rml test R tests/lua/interp.lua` — high refresh in free play (10 checks:
+  present rate = fps, 60 ticks/s, α vs the clock, matched draws / no conflicts, replay at α 1 = retail's frame bytes,
+  fps 0 ↔ N live, after a device reset). No lockstep: the pump runs on the real clock (`rml det` runs don't replay).
+- `tools/rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1` — recording on is render-only.
+- `tests/mods/interp_shots` + `frames.txt` with `--movie S --pace turbo --cfg … interp_census=1` — real k-1 / α 0 /
+  α 0.5 / real k pictures per listed frame (interpolation quality; a1 must equal real k).
+- `tools/win_steam.py TAG --mods interp_probe --secs 40 --cfg display=exclusive width=1920 height=1080 refresh=144
+  vsync=on fps=auto` — the real GPU; `tests/mods/interp_probe/seq.txt` (rd-style taps, gitignored) walks the shop;
+  `interp_probe:` lines in the fetched rml.log = presents/s, ticks/s, interval mean / sd / max, α coherence.
+- Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.
