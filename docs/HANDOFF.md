@@ -40,8 +40,7 @@ Per SESSIONS.md S12 (S9 after it). Notes:
 - Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel
   check (display, free camera, first person, wardrobe): shortcut → load a save → shop → Button 4 (2 → Free → First
   Person); pause → Options → Up → Right to "Wardrobe". S10.2 high refresh: owner-confirmed smooth (2026-11-27).
-- Dashboard: `examples/dashboard` is a loader example (not installed by win_install, which takes `../recettear-mods/mods`);
-  copy it to `C:\rml-play\mods\` to try it, F10.
+- Dashboard: `examples/dashboard` (a loader example) is installed by win_install too (`EXAMPLES`); F10 shows it.
 - Pause-menu entries are still unbuilt (the wardrobe used an Options page) — pick up if a later mod needs one.
 - Widescreen: black rectangles at the shop's corners at 854×480 fill (pre-existing, seen in S10's sheets; likely the
   diorama's edges beyond the 4:3 view) — look at it with the owner's eyes before S12's showcase.
