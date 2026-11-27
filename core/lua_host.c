@@ -141,16 +141,10 @@ static int l_gfx_apply(lua_State *L) {
     lua_pushboolean(L, 1); lua_pushstring(L, need_reset ? "reset" : "live");
     return 2;
 }
-// mod.assets.slot(path) — retail's texture slot {tex, w, h} holding that UI picture now (nil if not loaded);
-// mod.assets.path(tex) — the path a texture pointer was loaded from
+// mod.assets.slot(path) for ui.lua (the mod.assets table itself: core/assets.c)
 static int l_asset_slot(lua_State *L) {
     int *s = assets_slot(luaL_checkstring(L, 1));
     if (s) lua_pushnumber(L, (lua_Number)(uintptr_t)s); else lua_pushnil(L);
-    return 1;
-}
-static int l_asset_path(lua_State *L) {
-    const char *p = assets_path((const void *)(uintptr_t)(uint32_t)luaL_checknumber(L, 1));
-    if (p) lua_pushstring(L, p); else lua_pushnil(L);
     return 1;
 }
 // mod.ui.native — core/lua/ui.lua, built once (shared by every mod: one page registry, one set of hooks)
@@ -317,10 +311,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_gfx_monitor);     lua_setfield(L, -2, "monitor");
     lua_pushcfunction(L, l_gfx_wanted);      lua_setfield(L, -2, "wanted");
     lua_setfield(L, -2, "gfx");
-    lua_newtable(L);                                                          // mod.assets (S5 seed; S8 adds the rest)
-    lua_pushcfunction(L, l_asset_slot);      lua_setfield(L, -2, "slot");
-    lua_pushcfunction(L, l_asset_path);      lua_setfield(L, -2, "path");
-    lua_setfield(L, -2, "assets");
+    assets_push_lua(L);                      lua_setfield(L, -2, "assets");  // mod.assets (core/assets.h)
     lua_newtable(L);                                                          // mod.ui (S5): .native = the shared kit
     push_ui(L);                              lua_setfield(L, -2, "native");
     lua_setfield(L, -2, "ui");

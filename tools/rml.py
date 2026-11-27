@@ -218,8 +218,13 @@ def cmd_up(a):
     d = run_dir(a.run)
     if os.path.exists(os.path.join(d, "run.json")) and alive(meta(a.run)["game_pid"]):
         die(f"run {a.run} is up (rml down {a.run})")
+    kept_modcfg = None   # --keep-modcfg: the run's saved mod settings survive the run dir's rebuild
+    if getattr(a, "keep_modcfg", False) and os.path.exists(os.path.join(d, "rml_mods.cfg")):
+        kept_modcfg = open(os.path.join(d, "rml_mods.cfg")).read()
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
+    if kept_modcfg is not None:
+        open(os.path.join(d, "rml_mods.cfg"), "w").write(kept_modcfg)
     for f in ASSETS:
         src = os.path.join(STAGED, f)
         if os.path.exists(src):

@@ -148,7 +148,8 @@ local VIS, PITCH, HEADER_Y = 6, 40, 88
 local SEL, NORM, DIM = 0xff7f7f00, 0xff7f7f7f, 0xff383838
 
 -- page{title=, rows={row...}}; row = { label=, value=fn → string | nil, step=fn(dir), activate=fn, help=string|fn,
--- enabled=fn → bool }.  Returns the page table (rows may be edited later).  `menu`: "options" (title + pause) or
+-- enabled=fn → bool, swatch=fn → argb | nil (a colour box left of the value), alt=fn (Button 3) }.  The returned
+-- page's .draw = fn(slide_x, base_y, row) draws extra art while the page shows (API 1.8).  Returns the page table (rows may be edited later).  `menu`: "options" (title + pause) or
 -- "title.options" / "pause.options" (one host only).
 function N.page(menu, title, rows, owner)
   local hosts = (menu == 'title.options' and { title = true }) or (menu == 'pause.options' and { pause = true })
@@ -239,7 +240,7 @@ local function input(h)
   -- fresh presses only (no auto-repeat): onto / off the header and page switches, so a held direction stops at the
   -- header instead of repeating through it (retail re-fires a held bit after 12 ticks, then every 4: quirk #44)
   local nU, nD, nL, nR = bit.band(pr, 4) ~= 0, bit.band(pr, 8) ~= 0, bit.band(pr, 2) ~= 0, bit.band(pr, 1) ~= 0
-  local A, B = bit.band(pr, 0x10) ~= 0, bit.band(pr, 0x20) ~= 0
+  local A, B, C = bit.band(pr, 0x10) ~= 0, bit.band(pr, 0x20) ~= 0, bit.band(pr, 0x40) ~= 0
   local HS = H[h]
   local npages = #list
   local function switch(dir)
@@ -283,6 +284,9 @@ local function input(h)
     elseif (L or R) and enabled(p.rows[st.row + 1]) and p.rows[st.row + 1].step then
       local ok, ch = pcall(p.rows[st.row + 1].step, R and 1 or -1)
       if not ok then log('[ui] step error: ' .. tostring(ch)) elseif ch ~= false then SE(0x146) end
+    elseif C and enabled(p.rows[st.row + 1]) and p.rows[st.row + 1].alt then
+      local ok, err = pcall(p.rows[st.row + 1].alt)
+      if not ok then log('[ui] alt error: ' .. tostring(err)) else SE(0x146) end
     elseif A and enabled(p.rows[st.row + 1]) then
       local r = p.rows[st.row + 1]
       local ok, err = true, nil
@@ -330,6 +334,8 @@ local function render_page(h, sx, by)
         if w > room and w > 0 then vs = math.max(0.6, vs * room / w); w = N.measure(v, vs) end
         local dy = (0.9 - vs) * 21 * 0.5   -- keep the baseline centred on the row
         N.text(sx + 440, y + dy, v, col, vs, 'r')
+        local sw = r.swatch and select(2, pcall(r.swatch))
+        if type(sw) == 'number' then N.swatch(sx + 440 - w - 22, y + 3, 14, 14, sw); w = w + 20 end
         if i == st.row and enabled(r) and r.step then
           N.art('arrow_l', sx + 440 - w - 19, y + 4, 15, 11)
           N.art('arrow_r', sx + 444, y + 4, 15, 11)
@@ -343,6 +349,10 @@ local function render_page(h, sx, by)
   local help = r and r.help
   if type(help) == 'function' then local ok, v = pcall(help); help = ok and v or nil end
   if help then N.text(sx + 320, by + 340, help, NORM, 0.7, 'c') end
+  if p.draw then   -- the page's own drawing (outside the panel: x < 160 or > 480 is free in the 4:3 view)
+    local ok, err = pcall(p.draw, sx, by, st.row)
+    if not ok then log('[ui] page draw error: ' .. tostring(err)) end
+  end
 end
 
 local function render_header(h, sx)
