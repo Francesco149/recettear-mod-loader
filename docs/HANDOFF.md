@@ -17,7 +17,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   reload-by-glob through retail's own free + loader; [M] `wardrobe` (Options page "Wardrobe", rules in `regions.txt`).
 - High refresh (S10, `core/interp.h`): `fps = 60|auto|N`; above 60 the shim replays each recorded D3D9 frame with matched
   draws interpolated (one tick behind the sim); [M] display's Frame Rate row (default Auto).
-- Mod API 1.9 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- Mod API 1.10 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -26,7 +26,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   first person: `rml test R tests/lua/first_person.lua` (on `up R --movie tear-menu-pages --cut 195 --mods
   free-camera,first-person`) + `tests/lua/fp_display.lua` (on `--movie market-buy-display --cut 1640`),
   wardrobe / assets: `rml test R tests/lua/wardrobe.lua` (on `up R --save @fresh --mods wardrobe`),
-  high refresh: `rml test R tests/lua/interp.lua` (free play, TESTING "Commands (S10)") +
+  high refresh: `rml test R tests/lua/interp.lua` + `tests/lua/interp_late.lua` (free play, TESTING "Commands (S10)") +
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
@@ -35,7 +35,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 
 Per SESSIONS.md S11 (S9 is built last, after S12 — owner 2026-11-26). Notes:
 - Owner checks due: S4–S8 + S10 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8,10}-sheets/`), cutestation feel
-  check (display, free camera, first person, wardrobe, **high refresh**): shortcut → load a save → shop → Button 4
+  check (display, free camera, first person, wardrobe, **high refresh + first-person mouse look at 144 Hz**): shortcut → load a save → shop → Button 4
   (2 → Free → First Person); pause → Options → Up → Right to "Wardrobe"; Display Settings → Frame Rate (Auto follows
   the monitor: set Windows to 144 Hz first — the desktop is at 60 now).
 - Pause-menu entries are still unbuilt (the wardrobe used an Options page) — pick up if a later mod needs one.

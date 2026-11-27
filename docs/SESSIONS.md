@@ -34,6 +34,22 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S10.1 (2026-11-27) — mouse look at the display rate (owner: yes to that, no to prediction)
+
+Interpolation keeps the picture one tick behind; for first person the turn is what you feel, so the view is now sampled
+per refresh. The camera binding records each frame's pose (eye / target / yaw) of a mode with `late(p)`; per replay
+it calls `late` with the pose lerped at α, the mode re-aims from `mod.input.mouse_pending()` (motion since the tick's
+latch: yaw_tick + dx·sens, pitch likewise — continuous across the latch), and the loader builds the view with retail's
+own D3DX calls (LookAtRH × RotZ(`0x6051c4`/2) on its own buffers) and puts it on every draw whose VIEW was the house
+view `0x73de29c`. Eye position stays interpolated; billboards keep the tick's facing basis (sub-tick rotation: not
+visible). Pad turning (Skill 1/2) still steps per tick. API 1.10 (also fixes `RML_API_MINOR`, left at 8 by S10).
+
+Gates: `tests/lua/interp_late.lua` 6/6 (late at offset 0 = retail's frame bytes; offset turns the picture; once per
+refresh), FP's own late vs its tick pose at α 1: 150 px differ by float rounding (3 > 8/255); cutestation, exclusive
+144 Hz, first person on: late view 144/s, 144.0 presents/s, 60.0 ticks/s, interval sd 0.47 ms; regressions
+`first_person.lua` 26/26, `fp_display.lua` 9/9, `camera.lua` 20/20. Owner feel check: mouse look in first person at
+144 Hz.
+
 ## S10 result (2026-11-27)
 
 Gate (owner's monitor is a 144 Hz panel, desktop at 60 → measured at **144**, not 165): cutestation RTX 5060, Steam exe,
@@ -66,8 +82,7 @@ Built:
 
 Deviations / not done:
 - **Latency**: the picture is one tick behind (standard for interpolation); 60 stays the lowest-latency choice.
-- First person mouse look is interpolated like everything else (camera at 60 Hz + lerp), not sampled per refresh — a
-  "late camera" hook (mods supply the view at present time) is possible later.
+- First person mouse look → done in S10.1 (late view).
 - `mod.on_present` stays per game frame (Lua at every replay would cost).
 - Lerped: positions / matrices only; 2D slides (menus) snap unless `interp_2d=1` (experimental, not looked at).
 - Pre-existing, not S10: black rectangles at the shop's corners at 854×480 `aspect=fill` (there with interpolation off

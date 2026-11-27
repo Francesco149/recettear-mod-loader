@@ -123,6 +123,8 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   .*90 A .*120"` (title → the shop), `tools/rml test R tests/lua/interp.lua` — high refresh in free play (10 checks:
   present rate = fps, 60 ticks/s, α vs the clock, matched draws / no conflicts, replay at α 1 = retail's frame bytes,
   fps 0 ↔ N live, after a device reset). No lockstep: the pump runs on the real clock (`rml det` runs don't replay).
+- `tools/rml test R tests/lua/interp_late.lua` (same run; `--mods free-camera,first-person` optional) — the late view
+  (S10.1): a test camera mode's `late()` at offset 0 = retail's bytes, an offset turns the picture, once per refresh.
 - `tools/rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1` — recording on is render-only.
 - `tests/mods/interp_shots` + `frames.txt` with `--movie S --pace turbo --cfg … interp_census=1` — real k-1 / α 0 /
   α 0.5 / real k pictures per listed frame (interpolation quality; a1 must equal real k).
