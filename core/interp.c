@@ -90,6 +90,7 @@ typedef struct {
     Xf *x; int nx, cx;
     void **refs; int nref, cref;
     double t_ms, tick_ms; // nominal tick time (retail's clock) + tick length
+    float cam_v[16];      // retail's house view 0x73de29c when the frame ended (draws with this VIEW = the camera's)
     int notes, conflict, ok;
 } Frame;
 static Frame g_fr[3];
@@ -497,11 +498,53 @@ static void lerp16(const float *a, const float *b, float t, float *o) { for (int
 
 static uint8_t *g_tmp; static size_t g_tmpcap;
 
+// ── late view: a camera mode's pose sampled per refresh (mouse look at the display rate) ──
+static lua_State *g_lateL;
+static int g_late_ref = LUA_NOREF;
+static uint32_t g_late_used;
+typedef void *(WINAPI *LookAtFn)(float *, const float *, const float *, const float *);
+typedef void *(WINAPI *RotZFn)(float *, float);
+typedef void *(WINAPI *MulFn)(float *, const float *, const float *);
+// retail's view build 0x40120c on our own buffers: LookAtRH(eye, target, up 0,1,0) × RotationZ(0x6051c4 / 2) — the
+// exe's static D3DX (0x4a3b52, 0x4a368c, 0x4a2a10, pure) so the floats match retail's.
+static void build_view(const float *eye, const float *tgt, float *out) {
+    static const float up[3] = { 0, 1, 0 };
+    float v[16], rz[16];
+    ((LookAtFn)0x4a3b52u)(v, eye, tgt, up);
+    ((RotZFn)0x4a368cu)(rz, *(volatile float *)0x6051c4u / 2.0f);
+    ((MulFn)0x4a2a10u)(out, v, rz);
+}
+static int late_view(float alpha, float *out) {
+    if (g_late_ref == LUA_NOREF || !g_lateL) return 0;
+    lua_State *L = g_lateL;
+    int top = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_late_ref);
+    lua_pushnumber(L, alpha);
+    int ok = 0;
+    if (lua_pcall(L, 1, 6, 0) == 0) {
+        float e[3], t[3];
+        ok = 1;
+        for (int i = 0; i < 6; i++) {
+            if (!lua_isnumber(L, top + 1 + i)) { ok = 0; break; }
+            (i < 3 ? e : t)[i % 3] = (float)lua_tonumber(L, top + 1 + i);
+        }
+        if (ok) build_view(e, t, out);
+    } else {
+        ml_log("[interp] late view: %s — dropped", lua_tostring(L, -1));
+        luaL_unref(L, LUA_REGISTRYINDEX, g_late_ref); g_late_ref = LUA_NOREF;
+    }
+    lua_settop(L, top);
+    return ok;
+}
+
 static int replay(float alpha) {
     if (!g_real || g_cur < 0 || g_prev < 0) return 0;
     Frame *c = &g_fr[g_cur], *p = &g_fr[g_prev];
     if (!c->ok) return 0;
     double t0 = qpc_ms();
+    float late_v[16];
+    int late = late_view(alpha, late_v);
+    if (late) g_late_used++;
     Xf dev;
     sh_matrix(D3DTS_WORLD, dev.w); sh_matrix(D3DTS_VIEW, dev.v); sh_matrix(D3DTS_PROJECTION, dev.p);
     // the device state frame k began from
@@ -526,6 +569,7 @@ static int replay(float alpha) {
                 const Xf *xa = &p->x[q->xf], *xb = &c->x[d->xf];
                 lerp16(xa->w, xb->w, alpha, want.w); lerp16(xa->v, xb->v, alpha, want.v); lerp16(xa->p, xb->p, alpha, want.p);
             } else want = c->x[d->xf];
+            if (late && !d->rhw && !memcmp(c->x[d->xf].v, c->cam_v, 64)) memcpy(want.v, late_v, 64);   // the camera's draws
             put_xf(&dev, &want);
             if (q && (d->lerp & 2)) {
                 const uint8_t *vb = cmd_blob(cmd, (int)d->data);
@@ -681,6 +725,7 @@ int interp_game_present(void) {
     if (!g_irec_on) return 0;
     Frame *f = &g_fr[g_rec];
     f->ok = !f->conflict && f->nd > 0;
+    memcpy(f->cam_v, (const void *)0x73de29cu, 64);
     S.frames++;
     S.last_cmds = 0; S.last_bytes = f->cmds.n;
     for (uint32_t o = 0; o < f->cmds.n; o += ((const Cmd *)(f->cmds.p + o))->len) S.last_cmds++;
@@ -766,7 +811,7 @@ static int l_interp(lua_State *L) {
     N("fps", g_fps); N("hz", g_hz); N("frames", S.frames); N("replays", S.replays); N("presents", S.presents);
     N("real_presents", S.real_presents); N("draws", S.last_draws); N("matched", S.last_matched);
     N("lerped", S.last_lerped); N("snapped", S.last_draws - S.last_matched); N("conflicts", S.conflicts);
-    N("cmds", S.last_cmds); N("bytes", S.last_bytes); N("alpha", S.last_alpha);
+    N("late", g_late_used); N("cmds", S.last_cmds); N("bytes", S.last_bytes); N("alpha", S.last_alpha);
     N("now", qpc_ms());
     N("ms_replay", S.replays ? S.ms_replay / (double)S.replays : 0.0); N("maxd", g_maxd);
     lua_newtable(L);
@@ -850,7 +895,16 @@ static int l_interp_trace(lua_State *L) {
     }
     return 1;
 }
+// interp_view(fn | nil) — fn(alpha) -> ex, ey, ez, tx, ty, tz (or nothing) per replay: that eye / target replaces the
+// VIEW of every draw that used retail's house view (0x73de29c) in the frame.  One callback (the camera binding's).
+static int l_interp_view(lua_State *L) {
+    if (g_late_ref != LUA_NOREF && g_lateL) { luaL_unref(g_lateL, LUA_REGISTRYINDEX, g_late_ref); g_late_ref = LUA_NOREF; }
+    if (lua_isfunction(L, 1)) { lua_pushvalue(L, 1); g_late_ref = luaL_ref(L, LUA_REGISTRYINDEX); g_lateL = L; }
+    lua_pushboolean(L, 1);
+    return 1;
+}
 void interp_push_lua(lua_State *L) {
+    lua_pushcfunction(L, l_interp_view);   lua_setfield(L, -2, "interp_view");
     lua_pushcfunction(L, l_interp_trace);  lua_setfield(L, -2, "interp_trace");
     lua_pushcfunction(L, l_interp_draws);  lua_setfield(L, -2, "interp_draws");
     lua_pushcfunction(L, l_interp);        lua_setfield(L, -2, "interp");

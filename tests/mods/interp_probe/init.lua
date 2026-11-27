@@ -43,8 +43,8 @@ mod.on_frame(function()
   local mean = n > 0 and sum / n or 0
   local sd = n > 0 and math.sqrt(math.max(0, sq / n - mean * mean)) or 0
   mod.log(("interp_probe: on %s fps %d hz %.0f | %.1f presents/s %.1f ticks/s | interval %.2f ms sd %.2f max %.2f | "
-           .. "alpha back-steps %d worst %.4f | draws %d matched %d lerped %d conflicts %d | replay %.3f ms | real %d")
+           .. "alpha back-steps %d worst %.4f | draws %d matched %d lerped %d conflicts %d | replay %.3f ms | real %d | late %d")
           :format(tostring(s.on), s.fps, s.hz, (s.presents - p0) / dt, (mod.tick() - k0) / dt, mean, sd, mx, back, worst,
-                  s.draws, s.matched, s.lerped, s.conflicts, s.ms_replay, s.real_presents))
+                  s.draws, s.matched, s.lerped, s.conflicts, s.ms_replay, s.real_presents, s.late or 0))
   t0, p0, k0 = s.now, s.presents, mod.tick()
 end)

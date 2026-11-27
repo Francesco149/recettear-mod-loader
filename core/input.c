@@ -172,6 +172,14 @@ static int l_mouse(lua_State *L) {
     lua_pushinteger(L, g_wheel); lua_setfield(L, -2, "wheel");
     return 1;
 }
+// mod.input.mouse_pending() -> {dx, dy}: raw / cursor motion since the last input tick latched it (S10.1: a camera
+// sampled per display refresh adds it to what mouse() gave this tick)
+static int l_mouse_pending(lua_State *L) {
+    lua_newtable(L);
+    lua_pushinteger(L, g_acc_dx); lua_setfield(L, -2, "dx");
+    lua_pushinteger(L, g_acc_dy); lua_setfield(L, -2, "dy");
+    return 1;
+}
 static int l_capture(lua_State *L) {
     int on = lua_toboolean(L, 1);
     if (on == g_captured || !g_hwnd) { lua_pushboolean(L, g_captured); return 1; }
@@ -199,6 +207,7 @@ void input_install_lua(lua_State *L) {
     lua_pushcfunction(L, l_key);     lua_setfield(L, -2, "key");
     lua_pushcfunction(L, l_pressed); lua_setfield(L, -2, "pressed");
     lua_pushcfunction(L, l_mouse);   lua_setfield(L, -2, "mouse");
+    lua_pushcfunction(L, l_mouse_pending); lua_setfield(L, -2, "mouse_pending");
     lua_pushcfunction(L, l_capture); lua_setfield(L, -2, "capture");
     lua_pushcfunction(L, l_pad);     lua_setfield(L, -2, "pad");
     lua_pushcfunction(L, l_mask);    lua_setfield(L, -2, "mask");

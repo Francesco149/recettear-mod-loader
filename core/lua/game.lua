@@ -125,7 +125,7 @@ end
 -- vanilla): entering a mod mode = the press is taken from retail at the cycle point; leaving the last one lets it
 -- through (retail 2 → 0).  A mode's pose runs right after retail's (so retail's own pose, its rand() shake and its
 -- smoothing all run unchanged) and before the billboard basis.  Hooks are installed on the first add_mode.
-function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
+function B.camera(mem, sym, hook, log, cfg_get, cfg_set, gfx)
   local C = {}
   local EYE, TGT, YAW, YAW_T, FOV = 0x73de31c, 0x73de328, 0x73de39c, 0x56db060, 0x73de3a0
   local PRESSED, STAGE, STAGE_TYPE, STAGE_CLASS = 0x73dddd4, 0x438b4dc, 0x68dd3fc, 0x438b4e8
@@ -249,9 +249,34 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
     end
     if proj.near then mem.write_f32(a + 12, proj.near) end
   end
+  -- per-frame poses for the late view (S10.1): {eye, target, yaw} of the last two rendered frames of a mode with late()
+  local fr_prev, fr_cur = nil, nil
+  local function keep_frame(m)
+    if not m or not m.late then fr_prev, fr_cur = nil, nil; return end
+    fr_prev = fr_cur
+    fr_cur = { eye = v3(EYE), target = v3(TGT), yaw = mem.read_f32(YAW) }
+  end
+  local late_p = { eye = { 0, 0, 0 }, target = { 0, 0, 0 } }
+  -- per display refresh (interpolated presentation): the active mode's late(p) — p.eye / p.target = the frame's pose
+  -- lerped between the last two frames at p.alpha (the picture's moment), p.yaw = the frame's yaw; edit in place,
+  -- return true.  The loader builds the view as retail does and puts it on every draw that used the house view.
+  local function late(alpha)
+    if cur == 0 or not fr_prev or not fr_cur or not C.active() then return end
+    local m = modes[cur]
+    if not m.late then return end
+    local e, t = late_p.eye, late_p.target
+    for k = 1, 3 do
+      e[k] = fr_prev.eye[k] + (fr_cur.eye[k] - fr_prev.eye[k]) * alpha
+      t[k] = fr_prev.target[k] + (fr_cur.target[k] - fr_prev.target[k]) * alpha
+    end
+    late_p.yaw, late_p.alpha = fr_cur.yaw, alpha
+    local ok, apply = pcall(m.late, late_p)
+    if not ok then log_('[camera] ' .. m.name .. '.late: ' .. tostring(apply)); return end
+    if apply then return e[1], e[2], e[3], t[1], t[2], t[3] end
+  end
   local function pose_post()
     proj_armed = false
-    if cur == 0 or not C.active() then return end
+    if cur == 0 or not C.active() then fr_prev, fr_cur = nil, nil; return end
     proj_armed = proj ~= nil
     local m = modes[cur]
     if not m.pose then return end
@@ -259,10 +284,13 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
     for k = 0, 2 do e[k + 1] = mem.read_f32(EYE + 4 * k); t[k + 1] = mem.read_f32(TGT + 4 * k) end
     scratch.yaw, scratch.R, scratch.H = mem.read_f32(YAW), C.distance(), C.height()
     local ok, apply = pcall(m.pose, scratch)
-    if not ok then log_('[camera] ' .. m.name .. '.pose: ' .. tostring(apply)); return end
-    if not apply then return end
+    if not ok or not apply then
+      if not ok then log_('[camera] ' .. m.name .. '.pose: ' .. tostring(apply)) end
+      fr_prev, fr_cur = nil, nil; return
+    end
     for k = 0, 2 do mem.write_f32(EYE + 4 * k, e[k + 1]); mem.write_f32(TGT + 4 * k, t[k + 1]) end
     VIEW()
+    keep_frame(m)
   end
 
   local installed = false
@@ -280,6 +308,7 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
     end
     hook.callsite(s_sim, { pre = sim_pre })
     hook.callsite(s_pose, { post = pose_post })
+    if gfx and gfx.interp_view then gfx.interp_view(late) end
     hook.callsite(s_gate, { post = function()
       pend = false
       if mem.read_i32(0x73dddb4) ~= 0 or bit.band(mem.read_u8(PRESSED) or 0, 0x80) == 0 then return end
@@ -311,7 +340,9 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set)
   -- add_mode{name, on_enter(), on_leave(), on_tick(active) (each game tick, before the sim), pose(p) → true to apply
   -- (p.eye / p.target {x,y,z} = retail's pose this frame, edit in place; p.yaw, p.R, p.H = retail's yaw / distance /
   -- height), draw() (house 2D pass, render; mod.ui.native drawing), order (cycle position: lower first, default 100;
-  -- ties keep registration order)}.
+  -- ties keep registration order), late(p) → true (per display refresh above 60 Hz, S10.1: p.eye / p.target = this
+  -- mode's pose lerped between the last two frames at p.alpha, p.yaw = the frame's yaw — re-aim from input that came
+  -- in since the tick, e.g. mouse.pending(); render-only)}.
   function C.add_mode(m)
     assert(type(m) == 'table' and m.name, 'add_mode{name=…}')
     if not install() then return false end
