@@ -134,7 +134,8 @@ DrawPrimitiveUP data copied, COM args AddRef'd, a shadow of the device state giv
 frames k-1 and k, **matches** k's draws to k-1's (signature = primitive, counts, stride / FVF, stage-0 texture, VB /
 IB, render target; nearest anchor among equals: UP centroid × WORLD or the WORLD translation; camera cuts and moves
 beyond `interp_maxd` snap) and, per display refresh, **replays** frame k into the game target at α = (now − T_k) /
-tick (T_k = retail's nominal tick time): WORLD / VIEW / PROJECTION and UP world positions of matched draws lerped,
+tick (T_k = retail's nominal tick time; S10.2: sampled on the vblank grid, shown moment = grid − tick − 4 ms over the
+pairs k-1 → k / k-2 → k-1 so late ticks never hold the picture): WORLD / VIEW / PROJECTION and UP world positions of matched draws lerped,
 pre-transformed 2D and unmatched draws as recorded (UVs / animation frames always k's). The picture runs one tick
 behind the sim. The pump runs at the clock call site (pre) and in the tick's Sleep `0x47bfa7` (redirected); vsync
 paces it, else a fixed cadence. Nothing in game memory is touched: render-only by construction (`rml det` with

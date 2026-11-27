@@ -130,5 +130,7 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   α 0.5 / real k pictures per listed frame (interpolation quality; a1 must equal real k).
 - `tools/win_steam.py TAG --mods interp_probe --secs 40 --cfg display=exclusive width=1920 height=1080 refresh=144
   vsync=on fps=auto` — the real GPU; `tests/mods/interp_probe/seq.txt` (rd-style taps, gitignored) walks the shop;
-  `interp_probe:` lines in the fetched rml.log = presents/s, ticks/s, interval mean / sd / max, α coherence.
+  `interp_probe:` lines in the fetched rml.log = presents/s, ticks/s, interval mean / sd / max, α coherence, and
+  **shown step** (the moment on screen per present: must be one period, sd ≈ 0 — the smoothness number, S10.2);
+  `--modcfg mod.k=v` seeds rml_mods.cfg (e.g. `display.fps=60 display.display=exclusive` → the stock 60 Hz switch).
 - Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.

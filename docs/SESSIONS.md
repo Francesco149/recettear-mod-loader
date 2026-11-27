@@ -34,6 +34,29 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S10.2 (2026-11-27) — owner: "not perfectly smooth"; stock 60 option
+
+Measured on cutestation (exclusive 144, vsync) what the eye gets: the moment shown should advance by exactly one
+refresh per present. Before: **sd 0.56 ms** (α sampled at submit time, which the tick's own work shifts 1–3 ms) and
+~6 % of presents clamped at α 1 (the game records tick k 0.5–3.5 ms after its nominal time). Fixes:
+- α sampled on the **vblank grid**: a phase locked onto the blocked Present returns (10 % of each error per return —
+  DWM returns jitter); no vsync = the pump's cadence slot (a late pump skips whole slots).
+- The shown moment = grid time − one tick − **4 ms margin** (`interp_margin`), kept inside a recorded pair by holding
+  **k-2** as well: the replay picks k-1 → k or k-2 → k-1 (`replay_pair`; it ends by re-applying the recording's start
+  state, so replaying an older frame leaves the device as the game left it). The late view gets u ∈ [−1, 1].
+- A grid point *after* now was tried first: it overran the newest tick (α > 1 on a third of presents) — the last grid
+  point at or before now it is.
+- **The likely cause of the owner's jitter: x87 precision.** D3D's CreateDevice / Reset without FPU_PRESERVE leave the
+  x87 at 24-bit precision (openrecet quirk §138); after any Reset (the display mod's boot-time apply = the owner's
+  setup) interp.c's QPC-ms doubles (~1e8) rounded to 16–32 ms: every frame's timing was quantised. interp.c now
+  builds with `-msse2 -mfpmath=sse` (SSE math ignores the x87 control word); measured again with the display mod's
+  Reset in the path: sd 0.001 ms.
+Result: shown-moment step **sd 0.001 ms exclusive, 0.020 ms borderless (vsync), 0.000 vsync off**; 0 holds; 144.0
+presents/s, 60.0 ticks/s. Latency: one tick + 4 ms + ≤ one refresh (the price of exact steps).
+- [M] display 0.3: Frame Rate "60 (stock)" = interpolation off; in Fullscreen it also sets the display to 60 Hz
+  (retail's even pacing), other rates to the resolution's highest refresh (D3D's exclusive default is usually 60).
+- `tools/win_steam.py --modcfg`; `interp_probe` logs the shown-moment step; `interp.lua` checks it (sd < 0.1 ms).
+
 ## S10.1 (2026-11-27) — mouse look at the display rate (owner: yes to that, no to prediction)
 
 Interpolation keeps the picture one tick behind; for first person the turn is what you feel, so the view is now sampled
