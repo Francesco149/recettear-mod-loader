@@ -17,6 +17,7 @@
 //   capture(on)                 hide + confine the cursor, deltas from raw input
 //   pad() -> real mask (last poll, pre-filter)     mask() -> the filtered mask the game got
 //   consume(bits)  inject(bits) (next poll only)   PAD = { R=1, L=2, U=4, D=8, A=0x10, … }
+//   block(vk, on)  while that key is down, the bits retail's own bindings give it are cut at the same poll
 #ifndef RML_INPUT_H
 #define RML_INPUT_H
 

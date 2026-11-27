@@ -46,7 +46,7 @@ static uint32_t g_frames;
 // ── HUD anchor rules ────────────────────────────────────────────────────────
 #define MAX_RULES 256
 #define MAX_GROUPS 64
-typedef struct { int group; char side, key, keyy; char tex[80], on[80]; float x0, y0, x1, y1; } rule_t;
+typedef struct { int group; char side, key, keyy, abs; char tex[80], on[80]; float x0, y0, x1, y1; } rule_t;
 static rule_t g_rule[MAX_RULES];
 static int    g_nrule;
 static char   g_gname[MAX_GROUPS][24];
@@ -99,7 +99,8 @@ static void parse_rules(const char *txt, const char *src) {
         r->on[0] = 0;   // Z: on:PATTERN = only when the zoomed picture this frame is that texture
         if (!strncmp(kw, "on:", 3)) { snprintf(r->on, sizeof r->on, "%s", kw + 3); kw[0] = 0; }
         r->key = (!strcmp(kw, "key") || !strcmp(kw, "keyy")) && strcmp(tex, "*");
-        r->keyy = r->key && !strcmp(kw, "keyy");   // the key's y must match too (a widget that never slides)
+        r->keyy = r->key && !strcmp(kw, "keyy");
+        r->abs = !strcmp(kw, "abs");   // a follower in absolute coordinates (keys at many y: a list of plates)   // the key's y must match too (a widget that never slides)
         if (r->key) g_gkeyed[gi] = 1;
     }
     ml_log("[wide] HUD table %s: %d rule(s)", src, g_nrule - n0);
@@ -241,6 +242,7 @@ static const rule_t *match(float x0, float y0, float x1, float y1) {
             if (g_ghit[g_cur][r->group]) dy = g_gdy[g_cur][r->group];
             else if (g_ghit[g_cur ^ 1][r->group]) dy = g_gdy[g_cur ^ 1][r->group];
             else continue;
+            if (r->abs) dy = 0;
         }
         if (cx < r->x0 || cx > r->x1 || cy - dy < r->y0 || cy - dy > r->y1) continue;
         return r;

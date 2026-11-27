@@ -27,6 +27,29 @@ static int       g_keepactive;
 static uint8_t g_down[256], g_acc[256], g_pressed[256];
 static int g_mx, g_my, g_mbtn, g_acc_dx, g_acc_dy, g_acc_wheel, g_dx, g_dy, g_wheel, g_captured;
 static uint16_t g_real, g_final, g_consume, g_inject;
+static uint8_t  g_block[256];   // keys whose retail bindings are cut at the poll while held (mod.input.block)
+static int      g_nblock;
+
+// retail's bindings (recet.ini padNM / skillNM): 2 controllers × 14 shorts at 0x438cce8 (stride 0x1c); a value 1..40 is
+// a keyboard key = DIK table 0x5cbc2f[value]; slot → mask bit (openrecet winmain-and-bootstrap.md "Input poll")
+#define DAT_BIND 0x438cce8u
+#define DAT_DIK  0x5cbc2fu
+static const uint16_t SLOTBIT[14] = { 0x4, 0x1, 0x8, 0x2, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x400, 0x800, 0x1000, 0x2000 };
+static uint16_t blocked_bits(void) {
+    if (!g_nblock) return 0;
+    int fg = GetForegroundWindow() == g_hwnd;   // DirectInput (FOREGROUND) reads keys only then
+    uint16_t bits = 0;
+    for (int vk = 1; vk < 256; vk++) {
+        if (!g_block[vk] || !(g_down[vk] || (fg && (GetAsyncKeyState(vk) & 0x8000)))) continue;
+        UINT scan = MapVirtualKeyA((UINT)vk, 0);   // MAPVK_VK_TO_VSC = the DIK code for the main block
+        for (int c = 0; c < 2; c++)
+            for (int k = 0; k < 14; k++) {
+                int16_t b = *(volatile int16_t *)(DAT_BIND + c * 0x1c + 2 * k);
+                if (b >= 1 && b <= 40 && *(volatile uint8_t *)(DAT_DIK + b) == scan) bits |= SLOTBIT[k];
+            }
+    }
+    return bits;
+}
 
 uint16_t  input_real_mask(void) { return g_real; }
 void      input_consume(uint16_t b) { g_consume |= b; }
@@ -111,6 +134,10 @@ static void poll_post(uint32_t *regs, void *u) {
     (void)regs; (void)u;
     input_frame_begin();   // the game's input tick: latch key edges / mouse deltas / wheel for this tick's readers
     g_real = *(volatile uint16_t *)DAT_MASK;
+    // a blocked key's own bindings never reach the game: cut here, on the poll DirectInput just read (a consume()
+    // from the tick would land one poll late — the first press of W would still open retail's pause menu)
+    uint16_t bb = blocked_bits();
+    if (bb) { g_real &= (uint16_t)~bb; *(volatile uint16_t *)DAT_MASK = g_real; }
     ls_record_mask(g_real);
     if (overlay_wants_keys()) g_consume = 0xffff;   // typing into the dev overlay doesn't drive the game
     uint16_t f = (uint16_t)((g_real & ~g_consume) | g_inject);
@@ -156,6 +183,11 @@ static int l_capture(lua_State *L) {
     lua_pushboolean(L, g_captured);
     return 1;
 }
+static int l_block(lua_State *L) {
+    int vk = (int)luaL_checkinteger(L, 1), on = lua_isnoneornil(L, 2) ? 1 : lua_toboolean(L, 2);
+    if (vk > 0 && vk < 256 && g_block[vk] != (uint8_t)on) { g_block[vk] = (uint8_t)on; g_nblock += on ? 1 : -1; }
+    return 0;
+}
 static int l_pad(lua_State *L)     { lua_pushinteger(L, g_real); return 1; }
 static int l_mask(lua_State *L)    { lua_pushinteger(L, g_final); return 1; }
 static int l_consume(lua_State *L) { input_consume((uint16_t)luaL_checkinteger(L, 1)); return 0; }
@@ -172,6 +204,7 @@ void input_install_lua(lua_State *L) {
     lua_pushcfunction(L, l_mask);    lua_setfield(L, -2, "mask");
     lua_pushcfunction(L, l_consume); lua_setfield(L, -2, "consume");
     lua_pushcfunction(L, l_inject);  lua_setfield(L, -2, "inject");
+    lua_pushcfunction(L, l_block);   lua_setfield(L, -2, "block");
     static const struct { const char *n; int v; } PAD[] = {
         { "R", 0x1 }, { "L", 0x2 }, { "U", 0x4 }, { "D", 0x8 }, { "A", 0x10 }, { "B", 0x20 }, { "C", 0x40 },
         { "X", 0x80 }, { "Y", 0x100 }, { "S1", 0x200 }, { "S2", 0x400 }, { "S3", 0x800 }, { "S4", 0x1000 }, { "S5", 0x2000 } };

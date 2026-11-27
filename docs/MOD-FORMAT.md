@@ -25,6 +25,7 @@ api          = "1.5"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/o
                            # 1.5 = S6 (mod.game.camera)
                            # 1.6 = S7 (camera.set_projection / yaw snap / add_mode order, mod.game.party,
                            #           scene.submenu / free_roam)
+                           # 1.7 = S7.1 (mod.input.block)
 min_version  = "0.1.0"
 
 [config.fov]               # schema → mod.config + the launcher + native options pages
@@ -53,7 +54,7 @@ Native mods: `rml_mod_api.h` (`RmlApi`, append-only; API 1.1 added `on_tick/on_r
 | `mod.sym` | `va(name)` (nil = unknown / hash mismatch), `info(name)`, `find(lua_pattern)`, `name_at(va)` → name, offset, `get/set(var)` typed; 48 functions (profiles/en-1.108/functions.tsv, body hash checked at bring-up) + 260 vars (openrecet vars.json) — `tools/symgen.py` | S2 ✅ |
 | `mod.hook` | `entry(va, fn(ctx))` Tier-1 observer; `typed(va, "int __cdecl (void)", {pre, post})` Tier-2 (ctx.args, ctx.ret, ctx.blocked); `callsite(site_va, {pre, post, prio})` one E8 call (ctx = registers, writable; `ctx.skip` in pre = don't call); `calls_to(target)` → sites; `remove(h)` | S2 ✅ (tests/lua/hooks.lua) |
 | `mod.on_tick(fn)`, `mod.on_render(pre, post)`, `mod.on_present(fn)`, `mod.tick()` | after each sim_a (game tick) / around render / before Present; game ticks since armed | S2 ✅ |
-| `mod.input` | `key(vk)`, `pressed(vk)` (this frame), `mouse()` {x,y,dx,dy,buttons,wheel}, `capture(bool)` (raw deltas), `pad()` (real mask), `mask()` (what the game got), `consume(bits)` / `inject(bits)` (next poll only), `PAD.{R,L,U,D,A,B,C,X,Y,S1..S5}` | S2 ✅ |
+| `mod.input` | `key(vk)`, `pressed(vk)` (this frame), `mouse()` {x,y,dx,dy,buttons,wheel}, `capture(bool)` (raw deltas), `pad()` (real mask), `mask()` (what the game got), `consume(bits)` / `inject(bits)` (next poll only), `block(vk, on)` (while the key is down, the bits retail's own bindings give it are cut at the same poll: API 1.7), `PAD.{R,L,U,D,A,B,C,X,Y,S1..S5}` | S2 ✅ |
 | `mod.lockstep` | `active()`, `frame()`, `hash()`, `dump(path)` (rml_loader.cfg `lockstep=1`; core/lockstep.h) | S2 ✅ |
 | `mod.gfx` | `apply{display, width, height, scale, aspect, vsync, refresh, fullbg, hud}` → ok, `"live"` \| `"reset"` (strings as in rml_loader.cfg; width = height = 0 = the mode's default; device settings land through retail's own Reset a few frames later, d3d9 only — nil + reason on d3d8); `modes()` {w, h, hz}; `monitor()` {w, h, hz}; `wanted()` {display, width, height, aspect, fullbg, hud, pending} | S5 ✅ |
 | `mod.assets` | `slot(path)` (retail's texture slot {tex, w, h} holding that UI picture now, or nil), `path(tex)` | S5 ✅ |

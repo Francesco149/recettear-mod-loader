@@ -12,7 +12,8 @@
 #   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
 #           group live for this frame and the next, and moves.  keyy = the same with the y matching too (±3).
 #   other — a quad whose centre is inside the rect, shifted by where the key is now (its slide offset), moves while
-#           its group is live (a group without keys: always).  HUD widgets are pure atlas pieces (no glyph text), so
+#           its group is live (a group without keys: always).  `abs` as the last field: the rect is absolute (not
+#           shifted by the key's offset) — for groups keyed by many quads at different y (a list of plates).  HUD widgets are pure atlas pieces (no glyph text), so
 #           followers name the widget's own atlas: `*` would also catch dialogue text drawn next to a widget.
 # First matching rule wins.  Inventory: `rml lua R 'return mod.screen.draws(nil, true)'` (tests/mods/wide_inv).
 # Local override without a rebuild: rml_hud.txt in the game dir, then mod.screen.reload_hud().
@@ -20,6 +21,13 @@
 # From the S4 inventory (day2-shop, dungeon0-wipe, pause-*, tear-menu-pages, town-rounds-week3; 2026-11-26).
 # item_win.tga is the shared UI atlas: its keys are the HUD's own pieces (other menus use the same atlas).
 
+# the counter's choice list (A at the counter, cc08 0: Open Store / Change Walls / Change Flooring / Change Carpet /
+# Move Tables / Cancel): item_win plates 256×64 down the left at x -30 (the selected one slid out to x 10); one left
+# group with their text — before `level`, whose rect would otherwise take only the Cancel plate (owner 2026-11-27)
+counter L  bmp/item_win.tga   -30   0 226  64  key
+counter L  bmp/item_win.tga    10   0 266  64  key
+counter L  bmp/item_win.tga   -40 170 280 490  abs
+counter L  *                  -40 170 280 490  abs
 # money + day dial, top-left (shop, town, dungeon): the dial plate keys the group; digits are item_win pieces
 money   L  bmp/item_win.tga     0   0 230.4 102.4  key
 money   L  bmp/item_win.tga    -8  -8 236  85

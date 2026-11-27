@@ -34,6 +34,20 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S7.1 (2026-11-27) — owner feedback on the S7 build
+
+- **W opened the pause menu** on Windows: retail reads W through DirectInput (its default binding = button E = pause)
+  on the same poll the loader filters, and the mod's per-tick `consume()` landed one poll late. Wine's headless DInput
+  sees no keyboard, so the S7 test never had the bit. Fix: `mod.input.block(vk, on)` (API 1.7) cuts the bits retail's
+  own bindings give a held key at the poll itself (key state from the WndProc + GetAsyncKeyState while focused);
+  first-person blocks W A S D while it is the mode. `first_person.lua` now ORs retail's W binding in at the poll (a
+  DirectInput stand-in) and checks W pauses without first person and doesn't with it (26/26).
+- **The counter's choice list at 16:9** (Open Store … Cancel): the Cancel plate fell inside the merchant-level rule and
+  went to the left edge alone. New HUD group `counter` (keys: the 256×64 item_win plates at x −30 / 10) anchors every
+  plate + its text left; HUD table keyword `abs` (a follower rect not shifted by the key's y — groups keyed by a list).
+- Gates: `first_person.lua` 26/26, `fp_display.lua` 9/9, `wide.lua` 5/5, `gfx.lua` 14/14, `hooks.lua` 11/11, `rml det
+  market-buy-display` 640×480 vs 854×480 fill IDENTICAL.
+
 ## S7 result (2026-11-27)
 
 Gate: `tests/lua/first_person.lua` 25/25 (cycle 0 → 2 → free → first person → 0 with the dword 0 / 2; eye = Recette's

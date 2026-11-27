@@ -35,6 +35,11 @@ local function face_tear()
   return math.sqrt(dx * dx + dz * dz)
 end
 
+-- DirectInput stand-in: wine's headless DInput sees no keyboard, so a post on the poll (posts run in reverse prio: this
+-- one before the loader's filter at -100) ORs in what retail's own bindings would: W (DIK 0x11 = binding 36) = button E (0x100) = the pause menu
+mod.hook.callsite(mod.hook.calls_to(0x47b73c)[1], { prio = 100, post = function()
+  if mod.input.key(0x57) then m.write_u16(0x73dddd0, bit.bor(m.read_u16(0x73dddd0), 0x100)) end
+end })
 local co = coroutine.create(function()
   wait(function() return mod.lockstep.frame() >= 195 end, 20000)   -- the movie's input ends at --cut 195
   check('modes registered in order', fp ~= nil and c.modes()[1] == 'free' and c.modes()[2] == 'first_person',
@@ -42,6 +47,12 @@ local co = coroutine.create(function()
   check('greeting dialog', wait(function() return sc.dialog() end, 300))
   for _ = 1, 20 do if not sc.dialog() then break end press(P.A); frames(20) end
   check('house free roam', wait(function() return c.house() and not sc.dialog() and sc.stage_class() == 0 end, 300))
+  -- the stand-in is real: without first person, W opens retail's pause menu
+  key(0x57, true); local paused = wait(function() return sc.id() == 9 end, 60); key(0x57, false)
+  check('(stand-in) W = pause without first person', paused, tostring(sc.id()))
+  frames(30)
+  for _ = 1, 6 do if sc.id() == 1 then break end press(P.B); frames(30) end
+  wait(function() return sc.free_roam() end, 200)
   for _ = 1, 4 do if c.mode() == 0 then break end press(P.X) end
   press(P.X); press(P.X)
   check('0 → 2 → free', c.mode() == 'free' and c.retail_mode() == 2, tostring(c.mode()))
@@ -100,7 +111,7 @@ local co = coroutine.create(function()
     if ml > best then best, bdot = ml, (mx * -math.sin(yw) + mz * math.cos(yw)) / ml end
   end
   check('W walks along the view', best > 1 and bdot > 0.95, ('moved %.2f, dot %.3f'):format(best, bdot))
-  check('W does not pause', sc.id() == 1, tostring(sc.id()))
+  check('W does not pause (blocked at the poll)', sc.id() == 1, tostring(sc.id()))
   -- Tab = pause (retail's button E), right click = back
   key(0x09, true); frames(2); key(0x09, false)
   check('Tab opens the pause menu', wait(function() return sc.id() == 9 end, 60), tostring(sc.id()))
