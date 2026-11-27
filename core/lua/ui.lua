@@ -150,14 +150,17 @@ local SEL, NORM, DIM = 0xff7f7f00, 0xff7f7f7f, 0xff383838
 -- page{title=, rows={row...}}; row = { label=, value=fn → string | nil, step=fn(dir), activate=fn, help=string|fn,
 -- enabled=fn → bool, swatch=fn → argb | nil (a colour box left of the value), alt=fn (Button 3) }.  The returned
 -- page's .draw = fn(slide_x, base_y, row) draws extra art while the page shows (API 1.8).  Returns the page table (rows may be edited later).  `menu`: "options" (title + pause) or
--- "title.options" / "pause.options" (one host only).
+-- "title.options" / "pause.options" (one host only), or "pause" = a page under the pause menu's own "Mods" entry
+-- (API 1.12; below).  Any page: .width (panel width, default 320), .on_open = fn() each time the page comes up
+-- (rebuild .rows there for a list that follows the game).
 function N.page(menu, title, rows, owner)
   local hosts = (menu == 'title.options' and { title = true }) or (menu == 'pause.options' and { pause = true })
-             or { title = true, pause = true }
+             or (menu == 'pause' and { hub = true }) or { title = true, pause = true }
   local p = { title = title, rows = rows or {}, hosts = hosts, owner = owner }
   pages[#pages + 1] = p
   N.install()
-  log(('[ui] page "%s" (%d rows) on %s%s'):format(title, #p.rows, hosts.title and 'title ' or '', hosts.pause and 'pause' or ''))
+  log(('[ui] page "%s" (%d rows) on %s%s%s'):format(title, #p.rows, hosts.title and 'title ' or '', hosts.pause and 'pause ' or '',
+      hosts.hub and 'the pause menu' or ''))
   return p
 end
 -- a value row over a fixed list: values = { v1, v2, ... }, labels = { "...", ... } (default tostring(v)),
@@ -189,7 +192,7 @@ function N.button(t) return { label = t.label, activate = t.activate, help = t.h
 
 local function host_pages(h)
   local t = {}
-  for _, p in ipairs(pages) do if p.hosts[h] then t[#t + 1] = p end end
+  for _, p in ipairs(pages) do if p.hosts[h] and not p.hidden then t[#t + 1] = p end end   -- .hidden: off for now
   return t
 end
 
@@ -206,8 +209,9 @@ local H = {
 local function enabled(r) return not r.enabled or r.enabled() end
 local hand_at
 local plate_w = { [0] = 240 }   -- header plate width per page (set when drawn): the hand sits at its left end
+local cur_w = 320         -- the shown page's panel width (the hand follows its left edge)
 local function hand(row)
-  local x, y = 168, row < 0 and HEADER_Y or 168 + PITCH * (row - st.top)
+  local x, y = 168 - (cur_w - 320) / 2, row < 0 and HEADER_Y or 168 + PITCH * (row - st.top)
   if row < 0 then x = math.min(168, 320 - (plate_w[st.page] or 240) / 2 - 26) end
   local k = x * 1000 + y
   if k ~= hand_at then HAND_TWEEN(x, y); hand_at = k end
@@ -216,8 +220,16 @@ end
 local last = {}
 local function touch(h)
   local f = frame()
-  if f - (last[h] or -100) > 3 then st.page, st.row, st.top, st.header, hand_at = 0, 0, 0, false, nil end
+  if f - (last[h] or -100) > 3 then st.page, st.row, st.top, st.header, hand_at, cur_w = 0, 0, 0, false, nil, 320 end
   last[h] = f
+end
+
+local function opened(p)
+  cur_w = p and p.width or 320
+  if p and p.on_open then
+    local ok, err = pcall(p.on_open, p)
+    if not ok then log('[ui] on_open error: ' .. tostring(err)) end
+  end
 end
 
 local function clamp_top(n)
@@ -227,6 +239,27 @@ local function clamp_top(n)
   end
   if st.top > math.max(0, n - VIS) then st.top = math.max(0, n - VIS) end
   if st.top < 0 then st.top = 0 end
+end
+
+-- the rows of a mod page: Up / Down move (Up above the first row = -1, the header), Left / Right step, Button 1
+-- activates, Button 3 = the row's alt
+local function rows_input(p, U, D, L, R, A, C)
+  local n = #p.rows
+  local r = p.rows[st.row + 1]
+  if U then st.row = st.row - 1; SE(0x146)
+  elseif D and n > 0 then st.row = (st.row + 1) % n; SE(0x146)
+  elseif not r then return
+  elseif (L or R) and enabled(r) and r.step then
+    local ok, ch = pcall(r.step, R and 1 or -1)
+    if not ok then log('[ui] step error: ' .. tostring(ch)) elseif ch ~= false then SE(0x146) end
+  elseif C and enabled(r) and r.alt then
+    local ok, err = pcall(r.alt)
+    if not ok then log('[ui] alt error: ' .. tostring(err)) else SE(0x146) end
+  elseif A and enabled(r) then
+    local ok, err = true, nil
+    if r.activate then ok, err = pcall(r.activate) elseif r.step then ok, err = pcall(r.step, 1) end
+    if not ok then log('[ui] activate error: ' .. tostring(err)) else SE(0x143) end
+  end
 end
 
 -- one tick of our input on host h (called before the host's options logic).  Returns the pressed/repeat words the
@@ -246,6 +279,7 @@ local function input(h)
   local function switch(dir)
     st.page = (st.page + dir) % (npages + 1)
     st.top = 0
+    opened(list[st.page])
     SE(0x146)
     hand(-1)
   end
@@ -279,20 +313,7 @@ local function input(h)
       st.header = true
     end
   else
-    if U and (st.row > 0 or nU) then st.row = st.row - 1; SE(0x146)   -- above the first row = the header (fresh press)
-    elseif D then st.row = (st.row + 1) % n; SE(0x146)
-    elseif (L or R) and enabled(p.rows[st.row + 1]) and p.rows[st.row + 1].step then
-      local ok, ch = pcall(p.rows[st.row + 1].step, R and 1 or -1)
-      if not ok then log('[ui] step error: ' .. tostring(ch)) elseif ch ~= false then SE(0x146) end
-    elseif C and enabled(p.rows[st.row + 1]) and p.rows[st.row + 1].alt then
-      local ok, err = pcall(p.rows[st.row + 1].alt)
-      if not ok then log('[ui] alt error: ' .. tostring(err)) else SE(0x146) end
-    elseif A and enabled(p.rows[st.row + 1]) then
-      local r = p.rows[st.row + 1]
-      local ok, err = true, nil
-      if r.activate then ok, err = pcall(r.activate) elseif r.step then ok, err = pcall(r.step, 1) end
-      if not ok then log('[ui] activate error: ' .. tostring(err)) else SE(0x143) end
-    end
+    rows_input(p, U and (st.row > 0 or nU), D, L, R, A, C)   -- above the first row = the header (fresh press)
   end
   clamp_top(n)
   hand(st.row)
@@ -311,7 +332,10 @@ local function render_page(h, sx, by)
   local list = host_pages(h)
   local p = list[st.page]
   if not p then return end
-  N.panel(sx + 160, by + 32, 320, 360)
+  local w0 = p.width or 320
+  local x0 = sx + 320 - w0 / 2            -- the panel's left edge; label at +48, value right-aligned at w0 - 40
+  local xl, xr = x0 + 48, x0 + w0 - 40
+  N.panel(x0, by + 32, w0, 360)
   local n = #p.rows
   for k = 0, VIS - 1 do
     local i = st.top + k
@@ -323,22 +347,22 @@ local function render_page(h, sx, by)
       N.text(sx + 320, y, r.label, col, 1, 'c')
     else
       local ls = 0.9
-      N.text(sx + 208, y, r.label, col, ls)
+      N.text(xl, y, r.label, col, ls)
       local v = value_of(r)
       if v then
         v = tostring(v)
         -- the value shrinks to fit between the label (+ room for the ◀) and the right edge
-        local room = 440 - (208 + N.measure(r.label, ls) + 30)
+        local room = xr - (xl + N.measure(r.label, ls) + 30)
         local vs = 0.9
         local w = N.measure(v, vs)
         if w > room and w > 0 then vs = math.max(0.6, vs * room / w); w = N.measure(v, vs) end
         local dy = (0.9 - vs) * 21 * 0.5   -- keep the baseline centred on the row
-        N.text(sx + 440, y + dy, v, col, vs, 'r')
+        N.text(xr, y + dy, v, col, vs, 'r')
         local sw = r.swatch and select(2, pcall(r.swatch))
-        if type(sw) == 'number' then N.swatch(sx + 440 - w - 22, y + 3, 14, 14, sw); w = w + 20 end
+        if type(sw) == 'number' then N.swatch(xr - w - 22, y + 3, 14, 14, sw); w = w + 20 end
         if i == st.row and enabled(r) and r.step then
-          N.art('arrow_l', sx + 440 - w - 19, y + 4, 15, 11)
-          N.art('arrow_r', sx + 444, y + 4, 15, 11)
+          N.art('arrow_l', xr - w - 19, y + 4, 15, 11)
+          N.art('arrow_r', xr + 4, y + 4, 15, 11)
         end
       end
     end
@@ -371,6 +395,141 @@ local function render_header(h, sx)
       N.fill(sx + 320 - cnt * 6 + i * 12 + 2, 118, 6, 6, i == st.page and 0xffe0a020 or 0xff806040)
     end
   end
+end
+
+-- ── the pause menu's own entry (API 1.12): pages registered on menu "pause" ──
+-- Retail's pause list (0x47f2f6 builds it; openrecet src/scene_pause.c): entry types dword[8] 0x74b2844, count
+-- 0x73e154c (7 at most: Status / Items / Equip / Encyclopedia / Options / Save / Exit), cursor 0x74b2878, press
+-- animation 0x74b2870 (commits at 15), page slide 0x74b2880 (0..10) + direction 0x74b2884, row pitch 0x5cc678 =
+-- (11 − count)·12.  We add ONE entry of type 7 before Exit Game: its label cell in pause.tga ((384 | 544, 281)–
+-- (+160, 320)) is transparent, the update 0x47fa76 and the render 0x4820ba dispatch nothing for it, and the nav
+-- 0x480614 would close the pause one tick after the press animation — so the commit tick is ours: it opens the
+-- slide exactly as retail's own entries do (0x74b2880 = 1, direction 1), and Button 2 closes it the way the
+-- Encyclopedia closes (direction 0, animation 0, hand hidden).  Only pause-menu state is written.
+local HUB_T = 7
+local P_ENT, P_CNT, P_SEL, P_SELA, P_SUB, P_DIR, P_PITCH, P_IDX = 0x74b2844, 0x73e154c, 0x74b2878, 0x74b2870, 0x74b2880,
+                                                                    0x74b2884, 0x5cc678, 0x74b288c
+local HAND_HIDE = ffi.cast('void (__cdecl *)(void)', 0x435612)
+N.pause_label = nil       -- the entry's label; default: the page's title when there is one page, else "Mods"
+local function hub_label()
+  local list = host_pages('hub')
+  return N.pause_label or (#list == 1 and list[1].title) or 'Mods'
+end
+local function hub_index()         -- the entry's index in retail's list (nil = not there)
+  for i = 0, math.min(mem.read_i32(P_CNT) or 0, 8) - 1 do
+    if mem.read_i32(P_ENT + 4 * i) == HUB_T then return i end
+  end
+end
+local function hub_selected() return mem.read_i32(P_ENT + 4 * (mem.read_i32(P_SEL) or 0)) == HUB_T end
+local function hub_add()           -- after retail's list build
+  local n = mem.read_i32(P_CNT) or 0
+  if #host_pages('hub') == 0 or n < 1 or n > 7 or hub_index() then return end
+  if mem.read_i32(P_ENT + 4 * (n - 1)) ~= 4 then return end      -- Exit Game stays last
+  mem.write_i32(P_ENT + 4 * (n - 1), HUB_T)
+  mem.write_i32(P_ENT + 4 * n, 4)
+  mem.write_i32(P_CNT, n + 1)
+  mem.write_i32(P_PITCH, (11 - (n + 1)) * 12)
+end
+local function hub_open()          -- the press animation's commit tick, instead of retail's nav
+  st.page, st.row, st.top, st.header, hand_at = 1, 0, 0, false, nil
+  local p = host_pages('hub')[1]
+  opened(p)
+  if #p.rows == 0 then st.row = -1 end
+  mem.write_i32(P_SELA, 15)
+  mem.write_i32(P_IDX, 0)
+  mem.write_i32(P_SUB, 1); mem.write_i32(P_DIR, 1)
+  if st.row >= 0 then HAND_SET(168 - (cur_w - 320) / 2, 168) end
+end
+local function hub_close()
+  mem.write_i32(P_DIR, 0); mem.write_i32(P_SELA, 0)
+  HAND_HIDE()
+  SE(0x13d)
+end
+local function hub_input()         -- one tick with the page fully open
+  local list = host_pages('hub')
+  local n = #list
+  local p = list[st.page]
+  if not p then hub_close(); return end
+  local pr, rp = mem.read_u16(PRESSED) or 0, mem.read_u16(REPEAT) or 0
+  local dirs = bit.bor(pr, rp)
+  local U, D, L, R = bit.band(dirs, 4) ~= 0, bit.band(dirs, 8) ~= 0, bit.band(dirs, 2) ~= 0, bit.band(dirs, 1) ~= 0
+  local nU, nD, nL, nR = bit.band(pr, 4) ~= 0, bit.band(pr, 8) ~= 0, bit.band(pr, 2) ~= 0, bit.band(pr, 1) ~= 0
+  local A, B, C = bit.band(pr, 0x10) ~= 0, bit.band(pr, 0x20) ~= 0, bit.band(pr, 0x40) ~= 0
+  if B then hub_close(); return end
+  local function switch(dir)
+    st.page = (st.page - 1 + dir) % n + 1
+    st.top = 0
+    p = list[st.page]
+    opened(p)
+    SE(0x146)
+  end
+  local nrows = #p.rows
+  if st.row < 0 then                 -- the header (several pages), or a page with no rows
+    if n > 1 and nL then switch(-1) elseif n > 1 and nR then switch(1)
+    elseif nD and nrows > 0 then st.row = 0; SE(0x146)
+    elseif nU and nrows > 0 then st.row = nrows - 1; SE(0x146) end
+  elseif n > 1 then
+    rows_input(p, U and (st.row > 0 or nU), D, L, R, A, C)
+  else                               -- one page: no header row, Up wraps
+    if U and st.row == 0 then st.row = nrows - 1; SE(0x146) else rows_input(p, U, D, L, R, A, C) end
+  end
+  clamp_top(#p.rows)
+  if st.row >= #p.rows then st.row = #p.rows - 1 end
+  if st.row < 0 and n == 1 then HAND_HIDE(); hand_at = nil else hand(st.row) end
+end
+local function hub_render()        -- before the pause render's hand: the entry's label, then the open page
+  local i = hub_index()
+  if not i then return end
+  local sel, sub = mem.read_i32(P_SEL) or 0, mem.read_i32(P_SUB) or 0
+  local x, y = (i % 2) * 0x50 + 0x1b0, (mem.read_i32(P_PITCH) or 0) * i + 0x20      -- retail's row position
+  local a = 0xff
+  if i == sel then
+    if sub > 0 then x = (32 - x) * sub / 10 + x; y = (-8 - y) * sub / 10 + y end
+  else
+    a = 0xff - sub * 0x20
+  end
+  if a > 0 then
+    local label, dark = hub_label(), bit.bor(bit.lshift(a, 24), 0x10183c)     -- retail's labels: white on a navy edge
+    for _, o in ipairs({ { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { -1, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 } }) do
+      N.text(x + 48 + o[1], y + 38 + o[2], label, dark, 1, 'c', 'x1')
+    end
+    N.text(x + 48, y + 38, label, bit.bor(bit.lshift(a, 24), i == sel and 0x7f7f00 or 0x7f7f7f), 1, 'c')
+  end
+  if i ~= sel or sub <= 0 then return end
+  local list = host_pages('hub')
+  local p = list[st.page]
+  if not p then return end
+  local sx = sub * 64 - 640
+  render_page('hub', sx, 48)
+  local w = math.max(240, N.measure(p.title, 1) + 150)
+  plate_w[st.page] = w
+  N.plate(sx + 320, 48, w, p.title, #list > 1)
+  if #list > 1 then
+    for k = 1, #list do N.fill(sx + 320 - #list * 6 + (k - 1) * 12 + 2, 118, 6, 6, k == st.page and 0xffe0a020 or 0xff806040) end
+  end
+end
+local function guard(name, f, ...)
+  local ok, err = pcall(f, ...)
+  if not ok then log('[ui] ' .. name .. ' error: ' .. tostring(err)) end
+end
+
+-- ── HUD drawing (API 1.12): fn() after the house's 2D pass 0x40c962 (shop, counter, haggle; render only) ──
+local hud, hud_installed = {}, false
+function N.on_draw(fn)
+  hud[#hud + 1] = fn
+  if hud_installed then return end
+  hud_installed = true
+  local n = 0
+  for _, s in ipairs(hook.calls_to(0x40c962)) do
+    n = n + 1
+    hook.callsite(s, { post = function()
+      for i = 1, #hud do
+        local ok, err = pcall(hud[i])
+        if not ok then log('[ui] on_draw error (handler removed): ' .. tostring(err)); table.remove(hud, i); break end
+      end
+    end })
+  end
+  log(('[ui] on_draw: %d house 2D site(s)'):format(n))
 end
 
 -- ── hooks (installed on the first page) ──
@@ -438,6 +597,33 @@ function N.install()
       end
     end })
   end
+  -- the pause menu's entry: list build post, the nav's commit tick, the update post, the render's hand pre
+  local nhub = 0
+  for _, site in ipairs(hook.calls_to(0x47f2f6)) do nhub = nhub + 1; hook.callsite(site, { post = function() guard('hub add', hub_add) end }) end
+  for _, site in ipairs(hook.calls_to(0x480614)) do
+    nhub = nhub + 1
+    hook.callsite(site, { pre = function(c)
+      if #host_pages('hub') > 0 and hub_selected() and mem.read_i32(P_SELA) == 14 then
+        c.skip = true
+        guard('hub open', hub_open)
+      end
+    end })
+  end
+  for _, site in ipairs(hook.calls_to(0x47fa76)) do
+    nhub = nhub + 1
+    hook.callsite(site, { post = function()
+      if #host_pages('hub') > 0 and hub_selected() and mem.read_i32(P_SUB) == 10 and mem.read_i32(P_DIR) == 1 then
+        guard('hub input', hub_input)
+      end
+    end })
+  end
+  for _, site in ipairs(hook.calls_to(0x435747)) do
+    if site >= 0x4820ba and site < 0x4820ba + 2455 then
+      nhub = nhub + 1
+      hook.callsite(site, { pre = function() if #host_pages('hub') > 0 then guard('hub render', hub_render) end end })
+    end
+  end
+  log(('[ui] pause menu entry: %d site(s)'):format(nhub))
   log(('[ui] native pages: hooks on title logic / pause options logic / %d panel site(s) / title render'):format(#sites))
 end
 

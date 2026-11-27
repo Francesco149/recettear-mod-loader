@@ -1,0 +1,40 @@
+[mod]
+id = "store_demo"
+name = "Store / config / pause page demo"
+version = "0.0.1"
+target_games = ["recettear_steam_en_1108"]
+
+[loader]
+api = "1.12"
+
+[presets]
+plain = "Plain"
+fancy = "Fancy"
+
+[config.mode]
+type = "string"
+values = ["off", "hearts", "full"]
+labels = ["Off", "Hearts", "Full"]
+default = "hearts"
+label = "Mode"
+help = "A choice row"
+preset_fancy = "full"
+
+[config.flag]
+type = "bool"
+default = false
+label = "Flag"
+preset_fancy = true
+
+[config.count]
+type = "int"
+default = 3
+min = 0
+max = 5
+label = "Count"
+scope = "save"
+
+[config.secret]
+type = "string"
+default = "x"
+hidden = true

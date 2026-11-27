@@ -207,3 +207,16 @@ scenario; [port] = ported / golden-checked in openrecet, read here without a ded
 - **Calendar** [probe]: day `Bd 0xb0fb`, time `Bd 0xb0fc`, payment day `Bd 0xb0fa`, EXP `Bd 0xb0fd..ff`, level `Bd 0xb100`.
 - **Actors** [probe, dungeon0-wipe]: `0x76b970 + i·0xba4`, 128: +0x3f0..f8 pos, +0x420 yaw, +0x424 type, +0x428 use,
   +0x42c / 434 HP / max, +0xa54 AI state, +0xae0 level.
+
+## Pause menu entry, save hooks, roster slots (S13)
+
+- **Pause list** [probe, tests/lua/store.lua]: built by `0x47f2f6` (one caller): entry types dword[8] `0x74b2844`, count
+  `0x73e154c` (≤ 7 in retail), cursor `0x74b2878`, press animation `0x74b2870` (commit at 15), page slide `0x74b2880`
+  0..10 + direction `0x74b2884`, row pitch `0x5cc678` = (11 − count)·12. An unknown type (7): its label cell in
+  `pause.tga` is transparent; update `0x47fa76` and render `0x4820ba` dispatch nothing; the nav `0x480614` closes the
+  pause at animation 16 — the loader takes the tick at 14 and opens the slide itself. The render's hand `0x435747` is
+  drawn last (our page goes in before it). openrecet `probes/mod-loader-s13-pause-entry-store.md`.
+- **Save calls** [probe]: commit `0x4905a8(slot)` (5 sites; −1 = header only), load `0x490259(slot)` (1 site: the
+  picker), bank backups `0x47f172(i)` / `0x47f1a0(i)`, Clear Save Data `0x4902aa`; bank checksum = dword `0xb7f1`.
+- **Roster slots** [probe + port]: the closeness array (bank dword `0xb484 + slot`) is indexed by roster slot: active
+  records 2..49 in order (`+0x514c` ≠ 0), three slots each for 13..17. Budget `0x45ecc0(id, slot)`.

@@ -168,6 +168,31 @@ static void push_ui(lua_State *L) {
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, g_ui_ref);
 }
+extern const char rml_lua_store[];
+// mod.store — core/lua/store.lua, built once (one live table per mod, one set of hooks); each mod gets its view
+static int g_store_ref = LUA_NOREF;
+static int l_mkdir(lua_State *L) { lua_pushboolean(L, CreateDirectoryA(luaL_checkstring(L, 1), NULL) != 0); return 1; }
+static void push_store_view(lua_State *L, const char *id) {
+    if (g_store_ref == LUA_NOREF) {
+        if (luaL_loadbuffer(L, rml_lua_store, strlen(rml_lua_store), "=store.lua") != 0) {
+            ml_log("[store] store.lua failed to load: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return;
+        }
+        mem_push_lua(L); hooks_push_table(L);
+        lua_pushcfunction(L, l_ui_log);
+        lua_pushstring(L, g_gamedir);
+        lua_pushcfunction(L, l_mkdir);
+        exec_push_on_ev(L, EXEC_EV_TICK);
+        if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[store] store.lua failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return; }
+        lua_getfield(L, -1, "install");
+        if (lua_pcall(L, 0, 0, 0) != 0) { ml_log("[store] install failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); }
+        g_store_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_store_ref);
+    lua_getfield(L, -1, "view");
+    lua_pushstring(L, id);
+    if (lua_pcall(L, 1, 1, 0) != 0) { ml_log("[store] view failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); }
+    lua_remove(L, -2);
+}
 // mod.gfx.modes() — the adapter's display modes {w, h, hz} (32-bit, distinct, sorted); mod.gfx.monitor() — the game
 // window's monitor {w, h, hz} (the desktop mode); mod.gfx.wanted() — what was asked {display, width, height, aspect, fullbg, hud}
 static int l_gfx_modes(lua_State *L) {
@@ -323,13 +348,17 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in
     // rml_mods.cfg.  Built by the embedded factory (CONFIG_LUA).  get/set/schema; nil if the factory
     // failed to build (a mod with no mod.toml still gets a working config with an empty schema).
+    // mod.store (API 1.12) — per-save data beside save.dat, following retail's save / load calls (core/lua/store.lua)
+    push_store_view(L, name);                lua_setfield(L, -2, "store");
     if (g_mkconfig_ref != LUA_NOREF) {
         char tp[MAX_PATH];
         _snprintf(tp, MAX_PATH, "%s\\mod.toml", dir);
-        lua_rawgeti(L, LUA_REGISTRYINDEX, g_mkconfig_ref);   // make_mod_config
+        lua_rawgeti(L, LUA_REGISTRYINDEX, g_mkconfig_ref);   // make_mod_config(id, toml, ui, store)
         lua_pushstring(L, name);
         lua_pushstring(L, tp);
-        if (lua_pcall(L, 2, 1, 0) == 0) lua_setfield(L, -2, "config");
+        push_ui(L);
+        lua_getfield(L, -5, "store");
+        if (lua_pcall(L, 4, 1, 0) == 0) lua_setfield(L, -2, "config");
         else { ml_log("[cfg] mod.config build failed for %s: %s", name, lua_tostring(L, -1)); lua_pop(L, 1); }
     }
 }
@@ -342,80 +371,13 @@ static int l_cfg_raw_get(lua_State *L) {
 }
 static int l_cfg_raw_set(lua_State *L) { config_mod_set(luaL_checkstring(L, 1), luaL_optstring(L, 2, "")); return 0; }
 
-// The mod.config factory, in Lua: parses a mod.toml [config] schema (a small TOML subset) and returns
-// a config table bound to the mod's id.  get(key) resolves the stored value (coerced by the declared
-// type) or the schema default; set(key, v) clamps to min/max, writes the namespaced value + persists;
-// schema() returns (schema, order) for a generic editor (the overlay / the launcher).  Chunk args
-// (...) are the C raw get/set/save.  Runs in the global env, so its closures keep io/string/math even
-// when called from a sandboxed mod.
-static const char *CONFIG_LUA =
-    "local raw_get, raw_set = ...\n"
-    "local function pval(v)\n"
-    "  local q=v:match('^\"(.-)\"'); if q then return q end\n"    // quoted: up to the first closing quote (drops a trailing #comment)
-    "  v=(v:gsub('%s*#.*$','')):gsub('%s+$','')\n"                 // unquoted: strip an inline comment + ws
-    "  if v=='true' then return true elseif v=='false' then return false end\n"
-    "  local arr=v:match('^%[(.*)%]$')\n"
-    "  if arr then local t={} for it in arr:gmatch('[^,]+') do it=it:gsub('^%s+',''):gsub('%s+$','')\n"
-    "    t[#t+1]=(it:match('^\"(.-)\"')) or tonumber(it) or it end return t end\n"
-    "  return tonumber(v) or v\n"
-    "end\n"
-    "local function parse(path)\n"
-    "  local f=io.open(path,'r'); if not f then return {},{} end\n"
-    "  local schema,order={},{}; local cur=nil\n"
-    "  for line in f:lines() do\n"
-    "    line=line:gsub('^%s+',''):gsub('%s+$','')\n"
-    "    if line~='' and line:sub(1,1)~='#' then\n"
-    "      local sect=line:match('^%[config%.([%w_%-]+)%]$')\n"
-    "      if sect then cur={key=sect}; schema[sect]=cur; order[#order+1]=sect\n"
-    "      elseif line:sub(1,1)=='[' then cur=nil\n"
-    "      elseif cur then local k,v=line:match('^([%w_]+)%s*=%s*(.+)$'); if k then cur[k]=pval(v) end end\n"
-    "    end\n"
-    "  end\n"
-    "  f:close(); return schema,order\n"
-    "end\n"
-    "local function coerce(spec,raw)\n"
-    "  if raw==nil then return nil end\n"
-    "  local t=spec and spec.type\n"
-    "  if t=='bool' then return raw=='true' or raw=='1'\n"
-    "  elseif t=='int' then return math.floor(tonumber(raw) or 0)\n"
-    "  elseif t=='float' then return tonumber(raw) or 0 end\n"
-    "  return raw\n"
-    "end\n"
-    "local function read_meta(path)\n"                 // extract [loader] (api, min_version) for the load gate
-    "  local f=io.open(path,'r'); if not f then return {} end\n"
-    "  local m={}; local inl=false\n"
-    "  for line in f:lines() do\n"
-    "    line=line:gsub('^%s+',''):gsub('%s+$','')\n"
-    "    if line:sub(1,1)=='[' then inl=(line=='[loader]')\n"
-    "    elseif inl then local k,v=line:match('^([%w_]+)%s*=%s*(.+)$'); if k then m[k]=(v:match('^\"(.-)\"')) or (v:gsub('%s*#.*$','')) end end\n"
-    "  end\n"
-    "  f:close(); return m\n"
-    "end\n"
-    "local function make_config(modid, toml_path)\n"
-    "  local schema,order=parse(toml_path)\n"
-    "  local cfg={}\n"
-    "  function cfg.schema() return schema, order end\n"
-    "  function cfg.get(key)\n"
-    "    local spec=schema[key]; local v=coerce(spec, raw_get(modid..'.'..key))\n"
-    "    if v==nil and spec then return spec.default end\n"
-    "    return v\n"
-    "  end\n"
-    "  function cfg.set(key, value)\n"
-    "    local spec=schema[key]\n"
-    "    if spec and (spec.type=='int' or spec.type=='float') and type(value)=='number' then\n"
-    "      if spec.min and value<spec.min then value=spec.min end\n"
-    "      if spec.max and value>spec.max then value=spec.max end\n"
-    "      if spec.type=='int' then value=math.floor(value) end\n"
-    "    end\n"
-    "    local s; if type(value)=='boolean' then s=(value and 'true' or 'false') else s=tostring(value) end\n"
-    "    raw_set(modid..'.'..key, s); return cfg.get(key)\n"
-    "  end\n"
-    "  return cfg\n"
-    "end\n"
-    "return make_config, read_meta\n";
+// The mod.config factory: core/lua/config.lua (embedded) — parses a mod.toml [config] schema + [presets] and
+// returns make_config(modid, toml, ui, store) / read_meta.  Chunk args (...) are the C raw get/set.  Runs in the
+// global env, so its closures keep io/string/math even when called from a sandboxed mod.
+extern const char rml_lua_config[];
 
 static void config_lua_init(lua_State *L) {
-    if (luaL_loadstring(L, CONFIG_LUA) != 0) { ml_log("[cfg] CONFIG_LUA load failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); return; }
+    if (luaL_loadbuffer(L, rml_lua_config, strlen(rml_lua_config), "=config.lua") != 0) { ml_log("[cfg] config.lua load failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); return; }
     lua_pushcfunction(L, l_cfg_raw_get);
     lua_pushcfunction(L, l_cfg_raw_set);
     if (lua_pcall(L, 2, 2, 0) != 0) { ml_log("[cfg] mod-config factory init failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); return; }

@@ -26,6 +26,7 @@ the showcase screenshots exist (S12).
 | S10 ✅ | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 ✅ | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
+| S13 ✅ | Rebalance + QoL: core API round 1 | [L] `mod.config` presets + generated Options page + per-save scope, `mod.store` (per-save data following retail's save / load / backup calls), pause-menu pages (one entry in retail's list), `mod.ui.native.on_draw`, customers `slot / reputation / budget / roster`; [M] **rebalance** 0.1.0: settings page with presets, 1.1 customer ledger, 1.6 buy / sell banner | `tests/lua/store.lua`, `tests/lua/rebalance.lua`; `rml det day2-shop --mods rebalance` |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -33,6 +34,35 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S13 result (2026-11-27) — rebalance + QoL, core API round 1 (design: [M] `docs/mods/rebalance.md`)
+
+Built (API 1.12; MOD-FORMAT rows, ENGINE-MAP "Pause menu entry, save hooks, roster slots", openrecet
+`probes/mod-loader-s13-pause-entry-store.md`):
+- `core/lua/config.lua` (was a C string in lua_host.c): `[presets]`, choice rows (a string with `values` / `labels`), `description` / `help`, `step`, `hidden`,
+  `scope = "save"`, `preset_<id>`; `cfg.page{…}` generates the Options page (Preset row + a row per setting),
+  `preset() / apply_preset() / on_change()`.
+- `core/lua/store.lua`: `mod.store` — one text file per save slot beside save.dat (`rml_saves\slot_NN.txt`, bank
+  checksum stamp, own data-only parser), hooked on retail's commit / load / bank backups / Clear Save Data call sites.
+- `mod.ui.native`: `page("pause", …)` = pages under ONE extra pause-menu entry (type 7 before Exit Game; opens with
+  retail's own slide), `page.width / on_open / hidden`, `on_draw(fn)` (house 2D pass).
+- `mod.game.customers.slot / reputation / budget / roster` (closeness is indexed by roster slot, not customer id).
+- [M] `mods/rebalance` 0.1.0 (not released: needs a loader release with API 1.12): "Rebalance + QoL" Options page
+  (Preset: Rebalanced / Classic+ / Off), 1.1 customer ledger (pause menu → Customers; Reputation or Rep. + Budget),
+  1.6 "YOU ARE BUYING / SELLING" over the price dial.
+
+Gates: `tests/lua/store.lua` 35, `tests/lua/rebalance.lua` 23, `ui.lua` 17; `det title-options` / `pause-options-saved
+--mods display,ui_demo` IDENTICAL; `det day2-shop --mods rebalance --end-at 4300` IDENTICAL.
+A mod with a pause page differs from vanilla in exactly the pause list (`0x5cc678` pitch, `0x73e154c` count, two
+entries of `0x74b2844`; RNG equal) on `pause-options-saved` — expected, the list has one more row.
+
+Deviations / open:
+- The pause entry's label is glyph text with a navy edge, not retail's painted label art.
+- `scope = "save"` falls back to the global value while a save has none of its own (a mod that must freeze a value at
+  New Game sets it then).
+- New Game + / Survival start with the source save's store (the picker loads that bank first); a "new loop" signal is
+  not built.
+- The launcher shows a choice as its drop-down of raw `values` (no `labels`); `[presets]` are not shown there.
 
 ## S12.4 (2026-11-27) — owner: a tiny jitter in the idle bob (down → up) at 240 fps vsync off; smooth at 144 vsync
 

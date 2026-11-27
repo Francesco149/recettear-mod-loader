@@ -16,6 +16,14 @@ _rml_lua_world:
 _rml_lua_ui:
     .incbin "lua/ui.lua"
     .byte 0
+    .globl _rml_lua_store
+_rml_lua_store:
+    .incbin "lua/store.lua"
+    .byte 0
+    .globl _rml_lua_config
+_rml_lua_config:
+    .incbin "lua/config.lua"
+    .byte 0
     .globl _rml_hud_default
 _rml_hud_default:
     .incbin "../profiles/en-1.108/hud.txt"

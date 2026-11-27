@@ -1,0 +1,110 @@
+-- tests/lua/rebalance.lua — the Rebalance + QoL mod on the REAL exe (settings page, customer ledger):
+--   tools/rml up R --save 64d43650865f --mods rebalance --cfg width=854 height=480 aspect=fill ; tools/rml test R tests/lua/rebalance.lua
+-- The banner's live check: tests/lua/rebalance_banner.lua on a shop movie.
+TEST = { done = false, fail = 0, pass = 0, log = {} }
+local function check(name, ok, detail)
+  if ok then TEST.pass = TEST.pass + 1 else TEST.fail = TEST.fail + 1 end
+  TEST.log[#TEST.log + 1] = (ok and 'ok   ' or 'FAIL ') .. name .. (detail and (' — ' .. detail) or '')
+end
+local function frames(n) for _ = 1, n do coroutine.yield() end end
+local P = mod.input.PAD
+local function press(b) mod.input.inject(b); frames(10) end
+local ui, m, R, C = mod.ui.native, mod.mem, rebalance, mod.game.customers
+local function wait(f, n) for _ = 1, n or 900 do if f() then return true end frames(1) end return false end
+local ESC = require('ffi').cast('void (__cdecl *)(void)', 0x45337b)
+local ENT, CNT, SEL, SUB = 0x74b2844, 0x73e154c, 0x74b2878, 0x74b2880
+local function entries() local t = {} for i = 0, m.read_i32(CNT) - 1 do t[#t + 1] = m.read_i32(ENT + 4 * i) end return t end
+local function goto_entry(type_)
+  local idx
+  for i, t in ipairs(entries()) do if t == type_ then idx = i - 1 end end
+  for _ = 1, 8 do if m.read_i32(SEL) == idx then break end press(P.D) end
+  return m.read_i32(SEL) == idx
+end
+local function pause()
+  for _ = 1, 20 do
+    frames(30)
+    if mod.game.scene.id() == 9 then frames(30); return true end
+    if mod.game.scene.id() == 1 and m.read_i32(0x6a49998) == 0 then ESC() end
+  end
+  return false
+end
+local function unpause()
+  if m.read_i32(SUB) > 0 then press(P.B); wait(function() return m.read_i32(SUB) == 0 end, 120); frames(5) end
+  press(P.B)
+  return wait(function() return mod.game.scene.id() == 1 end, 300)
+end
+
+local co = coroutine.create(function()
+  local cfg = R.cfg
+  local titles = table.concat(ui.pages(), '|')
+  check('settings page + ledger page registered', titles:find('Rebalance + QoL', 1, true) and titles:find('Customers', 1, true), titles)
+  check('default preset = Rebalanced', cfg.preset() == 'rebalanced' and cfg.get('ledger') == 'hearts' and cfg.get('deal_banner') == true, cfg.preset())
+  check('no banner at the title', R.banner() == nil)
+
+  wait(function() return mod.game.scene.id() == 0 and mod.game.title.page() == 0 and m.read_i32(0x9643520) == 0 end); frames(30)
+  press(P.A)                                   -- Continue (the cursor starts there with a save)
+  wait(function() return mod.game.title.page() == 1 end, 300); frames(20)
+  press(P.A)
+  check('in the house', wait(function() return mod.game.scene.id() == 1 and mod.game.scene.free_roam() end, 1800))
+
+  -- the roster binding against the bank
+  local roster, by_name = C.roster(), {}
+  for _, c in ipairs(roster) do by_name[c.name] = c end
+  check('16 customers in use, slots as retail\'s scan', #roster == 16 and by_name.Louie.slot == 0 and by_name.Woman.slot == 9
+        and by_name.Man.slot == 12 and by_name.Euria.slot == 21 and by_name.Prime.slot == 23, tostring(#roster))
+  local ok = true
+  for _, c in ipairs(roster) do
+    local pts = select(1, C.closeness(c.slot)) * 10
+    local want = c.budget_lo + math.floor(math.min(math.floor(pts / 10), 10) * (c.budget_hi - c.budget_lo) / 10)
+    if math.abs(pts - c.points) > 0.01 or c.budget ~= want then ok = false end
+  end
+  check('points = the slot\'s closeness, budget = retail\'s 0x45ecc0', ok)
+  local g = by_name.Guildmaster
+  check('Guildmaster on this save: 10 points → Lv 1', g.points == 10 and g.level == 1 and g.budget == 1500 + math.floor(998500 / 10),
+        ('%d pts, %d pix'):format(g.points, g.budget))
+
+  -- the pause page
+  check('pause', pause())
+  local e = entries()
+  check('the ledger entry is in the pause list', e[#e - 1] == 7, table.concat(e, ' '))
+  goto_entry(7); press(P.A)
+  check('opens', wait(function() return m.read_i32(SUB) == 10 end, 120)); frames(5)
+  local rows = R.ledger_rows()
+  local met = 0
+  for _, c in ipairs(roster) do if c.points > 0 or c.hearts > 0 then met = met + 1 end end
+  check('one row per customer dealt with', #rows == met and met == 9 and rows[1].label == 'Louie', ('%d rows, %d met'):format(#rows, met))
+  check('row text', rows[1].value() == 'Lv 0  7/10' and rows[1].help == '3 more points to Lv 1', rows[1].value() .. ' / ' .. tostring(rows[1].help))
+  for _ = 1, 7 do press(P.D) end
+  check('the list scrolls', ui.state().row == 7 and ui.state().top == 2, ('row %d top %d'):format(ui.state().row, ui.state().top))
+  cfg.set('ledger', 'full')
+  rows = R.ledger_rows()
+  check('Rep. + Budget: the help line names the budget', rows[3].label == 'Guildmaster' and rows[3].help:find('101,350 pix now, 1,000,000 at Lv 10', 1, true) ~= nil,
+        tostring(rows[3].help))
+  check('custom preset after an edit', cfg.preset() == 'custom')
+  check('unpause', unpause())
+
+  -- ledger off: no entry
+  cfg.set('ledger', 'off')
+  check('pause (ledger off)', pause())
+  e = entries()
+  local has = false
+  for _, t in ipairs(e) do if t == 7 then has = true end end
+  check('ledger off → retail\'s own list', not has and m.read_i32(0x5cc678) == (11 - #e) * 12, table.concat(e, ' '))
+  check('unpause again', unpause())
+  cfg.apply_preset('rebalanced')
+  check('preset back', cfg.preset() == 'rebalanced' and cfg.get('ledger') == 'hearts')
+  cfg.apply_preset('classic')
+  check('two presets that agree: the one picked last is shown', cfg.preset() == 'classic')
+  cfg.apply_preset('vanilla')
+  check('Off preset: every row off', cfg.preset() == 'vanilla' and cfg.get('ledger') == 'off' and cfg.get('deal_banner') == false)
+  cfg.apply_preset('rebalanced')
+  check('no banner in free roam', R.banner() == nil)
+  TEST.done = true
+end)
+mod.on_frame(function()
+  if coroutine.status(co) == 'suspended' then
+    local ok, err = coroutine.resume(co)
+    if not ok then TEST.fail = TEST.fail + 1; TEST.log[#TEST.log + 1] = 'ERROR ' .. tostring(err); TEST.done = true end
+  end
+end)
+return 'started'

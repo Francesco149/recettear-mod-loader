@@ -10,6 +10,7 @@ local bit = require('bit')
 local FN_I_I = ffi.typeof('int (__cdecl *)(int)')
 local FN_I_V = ffi.typeof('int (__cdecl *)(void)')
 local FN_I_S = ffi.typeof('int (__cdecl *)(const char *)')
+local FN_I_II = ffi.typeof('int (__cdecl *)(int, int)')
 local FN_I_III = ffi.typeof('int (__cdecl *)(int, int, int)')
 
 local STRIDE = 0x2dfc8
@@ -175,6 +176,46 @@ function B.customers(mem)
     local v = bd(mem, 0xb484 + id) or 0
     local lo = bit.band(v, 0xffff); if lo >= 0x8000 then lo = lo - 0x10000 end
     return lo / 10, bit.rshift(bit.band(v, 0x7fff0000), 16)
+  end
+  -- Reputation (API 1.12).  The closeness array is indexed by ROSTER SLOT, not by customer id: retail's roster scan
+  -- 0x45edaa walks the active records 2..49 in order (record +0x514c ≠ 0) and gives each one slot — three to the
+  -- townsfolk 13..17 (their copies mirror the first).  [openrecet roster-scan-RE.md, customer-service-haggle-RE §23]
+  function C.slot(id)              -- a customer's (first) roster slot, nil = not a customer
+    local cn = 0
+    for k = 2, 49 do
+      if (mem.read_i32(CREC + k * CSTRIDE + 0x514c) or 0) ~= 0 then
+        if k == id then return cn end
+        cn = cn + ((k > 12 and k < 18) and 3 or 1)
+      end
+    end
+  end
+  -- points (+5 / +2 / +1 per deal by how close the price was, −1 on a refusal or a third haggle round), level =
+  -- points / 10 capped at 10 (what the budget uses), hearts = the latched rank 0..8 (retail's level-up flash)
+  function C.reputation(id)
+    local slot = C.slot(id)
+    if not slot then return nil end
+    local v = bd(mem, 0xb484 + slot) or 0
+    local pts = bit.band(v, 0xffff); if pts >= 0x8000 then pts = pts - 0x10000 end
+    return { slot = slot, points = pts, level = math.min(math.floor(pts / 10), 10), hearts = bit.rshift(bit.band(v, 0x7fff0000), 16),
+             to_next = pts >= 100 and 0 or 10 - pts % 10 }
+  end
+  -- what the customer can pay now: retail's own 0x45ecc0(id, slot) = lo + (hi − lo) · level / 10 (orders and
+  -- recommendations fail above 1.2 × this)
+  function C.budget(id)
+    local slot = C.slot(id)
+    if not slot then return nil end
+    return ffi.cast(FN_I_II, 0x45ecc0)(id, slot)
+  end
+  function C.roster()              -- every customer record in use: {id, name, slot, points, level, hearts, budget, budget_hi}
+    local t = {}
+    for k = 2, 49 do
+      if (mem.read_i32(CREC + k * CSTRIDE + 0x514c) or 0) ~= 0 then
+        local r, rec = C.reputation(k), C.record(k)
+        t[#t + 1] = { id = k, name = rec.name, slot = r.slot, points = r.points, level = r.level, hearts = r.hearts,
+                      to_next = r.to_next, budget = C.budget(k), budget_lo = rec.budget_lo, budget_hi = rec.budget_hi }
+      end
+    end
+    return t
   end
   function C.state() return mem.read_i32(0x730b534) end
   function C.active() local s = C.state() return s ~= nil and s ~= 0 and (mem.read_i32(0x438cc08) or 0) == 4 end

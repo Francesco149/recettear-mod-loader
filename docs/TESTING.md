@@ -171,3 +171,14 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Overlay cost on the real GPU: `tools/win_steam.py TAG --mods interp_probe,dashboard,ui_perf --secs 45 --cfg
   display=borderless vsync=on fps=auto` → `ui_perf:` lines (build / mods' Lua / draw ms, per second) beside
   `interp_probe:` (presents/s, ticks/s); `--dll PATH` runs another build's d3d8.dll (A/B). Live: `mod.ui.stats()`.
+
+## Commands (S13)
+
+- `tools/rml up R --save 64d43650865f --mods store_demo --cfg width=854 height=480 aspect=fill` + `tools/rml test R
+  tests/lua/store.lua --timeout 300` — mod.config (presets, generated page, per-save scope), mod.store through retail's
+  own save / load (slot 19 → pause → save slot 20 → title → Continue; a broken checksum = stale), the pause menu's mod
+  entry (35 checks). `tests/mods/store_demo` = a settings page + a pause page.
+- `tools/rml up R --save 64d43650865f --mods rebalance …` + `tools/rml test R tests/lua/rebalance.lua` — the mod's
+  settings page, the ledger rows against the bank, the banner predicate.
+- `rml tap` returns before its taps have played: `sleep` (or `rml wait`) before reading state.
+- Mod data of a run: `<run>/rml_saves/slot_NN.txt`.

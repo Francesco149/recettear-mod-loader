@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-27, S11.1 done)
+## Where we are (2026-11-27, S13 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -20,7 +20,11 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - World bindings (S11, `core/lua/world.lua`): items, inventory, shop, customers / haggle, dialog, audio, guild,
   encyclopedia, news, calendar, dungeon, actors; `mod.ui` ImGui panels / windows in the dev overlay; `examples/dashboard`.
   Tests: TESTING "Commands (S11)".
-- Mod API 1.11 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- Rebalance round 1 (S13, API 1.12): `mod.config` presets + generated pages (`core/lua/config.lua`), `mod.store`
+  (`core/lua/store.lua`: per-save files `rml_saves\slot_NN.txt` following retail's save / load / backup calls),
+  pause-menu pages (`ui.page("pause", …)`), `ui.on_draw`, customers `roster / reputation / budget`; [M] `rebalance`
+  0.1.0 (settings page, customer ledger, buy / sell banner). Tests: TESTING "Commands (S13)".
+- Mod API 1.12 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -36,9 +40,16 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 
 ## Next: S9 (HD textures), after the S12 leftovers
 
-- Rebalance + QoL mod: design draft out for community feedback — [M] `docs/mods/rebalance.md` (2026-11-27; nothing built).
-  Owner rule: what it needs lands as reusable core API (its "For modders" table: `mod.config`, `mod.store`, pause-menu
-  pages, customers / orders / time / debt / events / dungeon hooks), the mod holds policy + numbers only.
+- **Rebalance + QoL** ([M] `docs/mods/rebalance.md`, progress table in [M] `mods/rebalance/README.md`; owner rule: what
+  it needs lands as reusable core API, the mod holds policy + numbers). Round 1 done (SESSIONS "S13 result"). Next
+  round, in the draft's build order — the rest of Classic+:
+  1. `mod.game.customers.on_deal{grade, rep, xp, combo}` (the decision blocks of the four kind machines, openrecet
+     customer-service-haggle-RE §23) → 1.3 deal result line (a toast API in `mod.ui.native`) and 1.2 deal history
+     (`mod.store`, shown in the ledger);
+  2. `mod.game.orders` (slots 10 × 20 bytes at bank + 173560; `on_due`) → 1.8 reminders;
+  3. `mod.game.time.cost(dest)` → 1.7 town-map time cost; 4.12 save protection (the New Game / Survival slot pick).
+  Then Rebalanced (2.1 combo, 2.2 late orders, 3.3 scene skip, 4.1 companions).
+- Not released: `rebalance` needs a loader release carrying API 1.12 (owner's call: loader 0.2.0 + the mod's tag).
 
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
   with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/RECIPE.md` (the recipe for the next one) + `showcase.py`
