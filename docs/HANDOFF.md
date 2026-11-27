@@ -49,9 +49,8 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   2. `mod.game.orders` (slots 10 × 20 bytes at bank + 173560; `on_due`) → 1.8 reminders;
   3. `mod.game.time.cost(dest)` → 1.7 town-map time cost; 4.12 save protection (the New Game / Survival slot pick).
   Then Rebalanced (2.1 combo, 2.2 late orders, 3.3 scene skip, 4.1 companions).
-- Owner check pending (S13.1): the stray "8" on the price dial — after a session on cutestation look for `[assets]
-  address of freed … reused` in `C:\rml-play\rml.log` (present + no stray character = the cause was that one; absent
-  + the 8 still moves = look again, with a screenshot).
+- Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]
+  address of freed bmp/item_win.tga / data_win.tga … reused` on Windows — the cause was the stale texture → path map).
 - Not released: `rebalance` needs a loader release carrying API 1.12 (owner's call: loader 0.2.0 + the mod's tag).
 
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
