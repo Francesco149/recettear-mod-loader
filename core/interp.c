@@ -84,9 +84,8 @@ typedef struct {
     int32_t  xf;         // index into x[]
     int32_t  match;      // the previous frame's draw, -1 = none (snap)
     float    a[3];       // anchor: UP centroid (×WORLD unless pre-transformed) or the WORLD translation
-    uint8_t  kind, rhw, pos, lerp;   // lerp: 1 = transforms differ, 2 = UP positions differ, 4 = and the shape (see shift)
+    uint8_t  kind, rhw, pos, lerp;   // lerp: 1 = transforms differ, 2 = UP positions differ, 4 = and the shape: frame k's vertices unblended
     uint32_t data, stride, v0, nv;   // UP: blob arg index, stride, first + count of the vertices used
-    float    shift[3];   // lerp & 4: the shape changed — it moves whole, by this (centroid k − centroid k-1)
 } Draw;
 typedef struct {
     Buf cmds, pre;       // the frame's calls; the device state when it began (stateful calls only)
@@ -456,7 +455,10 @@ static void match_frames(Frame *c, Frame *p) {
                 // animation frame = other quads in another order, so vertex i of frame k-1 and vertex i of frame k
                 // are unrelated points and blending them tears the sprite (the owner's flicker on Louie at every
                 // animation step).  Uniform displacement (within 10 % of the shape's size: a turning billboard
-                // passes) → per-vertex blend; else the new shape moves as a whole along the centroid's path.
+                // passes) → per-vertex blend; else frame k's vertices as they are (lerp & 4).  The actor's movement is
+                // in its WORLD matrix (the tiles are in its local space: 32-unit cells around its origin), which still
+                // blends; moving the new shape along the centroids' path instead (S12.3) slid the sprite by a
+                // fraction of a cell whenever the set of non-empty tiles changed — a jitter in the idle bob (S12.4).
                 float m[3] = { 0, 0, 0 }, lo[3] = { 3.4e38f, 3.4e38f, 3.4e38f }, hi[3] = { -3.4e38f, -3.4e38f, -3.4e38f };
                 for (uint32_t i = 0; i < d->nv; i++) {
                     const float *pa = (const float *)(va + (size_t)(q->v0 + i) * q->stride);
@@ -477,7 +479,7 @@ static void match_frames(Frame *c, Frame *p) {
                     for (int k = 0; k < 3; k++) { float t = pb[k] - pa[k] - m[k]; e += t * t; }
                     if (e > dev2) dev2 = e;
                 }
-                if (dev2 > 0.01f * ext2) { d->lerp |= 4; d->shift[0] = m[0]; d->shift[1] = m[1]; d->shift[2] = m[2]; S.reshaped++; }
+                if (dev2 > 0.01f * ext2) { d->lerp |= 4; S.reshaped++; }
             }
         }
         if (d->lerp) lerped++;
@@ -653,7 +655,7 @@ static int replay_pair(int ci, int pi, float alpha, float u) {
             } else want = c->x[d->xf];
             if (late && !d->rhw && !memcmp(c->x[d->xf].v, c->cam_v, 64)) memcpy(want.v, late_v, 64);   // the camera's draws
             put_xf(&dev, &want);
-            if (q && (d->lerp & 2)) {
+            if (q && (d->lerp & 2) && !(d->lerp & 4)) {
                 const uint8_t *vb = cmd_blob(cmd, (int)d->data);
                 const uint8_t *va = cmd_blob((const Cmd *)(p->cmds.p + q->off), (int)q->data);
                 size_t total = (size_t)(d->v0 + d->nv) * d->stride;
@@ -666,13 +668,9 @@ static int replay_pair(int ci, int pi, float alpha, float u) {
                 for (uint32_t i = 0; i < d->nv; i++) {
                     float *o3 = (float *)(g_tmp + (size_t)(d->v0 + i) * d->stride);
                     const float *pa = (const float *)(va + (size_t)(q->v0 + i) * q->stride);
-                    if (d->lerp & 4) {               // frame k's shape, on the way from k-1's place
-                        o3[0] -= d->shift[0] * (1.0f - alpha); o3[1] -= d->shift[1] * (1.0f - alpha); o3[2] -= d->shift[2] * (1.0f - alpha);
-                    } else {
-                        o3[0] = pa[0] + (o3[0] - pa[0]) * alpha;
-                        o3[1] = pa[1] + (o3[1] - pa[1]) * alpha;
-                        o3[2] = pa[2] + (o3[2] - pa[2]) * alpha;
-                    }
+                    o3[0] = pa[0] + (o3[0] - pa[0]) * alpha;
+                    o3[1] = pa[1] + (o3[1] - pa[1]) * alpha;
+                    o3[2] = pa[2] + (o3[2] - pa[2]) * alpha;
                 }
                 issue(cmd, g_tmp, (int)d->data);
             } else issue(cmd, NULL, -1);
@@ -1016,6 +1014,23 @@ static int l_interp_draws(lua_State *L) {
         lua_pushnumber(L, d->a[1]); lua_setfield(L, -2, "ay");
         lua_pushnumber(L, d->a[2]); lua_setfield(L, -2, "az");
         lua_pushnumber(L, d->xf); lua_setfield(L, -2, "xf");
+        lua_pushnumber(L, d->stride); lua_setfield(L, -2, "stride");
+        if (d->pos && (d->kind == DK_DPUP || d->kind == DK_DIPUP)) {      // UP vertices: every float of the first 24
+            const uint8_t *v = cmd_blob((const Cmd *)(f->cmds.p + d->off), (int)d->data);
+            lua_newtable(L);
+            int nf = (int)(d->stride / 4); if (nf > 9) nf = 9;
+            for (uint32_t k = 0; v && k < d->nv && k < 24; k++) {
+                const float *p = (const float *)(v + (size_t)(d->v0 + k) * d->stride);
+                lua_newtable(L);
+                for (int j = 0; j < nf; j++) { lua_pushnumber(L, p[j]); lua_rawseti(L, -2, j + 1); }
+                lua_rawseti(L, -2, (int)k + 1);
+            }
+            lua_setfield(L, -2, "verts");
+            const Xf *x = &f->x[d->xf];
+            lua_newtable(L);
+            for (int j = 0; j < 16; j++) { lua_pushnumber(L, x->w[j]); lua_rawseti(L, -2, j + 1); }
+            lua_setfield(L, -2, "world");
+        }
         lua_rawseti(L, -2, i + 1);
     }
     return 1;

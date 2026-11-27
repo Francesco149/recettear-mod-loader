@@ -1,0 +1,17 @@
+[mod]
+id = "reshape_dump"
+name = "reshape_dump (test)"
+version = "0.1.0"
+description = "Logs the vertices of sprite draws whose shape changes between two frames."
+render_only = true
+
+[loader]
+api = "1.11"
+
+[config.from]
+type = "int"
+default = 1360
+
+[config.count]
+type = "int"
+default = 12

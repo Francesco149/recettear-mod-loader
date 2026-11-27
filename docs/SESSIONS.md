@@ -34,6 +34,18 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S12.4 (2026-11-27) — owner: a tiny jitter in the idle bob (down → up) at 240 fps vsync off; smooth at 144 vsync
+
+- `tests/mods/reshape_dump` on `dungeon0-wipe` f1365: an actor's sprite = 8 cells of 32 units (48 vertices, stride 24)
+  in its LOCAL space, WORLD translation = the actor; an animation step swaps the set of cells (x 0..32 → 32..64 …).
+  So S12.3's "new shape moved along the centroids' path" invented motion: the centroid moves when the set of
+  non-empty cells changes (the bob adds / drops a row), the actor doesn't. A reshaped draw (`lerp & 4`) now uses frame
+  k's vertices as they are; its transform still blends. `interp_scan`: f1365 / f1511 no longer differ from their
+  neighbours at all (36 flagged frames left, all camera motion; was 38).
+- `mod.gfx.interp_draws()` rows carry `stride`, `verts` (UP: up to 24 vertices, all floats), `world`.
+- Gates: interp.lua 10, interp_late.lua 6, `det dungeon0-wipe --end-at 1600 --cfg-b fps=165 interp_census=1` IDENTICAL.
+  Not checked at 240 Hz (no such display here): owner's eyes.
+
 ## S12.3 (2026-11-27) — owner: blast radius of leaving off-screen targets alone; Louie's sprite flickers at 144 Hz
 
 - Off-screen users in retail (openrecet `widescreen-2d-and-projection.md` "Who renders off-screen"): two targets, three
