@@ -4,3 +4,8 @@ render_only = true
 
 [loader]
 api = "1.5"
+
+[config.mode]
+type = "string"
+default = "free"
+label = "Mod mode to enter"

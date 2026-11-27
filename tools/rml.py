@@ -253,7 +253,13 @@ def cmd_up(a):
             if a.hash_every: cfg["hash_every"] = str(a.hash_every)
             if a.dump_at: cfg["dump_at"] = a.dump_at
             if a.movie:
-                shutil.copy(a.movie, os.path.join(d, "movie.jsonl"))
+                cut = getattr(a, "cut", None)
+                with open(a.movie) as src, open(os.path.join(d, "movie.jsonl"), "w") as dst:
+                    for line in src:   # --cut F: the movie's input up to frame F only (then the run is yours)
+                        if cut is not None and line.startswith('{"frame') and json.loads(line)["frame"] >= cut:
+                            dst.write(json.dumps({"frame": cut, "buttons": "0x0000"}) + "\n")
+                            break
+                        dst.write(line)
                 cfg["movie"] = "movie.jsonl"
             if a.record:
                 cfg["record"] = "record.jsonl"
@@ -478,6 +484,7 @@ def cmd_ls(a):
 def lockstep_args(p):
     p.add_argument("--lockstep", action="store_true", help="deterministic run (core/lockstep.h)")
     p.add_argument("--movie", type=lambda v: resolve_movie(v), help="flat trace to replay (path or openrecet scenario); implies --lockstep")
+    p.add_argument("--cut", type=int, help="replay the movie's input only up to this frame (pad released there)")
     p.add_argument("--record", action="store_true", help="record the real input to <run>/record.jsonl (lockstep, realtime)")
     p.add_argument("--pace", choices=["turbo", "realtime"])
     p.add_argument("--end-at", type=int); p.add_argument("--hash-every", type=int); p.add_argument("--dump-at")
