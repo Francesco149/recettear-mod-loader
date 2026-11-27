@@ -100,6 +100,9 @@ extern "C" void overlay_stats(double *out) {   // build / lua / draw ms (means o
     out[1] = g_stat.builds ? g_stat.lua / g_stat.builds : 0;
     out[2] = g_stat.draws ? g_stat.draw / g_stat.draws : 0;
     out[3] = g_stat.builds; out[4] = g_stat.draws;
+    double ps = 0; int pn = 0;
+    for (int i = 0; i < 120; i++) if (g_ft[i] > 0) { ps += g_ft[i]; pn++; }
+    out[5] = pn ? ps / pn : 0;   // present interval, mean of the last 120
 }
 
 static void build(double t0) {
@@ -112,9 +115,8 @@ static void build(double t0) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
     if (ImGui::Begin("Recettear Mod Loader", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        float ps = 0; int pn = 0;
-        for (int i = 0; i < 120; i++) if (g_ft[i] > 0) { ps += g_ft[i]; pn++; }
-        float pms = pn ? ps / pn : 0;
+        double st[6]; overlay_stats(st);
+        float pms = (float)st[5];
         ImGui::Text("%s %s  api %s  edition %s", RML_ML_NAME, RML_ML_VERSION, RML_API_VERSION, edition_tag());
         ImGui::Text("present %.1f fps (%.2f ms)", pms > 0 ? 1000.0f / pms : 0.0f, pms);
         ImGui::PlotLines("##ft", g_ft, 120, g_fti, "present ms", 0.0f, 50.0f, ImVec2(320, 50));

@@ -7,3 +7,18 @@ render_only = true
 
 [loader]
 api = "1.11"
+
+[config.at]
+type = "int"
+default = 300
+label = "Tick the overlay is shown at (0 = never)"
+
+[config.reset_at]
+type = "int"
+default = 0
+label = "Tick of a device Reset (0 = none)"
+
+[config.shot]
+type = "int"
+default = 0
+label = "Tick of a back-buffer shot into the mod's folder (0 = none)"

@@ -71,8 +71,7 @@ def main():
            "LuaJIT.txt": os.path.join(nix_path("LUAJIT_SRC"), "COPYRIGHT")}
     for dst, src in lic.items():
         shutil.copy(src, os.path.join(out, "LICENSES", dst)); os.chmod(os.path.join(out, "LICENSES", dst), 0o644)
-    for f in glob.glob(os.path.join(ROOT, "launcher", "gui", "assets", "*LICENSE*")):
-        shutil.copy(f, os.path.join(out, "LICENSES", "DejaVu-" + os.path.basename(f)))
+    shutil.copy(os.path.join(ROOT, "launcher", "gui", "assets", "DejaVu-LICENSE.txt"), os.path.join(out, "LICENSES", "DejaVuSans.txt"))
     z = out + ".zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for d, _, fs in os.walk(out):

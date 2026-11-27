@@ -3,15 +3,20 @@
 A stability-first native **mod loader + mod API** for *Recettear: An Item Shop's Tale* (Steam). Ships as a
 drop-in **`d3d8.dll`** beside the game exe (the exe is never modified). It hosts a **LuaJIT** modding
 runtime and native DLL mods with a **chained hook registry**, a **main-thread executor**, a modern
-**graphics layer** (D3D8 → D3D9Ex: any resolution, borderless, VSYNC, render scale, widescreen, HD texture
-replacement), an **asset layer** (replace / recolour textures by game path), and a **native UI kit** so mod
+**graphics layer** (D3D8 → D3D9Ex: any resolution, borderless, VSYNC, render scale, widescreen, frames interpolated
+up to the display's refresh rate), an **asset layer** (replace / recolour textures by game path), and a **native UI kit** so mod
 pages look like the game's own menus.
+
+![The dev overlay at 144 Hz, 1920×1080, in the shop](docs/img/overlay-144hz.jpg)
+
+*The real game at 1920×1080 widescreen, presenting at 144 Hz (the game simulates at 60), with the developer overlay
+(F10) and a mod's dashboard window open.*
 
 > North star: a bad mod can't crash the game, two mods can't clobber each other, and a cosmetic mod
 > can't change the game (proven by lockstep replay). See [`docs/DESIGN.md`](docs/DESIGN.md).
 
-Mods built on it: **[recettear-mods](../recettear-mods)** (unlock-menu, display, free camera, first
-person, wardrobe, HD textures).
+Mods built on it: **[recettear-mods](https://github.com/Francesco149/recettear-mods)** (display settings /
+widescreen / high refresh, free camera, first person, wardrobe, unlock-menu) — screenshots there.
 
 ## Install (players)
 
@@ -50,3 +55,9 @@ docs/       DESIGN · ENGINE-MAP · SESSIONS · MOD-FORMAT · TESTING · HANDOFF
 
 Never ships or commits game files. Anything derived from the game (HD textures, recolour masks) is
 generated on the user's machine from their own copy.
+
+## License
+
+MIT ([LICENSE](LICENSE)). Bundled third parties: MinHook (BSD-2), d3d8to9 (BSD-2), Dear ImGui (MIT), LuaJIT (MIT),
+DejaVu Sans (its own free licence, `launcher/gui/assets/DejaVu-LICENSE.txt`). No game files are in this repo; the
+screenshot is of the game running under the loader.

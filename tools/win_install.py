@@ -77,6 +77,19 @@ if (-not (Test-Path "$p\\recettear.exe")) {{ Copy-Item "$s\\recettear.unpacked.e
         subprocess.run(["cp", "-r", os.path.join(ROOT, "examples", n), os.path.join(stage, "mods", n)], check=True)
     names = names + EXAMPLES
     open(os.path.join(stage, "rml_loader.cfg"), "w", newline="\r\n").write(CFG)
+    # the launcher beside the game (it then uses that d3d8.dll as its bundled loader) + its installed-mods list, so
+    # these hand-copied mods show up in it with their settings
+    import json, tomllib
+    man = {"mods": {}}
+    for n in names:
+        md = os.path.join(stage, "mods", n)
+        t = tomllib.load(open(os.path.join(md, "mod.toml"), "rb"))["mod"]
+        files = sorted(os.path.relpath(os.path.join(d, f), stage).replace(os.sep, "/") for d, _, fs in os.walk(md) for f in fs)
+        man["mods"][t["id"]] = {"version": t["version"], "source": "examples" if n in EXAMPLES else "recettear-mods", "files": files}
+    json.dump(man, open(os.path.join(stage, "rml_installed.json"), "w"), indent=2)
+    launcher = os.path.join(ROOT, "launcher", "target", "x86_64-pc-windows-gnu", "release", "recettear-launcher.exe")
+    if os.path.isfile(launcher):
+        subprocess.run(["cp", launcher, stage], check=True)
     ver = (f"loader {git('log', '-1', '--format=%h %cs %s')}{' (+uncommitted)' if git('status', '--porcelain', '--', 'core') else ''}\n"
            f"mods   {git('log', '-1', '--format=%h %cs %s', cwd=os.path.join(ROOT, '..', 'recettear-mods'))}\n"
            f"mods:  {', '.join(names) or '-'}\ninstalled {time.strftime('%Y-%m-%d %H:%M')}\n")
@@ -86,7 +99,8 @@ if (-not (Test-Path "$p\\recettear.exe")) {{ Copy-Item "$s\\recettear.unpacked.e
     subprocess.run(["scp", "-q", "-r", stage, f"{HOST}:{up}"], check=True)
     force = "$true" if a.force_cfg else "$false"
     ssh(f"""$p = '{PLAY}'; $n = "$p\\_new"
-Copy-Item -Force "$n\\d3d8.dll" $p; Copy-Item -Force "$n\\VERSION.txt" $p
+Copy-Item -Force "$n\\d3d8.dll" $p; Copy-Item -Force "$n\\VERSION.txt" $p; Copy-Item -Force "$n\\rml_installed.json" $p
+if (Test-Path "$n\\recettear-launcher.exe") {{ Copy-Item -Force "$n\\recettear-launcher.exe" $p }}
 if ({force} -or -not (Test-Path "$p\\rml_loader.cfg")) {{ Copy-Item -Force "$n\\rml_loader.cfg" $p }}
 Remove-Item -Recurse -Force "$p\\mods" -ErrorAction SilentlyContinue; Copy-Item -Recurse "$n\\mods" $p
 Remove-Item -Recurse -Force $n

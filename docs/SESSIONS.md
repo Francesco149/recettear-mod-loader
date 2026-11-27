@@ -34,6 +34,18 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S12.1 (2026-11-27) — owner: fps counter wrong; launcher into rml-play; push both repos public (MIT) with screenshots
+
+- Overlay "present" line: the timers ran on x87, which D3D's Reset leaves at 24 bits (the S10.2 finding): QPC-ms
+  doubles rounded to 16–32 ms after any live display change. `overlay.o` now builds with SSE2 math like `interp.o`;
+  cutestation, before and after a Reset: present 6.944 ms at 144 Hz (`ui_perf.reset_at`). `mod.ui.stats().present_ms`.
+- Mod windows auto-fit their content (a fixed first size left the dashboard one row tall).
+- `tools/win_install.py` also installs `recettear-launcher.exe` + `rml_installed.json` into `C:\rml-play`.
+- README pictures from the real game at 1920×1080 on cutestation: [L] `docs/img/overlay-144hz.jpg` (`ui_perf.shot`),
+  [M] 12 pictures by `tools/showcase/shots/` (a scripted run: title, 4:3 / 16:9, free camera, first person, wardrobe,
+  the three Options pages). `win_steam.py` finds that tool mod (`--mods …,shots`).
+- Pushed: both repos public, MIT; [M] tags `<id>-<version>` for the 5 mods (the registry's raw URLs).
+
 ## S12 — launcher + release (2026-11-27; showcase runs in a parallel session, push still waits for the owner)
 
 - [L] `launcher/` forked from sotes (`core/UPSTREAM.md`): `rml-core` (42 host tests) + `recettear-launcher.exe`.

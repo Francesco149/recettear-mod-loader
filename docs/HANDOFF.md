@@ -31,17 +31,16 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   wardrobe / assets: `rml test R tests/lua/wardrobe.lua` (on `up R --save @fresh --mods wardrobe`),
   high refresh: `rml test R tests/lua/interp.lua` + `tests/lua/interp_late.lua` (free play, TESTING "Commands (S10)") +
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
-- Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
-  (owner 2026-11-26)**.
+- Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
+  (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
 
-## Next: finish S12 (launcher + release built; showcase in a parallel session; the FIRST push only when asked)
+## Next: S9 (HD textures), after the S12 leftovers
 
-- Built (SESSIONS "S12"): `launcher/`, `loader.toml`, `tools/release.py`, `tools/win_launcher.py`; [M] `tools/registry/`.
-- Left: owner looks at the launcher's windows (`C:\rml-release\recettear-launcher.exe` on cutestation: it picks up
-  `C:\rml-play`; Browse has nothing to fetch until the mods repo is pushed — Installed / Loader settings / Launch work); a save
-  made with every mod on loads in the vanilla exe; at push time: tag `<id>-<version>` per mod in [M] (the registry's
-  URLs point at those tags), a GitHub release with `build/dist/*.zip`; then S9.
-- Releasing a mod: bump `mod.toml` version, add its `tools/registry/notes.json` entry, `tools/registry/registry.py`, tag.
+- S12 built + pushed (SESSIONS "S12", "S12.1"). Leftovers: the owner's look at the launcher (`C:\rml-play\recettear-launcher.exe`,
+  installed by win_install with `rml_installed.json` for the hand-copied mods); a GitHub release with
+  `build/dist/*.zip` (not made: ask); the owner adds the high-refresh video to [M] README; a save made with every
+  mod on loaded in the vanilla exe.
+- Releasing a mod: [M] CLAUDE.md.
 
 Notes:
 - Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel

@@ -75,6 +75,8 @@ $(OBJ)/ui_imgui.o: ui_imgui.cpp ui_imgui.h overlay.h lua_host.h
 # interp.c keeps QPC-ms doubles (~1e8): x87 math would run at the 24-bit precision D3D leaves after CreateDevice /
 # Reset without FPU_PRESERVE (openrecet quirk §138) — 16–32 ms steps, measured (S10.2).  SSE2 math ignores the x87 CW.
 $(OBJ)/interp.o: CFLAGS += -msse2 -mfpmath=sse
+# the overlay's timers too: D3D's Reset leaves x87 at 24 bits, and QPC-ms doubles then round to 16-32 ms
+$(OBJ)/overlay.o: CXXFLAGS += -msse2 -mfpmath=sse
 
 $(OBJ)/%.o: %.c loader_internal.h $(LJ_LIB)
 	@mkdir -p $(dir $@)

@@ -20,7 +20,8 @@ HOST = os.environ.get("RHOST_WIN", "win-wifi")
 GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Recettear"
 STAGE = r"C:\orc-rhost\rml-stage"
 QUEUE = r"C:\orc-rhost\queue"
-MOD_DIRS = [os.path.join(ROOT, "..", "recettear-mods", "mods"), os.path.join(ROOT, "examples"), os.path.join(ROOT, "tests", "mods")]
+MOD_DIRS = [os.path.join(ROOT, "..", "recettear-mods", "mods"), os.path.join(ROOT, "examples"), os.path.join(ROOT, "tests", "mods"),
+            os.path.join(ROOT, "..", "recettear-mods", "tools", "showcase")]
 
 
 ALT = """Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);'

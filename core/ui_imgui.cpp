@@ -77,11 +77,10 @@ extern "C" void ui_imgui_windows(void) {         // after the loader window
     for (auto &p : g_panels) {
         if (!p.window || p.dead || !p.open) continue;
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 430, y), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowBgAlpha(0.85f);
         y += 40;
         bool open = true;
-        if (ImGui::Begin(p.name.c_str(), &open)) run(p);
+        if (ImGui::Begin(p.name.c_str(), &open, ImGuiWindowFlags_AlwaysAutoResize)) run(p);   // fits its content (a fixed first size left it one row tall)
         ImGui::End();
         if (!open) p.open = 0;
     }
@@ -129,10 +128,10 @@ static int l_open(lua_State *L) {               // open(name [, on]) → shown; 
 }
 static int l_show(lua_State *L) { lua_pushboolean(L, overlay_show(lua_isnoneornil(L, 1) ? -1 : lua_toboolean(L, 1))); return 1; }
 static int l_stats(lua_State *L) {              // stats() → {build_ms, lua_ms, draw_ms, builds, draws} (the last second)
-    double v[5]; overlay_stats(v);
-    static const char *K[] = { "build_ms", "lua_ms", "draw_ms", "builds", "draws" };
+    double v[6]; overlay_stats(v);
+    static const char *K[] = { "build_ms", "lua_ms", "draw_ms", "builds", "draws", "present_ms" };
     lua_newtable(L);
-    for (int i = 0; i < 5; i++) { lua_pushnumber(L, v[i]); lua_setfield(L, -2, K[i]); }
+    for (int i = 0; i < 6; i++) { lua_pushnumber(L, v[i]); lua_setfield(L, -2, K[i]); }
     return 1;
 }
 static int l_last(lua_State *L) {               // last(name) → {builds, dead, lines = {…}} — tests
