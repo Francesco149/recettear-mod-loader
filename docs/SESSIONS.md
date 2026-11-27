@@ -45,6 +45,8 @@ is research-heavy and last among the graphics items because nothing else depends
 - **The counter's choice list at 16:9** (Open Store … Cancel): the Cancel plate fell inside the merchant-level rule and
   went to the left edge alone. New HUD group `counter` (keys: the 256×64 item_win plates at x −30 / 10) anchors every
   plate + its text left; HUD table keyword `abs` (a follower rect not shifted by the key's y — groups keyed by a list).
+- Owner follow-up: on a merchant level 99 save the list has 7 rows (+ Change Tables) from y 128, above the group's
+  follower rect (y ≥ 170): "Open Store"'s text stayed centred. Rect from y 60 (checked on the owner's own save).
 - Gates: `first_person.lua` 26/26, `fp_display.lua` 9/9, `wide.lua` 5/5, `gfx.lua` 14/14, `hooks.lua` 11/11, `rml det
   market-buy-display` 640×480 vs 854×480 fill IDENTICAL.
 
