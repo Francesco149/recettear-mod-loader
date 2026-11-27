@@ -34,6 +34,30 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S12.3 (2026-11-27) — owner: blast radius of leaving off-screen targets alone; Louie's sprite flickers at 144 Hz
+
+- Off-screen users in retail (openrecet `widescreen-2d-and-projection.md` "Who renders off-screen"): two targets, three
+  effects — pause / skip-prompt capture (2 frames), dungeon snapshot crossfade (1 capture frame, then 30 frames of
+  that picture fading: replayed as usual), dungeon "wobble" afterimage (`0x4532bc(len)`: the LIVE scene off-screen
+  every frame for 16–80 frames, laid over the uncleared picture). Nothing in the shop, town, events or menus besides
+  the pause.
+- Census (`tests/mods/rt_census`, lockstep): `bossrush-crystal-c` 79 wobbles = 2121 of 142.5k frames (1.5 %), 29
+  crossfades; `crown-slime-wipe` 14 wobbles; `dungeon0-full` 0 wobbles, 1 crossfade; `day2-shop`,
+  `town-rounds-week3`, `day1-tutorial-to-day2` none; `day-end-next-morning`, `ending-week5-paid` pauses only.
+- Rule (replaces S12.2's "skip the off-screen draws"): a frame with an off-screen pass is presented once, as the game
+  drew it, and never replayed (`Frame.offscreen`, `interp().offscreen_frames`). Cost: during a wobble (0.25–1.3 s)
+  the picture runs at the game's 60 with the stock afterimage; one frame each at a pause / crossfade start. Before
+  S12.2 those frames were interpolated but wrong (blur re-run per replay; afterimage blended once per replay).
+  Pause picture fps=144 vs 60: diff 0.04. Not seen on the real GPU; no wobble scenario looked at by eye.
+- Sprite tear (reproduced: `tests/mods/interp_scan` + `tools/interp_scan.py` on `dungeon0-wipe`, frames 1365 / 1511):
+  an actor's sprite is several quads from its sheet; at an animation step the quads / their order change, and the
+  per-vertex blend of UP positions mixed unrelated vertices (a garbage quadrant for the replays of that tick).
+  `match_frames` now measures each matched UP draw: displacement uniform within 10 % of its size → per-vertex blend
+  (a turning billboard), else `lerp & 4` = frame k's shape moved along the centroid's path. After: the same frames
+  show a clean sprite at the mid position; `interp().reshaped` counts them (93 in 200 dungeon frames).
+- Gates: interp.lua 10, interp_late.lua 6, `det market-buy-display` and `det dungeon0-wipe --end-at 1600` with
+  `--cfg-b fps=165 interp_census=1` IDENTICAL. (Rate checks fail on a loaded box: run them alone.)
+
 ## S12.2 (2026-11-27) — owner: switch mods on / off without reinstalling; pause blur stronger at high fps
 
 - Mod switch: rml_mods.cfg `rml.enabled.<id> = false` → the loader skips `mods\<id>` (Lua dir or `<id>.dll`), logs it.

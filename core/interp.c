@@ -84,8 +84,9 @@ typedef struct {
     int32_t  xf;         // index into x[]
     int32_t  match;      // the previous frame's draw, -1 = none (snap)
     float    a[3];       // anchor: UP centroid (×WORLD unless pre-transformed) or the WORLD translation
-    uint8_t  kind, rhw, pos, lerp;   // lerp: 1 = transforms differ, 2 = UP positions differ
+    uint8_t  kind, rhw, pos, lerp;   // lerp: 1 = transforms differ, 2 = UP positions differ, 4 = and the shape (see shift)
     uint32_t data, stride, v0, nv;   // UP: blob arg index, stride, first + count of the vertices used
+    float    shift[3];   // lerp & 4: the shape changed — it moves whole, by this (centroid k − centroid k-1)
 } Draw;
 typedef struct {
     Buf cmds, pre;       // the frame's calls; the device state when it began (stateful calls only)
@@ -95,6 +96,7 @@ typedef struct {
     double t_ms, tick_ms; // nominal tick time (retail's clock) + tick length
     float cam_v[16];      // retail's house view 0x73de29c when the frame ended (draws with this VIEW = the camera's)
     int notes, conflict, ok;
+    int offscreen;        // draws / clears into a target that isn't the game's picture: shown as drawn, never replayed
 } Frame;
 #define NFR 4
 static Frame g_fr[NFR];
@@ -107,7 +109,7 @@ static uint32_t g_tex0, g_vb0, g_vb0_off, g_vb0_stride, g_ib, g_fvf, g_rt0, g_de
 
 // stats
 static struct {
-    uint64_t offscreen_skipped, frames, replays, presents, draws, up_bytes, matched, lerped, snapped, conflicts, real_presents;
+    uint64_t offscreen_frames, reshaped, frames, replays, presents, draws, up_bytes, matched, lerped, snapped, conflicts, real_presents;
     uint32_t notes[M_NMETHODS];
     double ms_replay, last_alpha;
     uint32_t last_draws, last_matched, last_lerped, last_cmds, last_bytes;
@@ -169,7 +171,7 @@ static void frame_ref(Frame *f, int slot, void *p) {
 static void frame_clear(Frame *f) {
     for (int i = 0; i < f->nref; i++) IUnknown_Release((IUnknown *)f->refs[i]);
     f->nref = 0; f->cmds.n = 0; f->pre.n = 0; f->nd = 0; f->nx = 0;
-    f->notes = f->conflict = f->ok = 0; f->t_ms = f->tick_ms = 0;
+    f->notes = f->conflict = f->ok = f->offscreen = 0; f->t_ms = f->tick_ms = 0;
 }
 
 // ── shadow: the device's current value per state key ──
@@ -448,8 +450,35 @@ static void match_frames(Frame *c, Frame *p) {
         if (d->pos) {
             const uint8_t *va = cmd_blob((const Cmd *)(p->cmds.p + q->off), (int)q->data);
             const uint8_t *vb = cmd_blob((const Cmd *)(c->cmds.p + d->off), (int)d->data);
-            if (va && vb && memcmp(va + (size_t)q->v0 * q->stride, vb + (size_t)d->v0 * d->stride, (size_t)d->nv * d->stride))
+            if (va && vb && memcmp(va + (size_t)q->v0 * q->stride, vb + (size_t)d->v0 * d->stride, (size_t)d->nv * d->stride)) {
                 d->lerp |= 2;
+                // Did the shape change, or did it only move?  A sprite is several quads cut from its sheet; another
+                // animation frame = other quads in another order, so vertex i of frame k-1 and vertex i of frame k
+                // are unrelated points and blending them tears the sprite (the owner's flicker on Louie at every
+                // animation step).  Uniform displacement (within 10 % of the shape's size: a turning billboard
+                // passes) → per-vertex blend; else the new shape moves as a whole along the centroid's path.
+                float m[3] = { 0, 0, 0 }, lo[3] = { 3.4e38f, 3.4e38f, 3.4e38f }, hi[3] = { -3.4e38f, -3.4e38f, -3.4e38f };
+                for (uint32_t i = 0; i < d->nv; i++) {
+                    const float *pa = (const float *)(va + (size_t)(q->v0 + i) * q->stride);
+                    const float *pb = (const float *)(vb + (size_t)(d->v0 + i) * d->stride);
+                    for (int k = 0; k < 3; k++) {
+                        m[k] += pb[k] - pa[k];
+                        if (pb[k] < lo[k]) lo[k] = pb[k];
+                        if (pb[k] > hi[k]) hi[k] = pb[k];
+                    }
+                }
+                for (int k = 0; k < 3; k++) m[k] /= (float)d->nv;
+                float ext2 = 0, dev2 = 0;
+                for (int k = 0; k < 3; k++) ext2 += (hi[k] - lo[k]) * (hi[k] - lo[k]);
+                for (uint32_t i = 0; i < d->nv; i++) {
+                    const float *pa = (const float *)(va + (size_t)(q->v0 + i) * q->stride);
+                    const float *pb = (const float *)(vb + (size_t)(d->v0 + i) * d->stride);
+                    float e = 0;
+                    for (int k = 0; k < 3; k++) { float t = pb[k] - pa[k] - m[k]; e += t * t; }
+                    if (e > dev2) dev2 = e;
+                }
+                if (dev2 > 0.01f * ext2) { d->lerp |= 4; d->shift[0] = m[0]; d->shift[1] = m[1]; d->shift[2] = m[2]; S.reshaped++; }
+            }
         }
         if (d->lerp) lerped++;
     }
@@ -543,12 +572,18 @@ static int late_view(float alpha, float *out) {
     return ok;
 }
 
-// Render passes.  Almost every frame draws only into the game's picture (the shim's game target).  The pause menu's
-// first frame also runs two off-screen passes that feed each other: B <- the scene texture A, scaled down; A <- B
-// drawn 12 times at growing zooms (the radial blur); then A over the picture.  A is both input and output, so every
-// extra run blurs it again — and a replay re-ran the frame's calls 2.4 times a tick at 144 Hz (the owner's "more blur
-// than stock").  Replays therefore never draw into (or clear) an off-screen target: those keep what the game's own
-// frame left in them, exactly as at 60.  `interp_offscreen=1` restores the old behaviour.
+// Off-screen passes.  Almost every frame draws only into the game's picture (the shim's game target).  Retail has two
+// off-screen targets (the scene RT 0x73de648 and the 1280x256 blur RT 0x73de64c, made at 0x47ae65) and three users,
+// all in the render function's fade system (0x4547ab / 0x45404b / 0x454191; openrecet engine-quirks 123):
+//   - pause / skip prompt (0x6a4999c): ONE frame re-renders the scene into the RT, the next blurs it through both
+//     targets (B <- A scaled down, A <- B x 12 zoomed quads), later frames only draw A;
+//   - snapshot crossfade (0x6a49990, 0x4532b1): ONE frame captures the scene, 30 frames fade that picture out;
+//   - "wobble" afterimage (0x6a49994, 0x4532bc(n), dungeon hits / skills, n = 16..80 frames): EVERY frame the live
+//     scene goes into the RT and is laid over the uncleared picture at reduced alpha.
+// A frame like that is not replayable: its off-screen passes read what they write (a replay blurred the pause
+// picture again — the owner's "more blur than stock"), and the wobble accumulates in the picture itself.  So a frame
+// with an off-screen pass is shown once, as the game drew it, and never replayed; for its length the picture runs
+// at the game's own 60 with the game's exact look.  `interp_offscreen=1` restores the old behaviour.
 static uint32_t frame_main_rt(const Frame *f, uint32_t *start_rt) {
     uint32_t rt = 0, main_rt = 0;
     for (uint32_t o = 0; o < f->pre.n;) {
@@ -563,6 +598,17 @@ static uint32_t frame_main_rt(const Frame *f, uint32_t *start_rt) {
     }
     return main_rt;
 }
+static int frame_offscreen(const Frame *f) {
+    uint32_t game_rt = (uint32_t)(uintptr_t)shim9_game_target(), rt;
+    frame_main_rt(f, &rt);                              // the target the frame began on (0 = never set: the game's)
+    if (!game_rt) return 0;
+    for (uint32_t o = 0; o < f->cmds.n;) {
+        const Cmd *c = (const Cmd *)(f->cmds.p + o); o += c->len;
+        if (c->m == M_SetRenderTarget && cmd_args(c)[0] == 0) rt = cmd_args(c)[1];
+        else if (rt && rt != game_rt && ((c->m >= M_DrawPrimitive && c->m <= M_DrawIndexedPrimitiveUP) || c->m == M_Clear)) return 1;
+    }
+    return 0;
+}
 #define NCLR 16
 typedef struct { uint32_t main_rt, rt, clr[NCLR]; int nclr; } Pass;
 static void pass_begin(Pass *ps, const Frame *f) { ps->nclr = 0; ps->main_rt = frame_main_rt(f, &ps->rt); }
@@ -576,7 +622,7 @@ static void pass_cmd(Pass *ps, const Cmd *c) {      // before the command is iss
 static int replay_pair(int ci, int pi, float alpha, float u) {
     if (!g_real || ci < 0 || pi < 0) return 0;
     Frame *c = &g_fr[ci], *p = &g_fr[pi];
-    if (!c->ok) return 0;
+    if (!c->ok || (c->offscreen && !g_offscreen)) return 0;
     double t0 = qpc_ms();
     float late_v[16];
     int late = late_view(u, late_v);
@@ -592,22 +638,12 @@ static int replay_pair(int ci, int pi, float alpha, float u) {
         issue(cmd, NULL, -1); sh_set(cmd, key);
     }
     int di = 0;
-    uint32_t game_rt = (uint32_t)(uintptr_t)shim9_game_target(), rt = 0, rt0;
-    frame_main_rt(c, &rt0); rt = rt0;                 // the target the frame began on (0 = never set: the game's)
     for (uint32_t o = 0; o < c->cmds.n;) {
         const Cmd *cmd = (const Cmd *)(c->cmds.p + o);
         o += cmd->len;
         uint32_t key = state_key(cmd);
         if (key && is_xf_key(key)) { sh_set(cmd, key); continue; }   // set per draw below
-        if (cmd->m == M_SetRenderTarget && cmd_args(cmd)[0] == 0) rt = cmd_args(cmd)[1];
-        int off = !g_offscreen && rt && game_rt && rt != game_rt;
-        int isdraw = cmd->m >= M_DrawPrimitive && cmd->m <= M_DrawIndexedPrimitiveUP;
-        if (off && (isdraw || cmd->m == M_Clear)) {   // an off-screen pass: not replayed
-            if (isdraw && di < c->nd) di++;
-            S.offscreen_skipped++;
-            continue;
-        }
-        if (isdraw && di < c->nd) {
+        if (cmd->m >= M_DrawPrimitive && cmd->m <= M_DrawIndexedPrimitiveUP && di < c->nd) {
             const Draw *d = &c->d[di++];
             const Draw *q = d->match >= 0 ? &p->d[d->match] : NULL;
             Xf want;
@@ -630,9 +666,13 @@ static int replay_pair(int ci, int pi, float alpha, float u) {
                 for (uint32_t i = 0; i < d->nv; i++) {
                     float *o3 = (float *)(g_tmp + (size_t)(d->v0 + i) * d->stride);
                     const float *pa = (const float *)(va + (size_t)(q->v0 + i) * q->stride);
-                    o3[0] = pa[0] + (o3[0] - pa[0]) * alpha;
-                    o3[1] = pa[1] + (o3[1] - pa[1]) * alpha;
-                    o3[2] = pa[2] + (o3[2] - pa[2]) * alpha;
+                    if (d->lerp & 4) {               // frame k's shape, on the way from k-1's place
+                        o3[0] -= d->shift[0] * (1.0f - alpha); o3[1] -= d->shift[1] * (1.0f - alpha); o3[2] -= d->shift[2] * (1.0f - alpha);
+                    } else {
+                        o3[0] = pa[0] + (o3[0] - pa[0]) * alpha;
+                        o3[1] = pa[1] + (o3[1] - pa[1]) * alpha;
+                        o3[2] = pa[2] + (o3[2] - pa[2]) * alpha;
+                    }
                 }
                 issue(cmd, g_tmp, (int)d->data);
             } else issue(cmd, NULL, -1);
@@ -792,6 +832,8 @@ int interp_game_present(void) {
     if (!g_irec_on) return 0;
     Frame *f = &g_fr[g_rec];
     f->ok = !f->conflict && f->nd > 0;
+    f->offscreen = frame_offscreen(f);
+    if (f->offscreen) S.offscreen_frames++;
     memcpy(f->cam_v, (const void *)0x73de29cu, 64);
     S.frames++;
     S.last_cmds = 0; S.last_bytes = f->cmds.n;
@@ -805,7 +847,7 @@ int interp_game_present(void) {
     log_stats();
     g_done_at_1 = 0;
     if (!interp_active()) { S.real_presents++; return 0; }
-    if (g_prev < 0 || !g_fr[g_cur].ok || !g_fr[g_prev].nd) {   // nothing to lerp from: show the real frame now
+    if (g_prev < 0 || !g_fr[g_cur].ok || !g_fr[g_prev].nd || (g_fr[g_cur].offscreen && !g_offscreen)) {   // nothing to lerp from / not replayable: show the real frame now
         g_done_at_1 = 1; S.real_presents++; return 0;
     }
     return 1;
@@ -898,7 +940,7 @@ static int l_interp(lua_State *L) {
     lua_pushboolean(L, interp_active()); lua_setfield(L, -2, "on");
     lua_pushboolean(L, g_irec_on); lua_setfield(L, -2, "recording");
     lua_pushboolean(L, g_census); lua_setfield(L, -2, "census");
-    N("fps", g_fps); N("hz", g_hz); N("frames", S.frames); N("replays", S.replays); N("offscreen_skipped", S.offscreen_skipped); N("presents", S.presents);
+    N("fps", g_fps); N("hz", g_hz); N("frames", S.frames); N("replays", S.replays); N("offscreen_frames", S.offscreen_frames); N("reshaped", S.reshaped); N("presents", S.presents);
     N("real_presents", S.real_presents); N("draws", S.last_draws); N("matched", S.last_matched);
     N("lerped", S.last_lerped); N("snapped", S.last_draws - S.last_matched); N("conflicts", S.conflicts);
     N("late", g_late_used); N("cmds", S.last_cmds); N("bytes", S.last_bytes); N("alpha", S.last_alpha);

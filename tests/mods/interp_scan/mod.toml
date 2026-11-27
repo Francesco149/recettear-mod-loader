@@ -1,0 +1,21 @@
+[mod]
+id = "interp_scan"
+name = "interp_scan (test)"
+version = "0.1.0"
+description = "Shots of consecutive frames, real and replayed at alpha 0.5, to find replay artifacts."
+render_only = true
+
+[loader]
+api = "1.11"
+
+[config.from]
+type = "int"
+default = 0
+
+[config.skip]
+type = "int"
+default = 300
+
+[config.count]
+type = "int"
+default = 200

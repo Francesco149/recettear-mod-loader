@@ -136,6 +136,11 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 - Pause blur vs 60: `rml up R --save 5816458d --cfg … fps=144 vsync=off` (and `fps=60`, and `interp_offscreen=1`), into the
   shop, `rml lua R 'require("ffi").cast("void(__cdecl*)(void)",0x45337b)()'` at a fixed tick (`rml wait R 'mod.tick() >= 800'`),
   `rml shot` 300 ticks later: the pictures must match (S12.2). `mod.gfx.interp_passes()` / `interp_cmds()` show a frame.
+- Replay artifacts: `rml up R --movie dungeon0-wipe --pace turbo --mods interp_scan --cfg width=640 height=480
+  interp_census=1` (200 consecutive dungeon frames: real + α 0.5 replay; `--modcfg interp_scan.from / skip / count`), then
+  `tools/interp_scan.py <run>/mods/interp_scan --sheet OUT.png` — pixels where the replay matches neither neighbour, worst
+  frames as real k-1 | replay | real k crops (moving sprites show up too: LOOK at the sheet).
+- Off-screen effects per scenario: `--mods rt_census` → `rt_census:` lines (wobble / crossfade / capture start + length).
 - Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.
 
 ## Commands (S12)
