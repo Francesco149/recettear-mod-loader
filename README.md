@@ -32,7 +32,7 @@ You need Recettear on Steam (English, version 1.108), installed.
 Your game exe and your saves are not modified (saves stay ordinary Recettear saves). To switch one mod off, untick
 it in the launcher's *Installed* tab; to remove everything, *Launch* tab → **Uninstall proxy**. More: the release's `README.txt`.
 
-**Showcase video:** [watch](https://github.com/Francesco149/recettear-mod-loader/releases/download/v0.1.0/showcase_readme.mp4)
+**Showcase video:** [watch](https://www.youtube.com/watch?v=Cw2M7eUKftc)
 (1 minute: every mod above in the real game).
 
 ## What the loader is
