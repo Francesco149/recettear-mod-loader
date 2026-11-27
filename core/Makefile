@@ -25,7 +25,7 @@ D89SRC  := $(wildcard d3d8to9/*.cpp)
 IMGUI   ?= $(IMGUI_DIR)
 IMSRC   := imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp backends/imgui_impl_dx9.cpp backends/imgui_impl_win32.cpp
 CXXOBJ  := $(addprefix $(OBJ)/d89_, $(notdir $(D89SRC:.cpp=.o))) $(addprefix $(OBJ)/im_, $(notdir $(IMSRC:.cpp=.o))) \
-           $(OBJ)/overlay.o
+           $(OBJ)/overlay.o $(OBJ)/ui_imgui.o
 MINHOOK := minhook/src/hook.c minhook/src/buffer.c minhook/src/trampoline.c \
            minhook/src/hde/hde32.c minhook/src/hde/hde64.c
 COBJ    := $(addprefix $(OBJ)/, $(CSRC:.c=.o)) $(addprefix $(OBJ)/, $(notdir $(MINHOOK:.c=.o))) $(OBJ)/embed.o $(CXXOBJ)
@@ -65,9 +65,12 @@ $(OBJ)/im_%.o: $(IMGUI)/%.cpp
 $(OBJ)/im_%.o: $(IMGUI)/backends/%.cpp
 	@mkdir -p $(OBJ)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
-$(OBJ)/overlay.o: overlay.cpp overlay.h gfx.h
+$(OBJ)/overlay.o: overlay.cpp overlay.h gfx.h ui_imgui.h
 	@mkdir -p $(OBJ)
 	$(CXX) $(CXXFLAGS) -Wall -c $< -o $@
+$(OBJ)/ui_imgui.o: ui_imgui.cpp ui_imgui.h overlay.h lua_host.h
+	@mkdir -p $(OBJ)
+	$(CXX) $(CXXFLAGS) -I$(LJ_INC) -Wall -c $< -o $@
 
 # interp.c keeps QPC-ms doubles (~1e8): x87 math would run at the 24-bit precision D3D leaves after CreateDevice /
 # Reset without FPU_PRESERVE (openrecet quirk §138) — 16–32 ms steps, measured (S10.2).  SSE2 math ignores the x87 CW.

@@ -13,6 +13,7 @@
 
 #include "loader_internal.h"
 #include "lua_host.h"
+#include "ui_imgui.h"
 #include "mem.h"
 #include "game_bindings.h"
 void recet_bindings_register(void);
@@ -316,6 +317,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     assets_push_lua(L);                      lua_setfield(L, -2, "assets");  // mod.assets (core/assets.h)
     lua_newtable(L);                                                          // mod.ui (S5): .native = the shared kit
     push_ui(L);                              lua_setfield(L, -2, "native");
+    ui_imgui_push(L);                                                         // panel / window / widgets (S11, dev overlay)
     lua_setfield(L, -2, "ui");
 
     // mod.config — the mod's own settings, schema from <dir>\mod.toml [config], values namespaced in

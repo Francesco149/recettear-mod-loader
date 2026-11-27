@@ -18,6 +18,7 @@ void overlay_detach(void);
 void overlay_lost(void);       // before Reset: drop default-pool objects
 void overlay_restored(void);   // after a successful Reset
 int  overlay_visible(void);
+int  overlay_show(int on);    // 1 / 0 = show / hide (mod.ui.show), -1 = query; → visible
 void overlay_render(void);     // inside BeginScene/EndScene, real back buffer bound
 int  overlay_wants_keys(void);
 // From the WndProc subclass: 1 = the message is the overlay's (don't pass it to the game).

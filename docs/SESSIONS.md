@@ -36,6 +36,8 @@ is research-heavy and last among the graphics items because nothing else depends
 
 ## S10.2 (2026-11-27) — owner: "not perfectly smooth"; stock 60 option
 
+**Owner check 2026-11-27: smooth** (cutestation, the S10.2 build) — S10 closed.
+
 Measured on cutestation (exclusive 144, vsync) what the eye gets: the moment shown should advance by exactly one
 refresh per present. Before: **sd 0.56 ms** (α sampled at submit time, which the tick's own work shifts 1–3 ms) and
 ~6 % of presents clamped at α 1 (the game records tick k 0.5–3.5 ms after its nominal time). Fixes:

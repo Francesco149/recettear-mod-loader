@@ -12,6 +12,7 @@ extern "C" {
 #include "edition.h"
 #include "executor.h"
 #include "lockstep.h"
+#include "ui_imgui.h"
 }
 #include "loader_internal.h"
 
@@ -52,6 +53,10 @@ extern "C" void overlay_detach(void) {
 extern "C" void overlay_lost(void)     { if (g_ready && !g_lost) { ImGui_ImplDX9_InvalidateDeviceObjects(); g_lost = 1; } }
 extern "C" void overlay_restored(void) { if (g_ready && g_lost) { ImGui_ImplDX9_CreateDeviceObjects(); g_lost = 0; } }
 extern "C" int  overlay_visible(void)  { return g_visible && g_dev && !g_lost; }
+extern "C" int  overlay_show(int on) {   // mod.ui.show: -1 = query
+    if (on >= 0 && g_dev) { g_visible = on && ensure_init(); ml_log("[overlay] %s (mod.ui.show)", g_visible ? "shown" : "hidden"); }
+    return g_visible;
+}
 extern "C" int  overlay_wants_keys(void) { return g_visible && g_ready && ImGui::GetIO().WantCaptureKeyboard; }
 
 extern "C" int overlay_wndproc(void *h, unsigned m, uintptr_t w, intptr_t l) {
@@ -100,9 +105,11 @@ extern "C" void overlay_render(void) {
             ImGui::Text("depth     %s", g_gfx.depth24 ? "D24S8" : "retail (D16)");
             ImGui::Text("retail    %d x %d %s", g_gfx.retail_w, g_gfx.retail_h, g_gfx.retail_windowed ? "windowed" : "fullscreen");
         }
+        ui_imgui_panels();
         ImGui::TextDisabled("F10 hides this.  Settings: rml_loader.cfg (live page: the display mod, S5).");
     }
     ImGui::End();
+    ui_imgui_windows();
     ImGui::EndFrame();
     ImGui::Render();
     ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
