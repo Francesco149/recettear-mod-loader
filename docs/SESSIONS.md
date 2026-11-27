@@ -22,7 +22,7 @@ the showcase screenshots exist (S12).
 | S5 ✅ | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 ✅ | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
 | S7 ✅ | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
-| S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
+| S8 ✅ | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
@@ -33,6 +33,38 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S8 result (2026-11-27)
+
+Gate: contact sheet of every Recette picture × Original + Midnight / Sakura / Forest
+(`/mnt/ephemeral/recettear-mod-loader/s8-sheets/contact.png`, 13 pictures) + in-game scenes (`scenes.png`: shop sprite,
+the Wardrobe page with its live preview, event standees, the pause art) — owner eyes pending. `tests/lua/wardrobe.lua`
+16/16 (page, presets recolour the resident field sheet, region edit → Custom, Button 3 hue, Reset All → **texture hash =
+vanilla's** `876e9c9d`, **survives a device reset**); **restart**: `--keep-modcfg` → Forest hash identical; `rml det
+market-buy-display --mods wardrobe --modcfg wardrobe.preset=Midnight` IDENTICAL; regressions `ui.lua` 17/17, `hooks.lua`
+11/11, `wide.lua` 5/5, `gfx.lua` 14/14 ✅.
+
+Built:
+- **Asset layer (API 1.8)**: `core/imgfile.c` (TGA / BMP ⇄ RGBA), `core/recolor.c` (region recolour: rules = LAB seeds +
+  per-image `only` / `not` / `none` rects + `drop`; segmentation + LAB recolour keeping shading, memoised per colour),
+  D3DX hook `0x4cd30e` with the path from `0x47193c` in TLS → transform in C on the loading thread; `mod.assets.recolor /
+  recolor_set / reload(glob) / hash / stats`; reload = retail's own free `0x4718d2` + loader on the same slot.
+  `tools/librecolor` = the same C as a host .so for authoring. UI kit: row `swatch()` / `alt()` (Button 3), `page.draw`.
+- [M] **wardrobe 0.1.0**: `regions.txt` (10 regions + hidden keep_gold / keep_line; standee / chibi / pause rects; the
+  field sheet's palette named colour by colour), `palettes.txt` (3 presets), a "Wardrobe" page in the title + pause
+  Options (Preset, 10 regions with swatches, curated palette ← →, Button 3 palette → hue → light → sat, Reset All), live
+  preview = her field sprite front + back left of the panel, debounced reload (≈ 30 ms per change under wine).
+  [M] `tools/wardrobe/wardrobe.py overlay | sheet | lab` (authoring on the user's own extracted files).
+- Tools: `rml up --keep-modcfg` really keeps `rml_mods.cfg` (the run dir was rebuilt first); `tests/mods/wr_shots`.
+- RE: openrecet `docs/findings/texture-loader.md` "Slot table, free + reload; Recette's pictures".
+
+Deviations:
+- **Options page, not a pause-menu entry** (pause-menu entries still unbuilt) — reachable from the title too.
+- **No first-run masks / consent prompt**: masks are computed in memory at every load from the rules (nothing derived
+  touches the disk), so there's nothing to generate up front.
+- `mod.assets.transform(fn)` in Lua isn't offered: loads run on worker threads; transforms are C (recolour sets) only.
+- Not covered: `bg_recettear.bmp` (painted town behind her), ending screenshots, HUD face icons.
+- Live preview = the field sprite only (standees aren't resident outside events).
 
 ## S7.1 (2026-11-27) — owner feedback on the S7 build
 

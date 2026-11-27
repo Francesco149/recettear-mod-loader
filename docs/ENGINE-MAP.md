@@ -95,12 +95,23 @@ Full write-up: `../openrecet/docs/findings/options-page-hosts.md`.
 
 | image | format | use |
 |---|---|---|
-| `bmp/chr/chr00.bmp` | 24-bit BMP 512×1024, green key | field sprite sheet (all stages?) [doc; dungeon/town sheet [?]]; desc `idx/recette.idx`, cells `bmp/chr/formdata.bin`; slot `0x73a9b18[char*0x10]`, loaded at boot by `0x472f5d` |
-| `bmp/ivent/01recette_00..07.tga` | 32-bit TGA 512×512 | dialogue standees (event `0x46bf38`, shop/haggle) |
-| `dot_recet01..03.tga`, `recetter.tga`, `bg_recettear.bmp`, `pause_bg_rete.tga`, `chibi_*`, `end_ss*`, `title01.tga` | TGA/BMP | candidates by name [?] — inventory in S9 |
+| `bmp/chr/chr00.bmp` | 24-bit BMP 512×1024, green key; ~90-colour pixel art | field sprite sheet; desc `idx/recette.idx`, cells `bmp/chr/formdata.bin`; slot `0x73a9b18[char*0x10]` = {tex, 512, 1024, group 1}, loaded at boot by `0x472f5d` (resident: the wardrobe reloads it live). A front figure = head strip (128,32)-(192,64) over body strip (128,0)-(192,32) |
+| `bmp/ivent/01recette_00..07.tga` | 32-bit TGA 512×512 (type 2, bottom-up) | dialogue standees, one pose (only the face changes); event loader `0x46bf38` (group 8, per event) |
+| `bmp/ivent/dot_recet01..03.tga` | 32-bit TGA 128×128 | the kneeling chibi with the shop sign (one pose) |
+| `bmp/pause_bg_rete.tga` | 32-bit TGA 1024×512 | the pause menu's art: Tear (left, x < 305) + Recette |
+| `bmp/ivent/bg_recettear.bmp` | 24-bit BMP 640×480 | Recette + Tear over the painted town — not recoloured (background shares her colours) |
+| `end_ss01..13.tga`, `hpmp_base.tga` face icons | TGA | ending screenshots / HUD faces — not covered |
 
 Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` builds billboards, colour
 0xff808080, POINT filter. Shadows `0x45aa36`/`0x46f648`.
+
+## Texture slots + reload (asset layer, S8)
+
+- `0x47193c(group, slot, path, w, h)`: slot = {tex, w, h, group}; registers the slot in the 200-entry table `0x73a97e8`
+  (`0x47183b`; full ⇒ MessageBox). Free one texture: `0x4718d2(tex)` (release + clear its slot + unregister); free a
+  group: `0x471905(group)`. Reload = `0x4718d2(slot[0])` then `0x47193c(slot[3], slot, path, slot[1], slot[2])`.
+- The file bytes reach D3DX through `0x4cd30e` (static d3dx8 `D3DXCreateTextureFromFileInMemoryEx`, stdcall, 15 args;
+  callers `0x47193c` ×2, `0x471b24` (meshes), `0x47cf22`); MANAGED pool ⇒ a recoloured texture survives device resets.
 
 ## Title menu (unlock-menu)
 

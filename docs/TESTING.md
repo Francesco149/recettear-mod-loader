@@ -98,3 +98,21 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   person through the shop opening (diverges from the movie by design: FP writes the facing).
 - Live: `tools/rml lua R 'first_person.yaw = 1.0; first_person.pitch = 0.2; return 1'` (`first_person` = the mod's
   state: yaw offset / pitch / free / captured).
+
+## Commands (S8)
+
+- `tools/rml up R --save @fresh --mods wardrobe --cfg width=854 height=480 aspect=fill` + `tools/rml test R tests/lua/wardrobe.lua`
+  — the Wardrobe page from the title Options, presets / region edit / Button 3 hue / Reset All, the resident field sheet's
+  texture hash (Original = vanilla), a device reset (16 checks). Leaves `wardrobe.preset = Forest` saved.
+- Restart: `tools/rml up R --save @fresh --mods wardrobe --keep-modcfg …` then
+  `tools/rml lua R 'return {wardrobe.cfg.get("preset"), mod.assets.hash("bmp/chr/chr00.bmp")}'` = the test's Forest hash
+  (`--keep-modcfg` now really keeps the run's `rml_mods.cfg`: `up` rebuilt the run dir first).
+- Vanilla texture: `rml up R --mods hello …` + `mod.assets.hash("bmp/chr/chr00.bmp")` — the same value as the wardrobe at
+  Original (`876e9c9d 512x1024 f21` on en-1.108).
+- `rml det market-buy-display --mods wardrobe --modcfg wardrobe.preset=Midnight --end-at 1640` — render-only.
+- Scenes: `tests/mods/wr_shots` (a shot whenever one of Recette's pictures is drawn in 2D) with `--movie
+  day1-tutorial-to-day2 | pause-encyclopedia | tear-menu-pages --pace turbo --mods wardrobe,wr_shots --modcfg
+  wardrobe.preset=P`; the field sheet shows in any shop shot.
+- Authoring (offline, no game): `make -C tools/librecolor` (core/recolor.c + imgfile.c as a host .so) and
+  `../recettear-mods/tools/wardrobe/wardrobe.py --src <extracted data> overlay|sheet|lab` — the exact kernel the loader runs.
+  Live in a run: `tools/rml lua R 'return wardrobe.apply{hair="#20c040"}'` (slots reloaded).
