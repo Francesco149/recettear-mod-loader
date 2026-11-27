@@ -36,6 +36,10 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 
 ## Next: S9 (HD textures), after the S12 leftovers
 
+- Rebalance + QoL mod: design draft out for community feedback — [M] `docs/mods/rebalance.md` (2026-11-27; nothing built).
+  Owner rule: what it needs lands as reusable core API (its "For modders" table: `mod.config`, `mod.store`, pause-menu
+  pages, customers / orders / time / debt / events / dungeon hooks), the mod holds policy + numbers only.
+
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
   with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/RECIPE.md` (the recipe for the next one) + `showcase.py`
   (clips = `tools/win_steam.py … --mods …,video --encode 60`; the overlay clip = `--grab N --alttab 5`, real time).
