@@ -12,6 +12,7 @@
 #include "gfx.h"
 #include "overlay.h"
 #include "loader_internal.h"
+#include "interp.h"
 
 typedef struct WrapD3D9 { const IDirect3D9Vtbl *lpVtbl; IDirect3D9 *real; } WrapD3D9;
 
@@ -177,6 +178,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D9_CreateDevice(IDirect3D9 *This, UI
     pp->EnableAutoDepthStencil = TRUE;
     g_dev9 = d;
     if (g_gfx.overlay) overlay_attach(real, d->hwnd);
+    interp_device(real);
     ml_log("[d3d9] shim device: game target %dx%d + depth %d, %d downsample step(s)", g_gfx.game_w, g_gfx.game_h,
            (int)dfmt, d->nstep);
     *out = (IDirect3DDevice9 *)d;
@@ -236,11 +238,8 @@ static void shot_surface(WrapDev9 *d, IDirect3DSurface9 *src, const char *path) 
     IDirect3DSurface9_Release(sys);
 }
 
-static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_Present(IDirect3DDevice9 *This, const RECT *src, const RECT *dst,
-                                                             HWND wnd, const RGNDATA *dirty) {
-    WrapDev9 *d = (WrapDev9 *)This;
-    if (g_fake_lost) { g_fake_lost = 2; return D3DERR_DEVICELOST; }
-    if (!d->game) return IDirect3DDevice9_Present(d->real, src, dst, wnd, dirty);
+// The output: the game target filtered down into the real back buffer (+ overlay, shots), presented.
+static HRESULT present_out(WrapDev9 *d, HWND wnd, const RGNDATA *dirty) {
     IDirect3DSurface9 *bb = NULL, *rt = NULL, *ds = NULL;
     if (SUCCEEDED(IDirect3DDevice9_GetBackBuffer(d->real, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) {
         if (g_shot[0] && g_shot_which == 1) { shot_surface(d, d->game, g_shot); g_shot[0] = 0; }
@@ -272,8 +271,25 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_Present(IDirect3DDevice9 *T
         if (g_shot[0]) { shot_surface(d, bb, g_shot); g_shot[0] = 0; }
         IDirect3DSurface9_Release(bb);
     }
-    (void)src; (void)dst;
     return IDirect3DDevice9_Present(d->real, NULL, NULL, wnd, dirty);
+}
+
+// interp.c: present what the game target holds now (a replayed frame)
+long shim9_present_now(void) {
+    WrapDev9 *d = g_dev9;
+    if (!d || !d->game) return D3DERR_INVALIDCALL;
+    if (g_fake_lost) return D3DERR_DEVICELOST;
+    return present_out(d, d->hwnd, NULL);
+}
+
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_Present(IDirect3DDevice9 *This, const RECT *src, const RECT *dst,
+                                                             HWND wnd, const RGNDATA *dirty) {
+    WrapDev9 *d = (WrapDev9 *)This;
+    if (g_fake_lost) { g_fake_lost = 2; return D3DERR_DEVICELOST; }
+    if (!d->game) return IDirect3DDevice9_Present(d->real, src, dst, wnd, dirty);
+    if (interp_device_lost()) return D3DERR_DEVICELOST;   // a replay's Present saw the loss first
+    if (interp_game_present()) return D3D_OK;             // frame k recorded: replays present it (core/interp.h)
+    return present_out(d, wnd, dirty);
 }
 
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_TestCooperativeLevel(IDirect3DDevice9 *This) {
@@ -287,6 +303,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_Reset(IDirect3DDevice9 *Thi
     if (!pp) return D3DERR_INVALIDCALL;
     g_fake_lost = 0;
     g_resets++;
+    interp_drop();   // held frames keep default-pool RTs alive: Reset would fail
     overlay_lost();
     release_surfaces(d);
     D3DPRESENT_PARAMETERS r;

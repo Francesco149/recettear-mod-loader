@@ -5,6 +5,8 @@
 
 #pragma once
 
+extern "C" void rml_res_lock(void *res9, int is_surface);   // core/interp.c (PATCHES.md)
+
 #include <vector>
 #include <unordered_set>
 #include "d3d8.hpp"

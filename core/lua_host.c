@@ -22,6 +22,7 @@ void recet_bindings_register(void);
 #include "edition.h"
 #include "d3d8_wrap.h"
 #include "gfx.h"
+#include "interp.h"
 #include "d3d9_shim.h"
 #include "wide.h"
 #include "input.h"
@@ -310,6 +311,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_gfx_modes);       lua_setfield(L, -2, "modes");
     lua_pushcfunction(L, l_gfx_monitor);     lua_setfield(L, -2, "monitor");
     lua_pushcfunction(L, l_gfx_wanted);      lua_setfield(L, -2, "wanted");
+    interp_push_lua(L);                                                       // interp / interp_set / interp_replay (S10)
     lua_setfield(L, -2, "gfx");
     assets_push_lua(L);                      lua_setfield(L, -2, "assets");  // mod.assets (core/assets.h)
     lua_newtable(L);                                                          // mod.ui (S5): .native = the shared kit

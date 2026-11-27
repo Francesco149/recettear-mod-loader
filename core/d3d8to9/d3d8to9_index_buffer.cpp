@@ -85,6 +85,7 @@ D3DRESOURCETYPE STDMETHODCALLTYPE Direct3DIndexBuffer8::GetType()
 
 HRESULT STDMETHODCALLTYPE Direct3DIndexBuffer8::Lock(UINT OffsetToLock, UINT SizeToLock, BYTE **ppbData, DWORD Flags)
 {
+	if (!(Flags & D3DLOCK_READONLY)) rml_res_lock(ProxyInterface, 0);
 	if ((Flags & D3DLOCK_DISCARD) != 0)
 	{
 		D3DINDEXBUFFER_DESC desc;

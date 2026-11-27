@@ -19,7 +19,7 @@ LJ_HOSTCC ?= $(LUAJIT_HOST_CC)
 
 CSRC    := loader.c d3d8_wrap.c edition.c lua_host.c mem.c game_bindings.c executor.c config.c hooks.c \
            native_bridge.c crashlog.c devserver.c callsite.c input.c lockstep.c sym.c gen/recet_syms.c recet_bindings.c \
-           gfx.c d3d9_shim.c wide.c assets.c imgfile.c recolor.c
+           gfx.c d3d9_shim.c wide.c assets.c imgfile.c recolor.c interp.c
 # backend=d3d9: vendored d3d8to9 (d3d8to9/PATCHES.md) + the ImGui dev overlay (DX9 + Win32 backends)
 D89SRC  := $(wildcard d3d8to9/*.cpp)
 IMGUI   ?= $(IMGUI_DIR)

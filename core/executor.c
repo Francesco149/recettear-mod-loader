@@ -3,6 +3,7 @@
 // unchanged; the bootstrap (window subclass + flip hook) is replaced by a tick hook armed at bring-up.
 
 #include "executor.h"
+#include "interp.h"
 #include "mem.h"
 #include "lua_host.h"
 #include "config.h"
@@ -35,7 +36,7 @@ uintptr_t g_site_render, g_site_sim_a;
 
 static void run_list(int ev);
 static int  g_inited_flag(void);
-static int  render_pre(uint32_t *regs, void *u)  { (void)regs; (void)u; g_frames++; exec_on_safepoint(); return 0; }
+static int  render_pre(uint32_t *regs, void *u)  { (void)regs; (void)u; g_frames++; exec_on_safepoint(); interp_tick_mark(); return 0; }
 static void render_post(uint32_t *regs, void *u) { (void)regs; (void)u; run_list(EXEC_EV_RENDER_POST); }
 static void run_deferred_once(void);
 // mods init before the FIRST game tick's logic (the title builds its rows in tick 1's sim)
