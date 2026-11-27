@@ -85,3 +85,16 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 - `rml up` starts `rml_mods.cfg` from `--modcfg` only; `--keep-modcfg` keeps the run dir's (restart persistence).
 - Live: `tools/rml lua R 'mod.game.camera.set_mode("free"); free_camera.yaw = math.rad(90); return 1'` (`free_camera` =
   the mod's state: yaw / dist / height / help).
+
+## Commands (S7)
+
+- `tools/rml up R --movie tear-menu-pages --cut 195 --mods free-camera,first-person [--cfg width=854 height=480 aspect=fill]`
+  + `tools/rml test R tests/lua/first_person.lua` — the first-person mod from the shop's morning (25 checks: cycle, eye,
+  hide, FOV / near, look, facing, Tear by click, menus, W, Tab, door). `--cut F` = the movie's input only up to F
+  (`--end-at` doesn't stop a replay).
+- `tools/rml up R --movie market-buy-display --cut 1640 --mods free-camera,first-person …` + `tests/lua/fp_display.lua` —
+  a table's display menu + the counter by left click (9 checks).
+- `tools/rml up R --movie day2-shop --mods cam_det,free-camera,first-person --modcfg cam_det.mode=first_person` — first
+  person through the shop opening (diverges from the movie by design: FP writes the facing).
+- Live: `tools/rml lua R 'first_person.yaw = 1.0; first_person.pitch = 0.2; return 1'` (`first_person` = the mod's
+  state: yaw offset / pitch / free / captured).

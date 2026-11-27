@@ -145,7 +145,10 @@ Field draw: walker `0x4552d0` sets the sheet (`0x45649f`), leaf `0x45a56f` build
   `0x68dd3fc[stage·0x6cf]` ∈ 0..4. Dungeon/town cycle: none found [?].
 - Stage class `0x438b4e8`: 0 follow, 1 event/cinematic (counter, decor, day end, Move Tables), 2/3 pull-backs.
 - Player: party block `0x56da1b8`; Recette pos `0x56da1d8/dc/e0`; facing `0x56db05c` = pad angle − camera
-  yaw (movement is camera-relative); octant `0x56dab00`. Head height [?].
+  yaw (movement is camera-relative; camera forward = facing −yaw); octant `0x56dab00` (follows the facing). Sprite top
+  3.42 (114 px × 0.03). Tear = party slot 2. Billboard leaf site `0x4564d4`, shadow quad `0x45ae17`; cc08 1 / 4 free
+  roam, 0 counter list, cc04 display menu; door tooltip `0x56db004` = 7; retail's W = button E (pause). S7:
+  openrecet `house-camera-and-modes.md` "Party, interaction, first person". [probe]
 - Far planes per pass; char-body far = 2200 − ((b778 + 44e2c70) − 11)·75. Rooms are dioramas: off the
   ¾ angle they show the void (`docs/findings/study-toggles.md:33`). Prior art: port free camera
   `src/light_debug.c:253`.

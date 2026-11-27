@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-27, S6 done)
+## Where we are (2026-11-27, S7 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -11,28 +11,35 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   (retail's own Reset path; S5). F10 = dev overlay.
 - Widescreen (`core/wide.h`): `aspect=fill|16:9|…`, HUD table `profiles/en-1.108/hud.txt`.
 - Native UI (`core/lua/ui.lua`, `mod.ui.native`): pages in the title + pause Options; [M] `display` mod uses it.
-- Camera (`mod.game.camera`, API 1.5): mod modes in the shop's Button-4 cycle; [M] `free-camera`.
-- Mod API 1.5 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3/S4/S5)".
+- Camera (`mod.game.camera`, API 1.6): mod modes in the shop's Button-4 cycle (`order`), projection override, yaw snap;
+  `mod.game.party` (pos / facing / `hide_self`); [M] `free-camera`, [M] `first-person` (+ its Options page).
+- Mod API 1.6 (MOD-FORMAT.md ✅ rows). Tools: TESTING.md "Commands (S3–S7)"; `rml up --cut F`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
   `rml det market-buy-display --base cam_det --mods cam_det,free-camera --end-at 1640`,
-  `rml det title-options --mods display,ui_demo`, `rml det pause-options-saved --mods display,ui_demo`.
+  `rml det title-options --mods display,ui_demo`, `rml det pause-options-saved --mods display,ui_demo`,
+  first person: `rml test R tests/lua/first_person.lua` (on `up R --movie tear-menu-pages --cut 195 --mods
+  free-camera,first-person`) + `tests/lua/fp_display.lua` (on `--movie market-buy-display --cut 1640`).
 - Both repos local only — **no GitHub repo / push until the PoC mods work with showcase screenshots
   (owner 2026-11-26)**.
 
-## Next: S7 — first person
+## Next: S8 — wardrobe
 
-Per SESSIONS.md S7. Notes from S6:
-- Register with `mod.game.camera.add_mode{name="first_person", …}` AFTER free-camera (cycle order = registration order;
-  mods load alphabetically? check `rml.log` "mode added" order). `pose(p)`: eye at Recette's head (pos `0x56da1d8..e0`),
-  target from look angles; `set_yaw_offset` turns retail's yaw target so WASD stays camera-relative.
-- FOV / near: not in the binding yet — the projection call `0x45bc5b` (fov `0x73de3a0`, near 1.0, far 350) is one of
-  wide.c's 18 hooked PerspectiveFovRH sites: add the override there (render only).
-- Hiding Recette's own billboard + shadow: walker `0x4552d0` / leaf `0x45a56f`, shadows `0x45aa36` / `0x46f648` [?].
-- Text a mod draws fills retail's glyph cache: masked in det (`env-draw.txt`), not a sim change.
-- Owner checks due: S4 / S5 / S6 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6}-sheets/`), cutestation feel check
-  (display + free camera): shortcut → load a save → shop → Button 4 twice.
+Per SESSIONS.md S8 (asset layer transform + reload-by-path; [M] wardrobe: segmentation from shipped rules, LAB
+recolour, presets + hex, pause-menu entry, live preview). Notes:
+- Pause-menu entries (new rows in the pause list) are still unbuilt (S5 deviation) — the wardrobe is their first user.
+- Recette's images: ENGINE-MAP "Recette's images" (field sheet `bmp/chr/chr00.bmp` slot `0x73a9b18[char*0x10]`,
+  standees `bmp/ivent/01recette_00..07.tga`, candidates by name). The asset layer seed is `core/assets.c` (UI loader
+  `0x47193c` → texture → path).
+- Owner checks due: S4 / S5 / S6 / S7 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7}-sheets/`), cutestation
+  feel check (display, free camera, first person): shortcut → load a save → shop → Button 4 (2 → Free → First Person).
+
+## S7 notes (reference)
+- Party / facing / sites / cc08 + cc04 meanings / door: openrecet `docs/findings/house-camera-and-modes.md` "Party,
+  interaction, first person".
+- First person changes the sim (yaw + idle facing): `rml det` doesn't apply; its gate is the two test files.
+- Tear wins A over the counter when she hovers closer (the counter check moves her aside).
 
 ## S6 notes (reference)
 - Pose edit point, cycle point, yaw step, glyph cache: openrecet `docs/findings/house-camera-and-modes.md`.

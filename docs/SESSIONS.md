@@ -21,7 +21,7 @@ the showcase screenshots exist (S12).
 | S4 ✅ | Widescreen + HUD | [L] projection aspect (Hor+) via `0x4a3ee8`; 2D remap in the `0x404efc` family + hand-built fans; HUD anchor table (by texture path + virtual rect), full-screen backgrounds (stretch / pillarbox); RE: inventory of 640/480 sites (→ openrecet finding) | screenshots 4:3 / 16:9 / 21:9 of title, shop, counter, haggle, Tear's menu, guild, dungeon HUD, pause, encyclopedia — owner eyes; nothing clipped or misplaced |
 | S5 ✅ | Native UI kit + Display Settings | [L] `mod.ui.native` (panel, list, value row, swatch, help box) on the game's quads + glyphs; page injection into title Options + pause Options, pause-menu entries; [M] **display** mod (Resolution, Display Mode, Frame Rate, Aspect, Backgrounds (fullbg: auto / pillarbox / zoom + crop / stretch), Render Scale, VSYNC, HD Textures, HUD Anchor) | page matches the reference screenshot's layout; every row applies live or on confirm; settings persist in `rml_mods.cfg`; controller-only navigation works |
 | S6 ✅ | Camera API + free camera | [L] `mod.game.camera` (pose override after `0x441c3e`, yaw target, fov/near/far, billboard sync, stage-class/scene signals); [M] **free-camera**: extra entry in the Button-4 cycle (0 → 2 → free → [first person] → 0, bank dword stays 0/2), orbit/zoom/height (keys `[ ]` PgUp/PgDn Home/End Backspace, right-drag, pad Skill 1–5), help box; cinematics hand back to the game camera | `rml det` with free cam active but unrotated == vanilla; looked: shop from 4 angles; mode survives counter/customer events; owner feel check on cutestation |
-| S7 | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
+| S7 ✅ | First person | [M] **first-person**: eye at Recette's head (RE head height → openrecet), mouse look (capture), WASD → camera-relative pad directions, left click = confirm, right click / Tab = menu, menus on WASD; own billboard + shadow hidden; near plane 0.1 + D24; FOV default ~100° horizontal (configurable 70–130); reticle + help box | interactions work: Tear, counter, tables, door, customers; owner feel check |
 | S8 | Wardrobe | [L] asset layer transform + reload-by-path; [M] **wardrobe**: first-run segmentation of Recette's images (field sheet, standees, others found in S8's inventory) into 10 regions from **shipped rules** (colour clusters + per-image rects, no pixels); LAB recolour keeping shading; presets + hex; UI per the reference (pause-menu entry); live preview | contact sheet of every Recette image × 3 palettes — owner eyes; "Original" = byte-identical texture; recolour persists across restarts / scenes / device reset |
 | S10 | High refresh | [L] interpolated presentation: per-tick snapshot of camera + party + actors + customers + billboard basis, render at α, restore; "Auto (refresh)" | 165 Hz on cutestation: smooth camera/walk, no speed change; `rml det` unchanged |
 | S11 | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
@@ -33,6 +33,52 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S7 result (2026-11-27)
+
+Gate: `tests/lua/first_person.lua` 25/25 (cycle 0 → 2 → free → first person → 0 with the dword 0 / 2; eye = Recette's
+position + 2.6; own billboard + shadow hidden; m00 = 1/tan 50° (100° horizontal) and zn 0.1 in retail's projection;
+yaw snapped; view = yaw + pitch; standing still faces the view; **left click talks to Tear**, her menu releases the
+mouse, right click backs out; W walks along the view (dot ≥ 0.95) and never opens retail's W = pause; Tab = pause,
+right click closes it; leave restores retail's projection + billboard; **walking into the door shows retail's "go!"
+tooltip, left click leaves the shop**) at 854×480 fill and at 640×480 ✅; `tests/lua/fp_display.lua` 9/9 (**left click at
+a table opens retail's display menu**, mouse released + right click backs out; **left click at the counter opens the
+counter menu** (cc08 10)) ✅; regressions `camera.lua` 20/20, `ui.lua` 17/17, `hooks.lua` 11/11, `gfx.lua` 14/14,
+`wide.lua` 5/5; `rml det market-buy-display --base cam_det --mods cam_det,free-camera[,first-person]` IDENTICAL (free
+unrotated still render-only after the on_tick reorder; first-person loaded alongside changes nothing), `rml det market-buy-display`
+640×480 vs 854×480 fill and `rml det title-options --mods display,ui_demo` IDENTICAL ✅. Looked at
+(wine 854×480): the shop from Recette's eyes, Tear, tables, the door, the display menu over the view, the Options page
+(`/mnt/ephemeral/recettear-mod-loader/s7-sheets/`). Owner feel check on cutestation pending.
+
+Built:
+- **Loader API 1.6**: `mod.game.camera.set_projection{hfov | fov, near}` (rewrites fovy / zn of every house 3D
+  projection into `0x73de2dc` with zn 1.0, armed from the pose post to the 3D pass return `0x45bc77`; horizontal FOV
+  at the real aspect), `set_yaw_offset(r, snap)` (snap = the yaw itself too: no 0.0628 rad/tick step), `add_mode{order}`
+  (cycle position; folder order would put first-person before free), a mode's `on_tick` now runs before the yaw update
+  (an offset set there applies the same tick); **`mod.game.party`** (`pos(slot)`, `facing / set_facing`, `octant`,
+  `sprite_top`, `hide_self(on)`: leaf skip at `0x4564d4` + shadow quad collapse after `0x45ae17`, render only);
+  `mod.game.scene.submenu()` (cc04) / `free_roam()` (cc08 1 / 4, no display menu / dialog / cinematic).
+- [M] **first-person 0.1**: eye at the head (`eye_height` 2.6; sprite top 3.42), mouse look via raw input while the
+  window has the focus (released in menus, pause, cinematics, on alt-tab), pitch ±1.25; W A S D → pad Up / Left / Down
+  / Right everywhere in the house + pause (retail's own bindings of those keys swallowed: W = button E = pause); left
+  click = A; right click = menu (button E) in free roam, Button 2 in menus; Tab = menu; Backspace levels the view; pad
+  Skill 1/2 turn, 3/4 look, 5 level; standing still, Recette faces the view (so A reaches what you look at); her
+  billboard + shadow hidden; FOV 100° horizontal (70–130), near 0.1 (0.3 without D24); ease-in from retail's pose
+  (~12 frames); outlined reticle + help box in free roam only; a "First Person" page in the title + pause Options (FOV,
+  sensitivity, invert Y, eye height, help) — live.
+- Tools: `rml up --cut F` (a movie's input only up to F — `--end-at` doesn't stop the replay); `cam_det.mode`
+  (`--modcfg cam_det.mode=first_person`). RE: openrecet `docs/findings/house-camera-and-modes.md` "Party, interaction,
+  first person".
+
+Deviations / moved:
+- **Not render-only** (by design): the yaw is retail's own (walking follows the view) and standing still writes the
+  facing — a replayed movie diverges once FP is on (day2-shop: its A presses talk to Tear instead).
+- **Customers**: served in retail's own cinematic (stage class 1 from the shop opening) — FP hands the camera back
+  there and comes back after, so there is nothing to click in first person; checked with day2-shop.
+- No pad right-stick look: retail reads only lX / lY and the loader exposes no stick axes (Skill buttons instead).
+- The dioramas' open sides show the void (known look); Tear and customers are billboards that face the eye, large
+  when close. The eye can sit inside a wall when Recette presses against it (near 0.1).
+- Mouse look is not recorded in movies (mouse input isn't, S2 note).
 
 ## S6 result (2026-11-27)
 
