@@ -15,4 +15,5 @@ game exe and starts the game. Forked from `../sotes-mod-loader/launcher`; design
 
 Proxy: the bundled `d3d8.dll` (beside the launcher exe) is copied into the game dir. A loader DLL of another build
 (marker string) is refreshed; a foreign `d3d8.dll` is moved to `d3d8_chain.dll` and put back on uninstall.
+Installed: a checkbox per mod = `rml.enabled.<id>` in `rml_mods.cfg` (off = installed, not loaded).
 String settings may list `values = ["a", "b"]` → a drop-down.

@@ -32,6 +32,7 @@ unsigned int  shim9_resets(void);
 
 // core/interp.c: present the game target as it is now (a replayed frame) through the output path -> HRESULT
 long  shim9_present_now(void);
+void *shim9_game_target(void);                 // the game picture's surface (replays draw only into it)
 
 // Bitmap writer shared with the d3d8 path (d3d8_wrap.c): D3DFMT X8R8G8B8 / A8R8G8B8 / R5G6B5 / X1R5G5B5.
 int   shot_write_bmp(const char *path, const void *bits, int pitch, unsigned w, unsigned h, int d3dfmt);

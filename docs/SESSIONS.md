@@ -34,6 +34,24 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S12.2 (2026-11-27) — owner: switch mods on / off without reinstalling; pause blur stronger at high fps
+
+- Mod switch: rml_mods.cfg `rml.enabled.<id> = false` → the loader skips `mods\<id>` (Lua dir or `<id>.dll`), logs it.
+  Launcher: a checkbox per row in Installed (saved at once; applies at the next launch). Checked under wine
+  (`--modcfg rml.enabled.wardrobe=false`: "switched off", the others `mod ok`). Not looked at in the GUI yet.
+- Pause blur: the pause menu's first frame runs two off-screen passes that feed each other (B ← texture A scaled
+  down; A ← B × 12 zoomed quads at 8 % = the radial blur; then A over the picture at 26 %, fading in over ~20 frames).
+  A replay re-ran the frame's calls, so A was blurred once more per replay. Replays now skip draws + Clears while an
+  off-screen target is bound (`shim9_game_target()` = the picture; `interp_offscreen=1` / `interp_set{offscreen=true}` =
+  old). wine 854×480 fps=144, shot 300 ticks into the pause vs fps=60: mean abs diff 0.06 (old behaviour 21.6;
+  background strip 0.0 vs 39). Gates: interp.lua 10, interp_late.lua 6, `det … --cfg-b fps=165 interp_census=1` and
+  `det pause-options-saved --mods display,ui_demo` IDENTICAL.
+- Debug views: `mod.gfx.interp_passes()` (frame k's passes: rt, main, cleared, draws), `mod.gfx.interp_cmds()` (its
+  target / clear / copy / texture / draw calls, 2D vertices as text).
+- A first attempt (copies of the game target around replays of frames that don't Clear) was wrong: the feedback is in
+  the two textures, not in the picture. Removed.
+- Not pushed (pushes only when asked).
+
 ## S12.1 (2026-11-27) — owner: fps counter wrong; launcher into rml-play; push both repos public (MIT) with screenshots
 
 - Overlay "present" line: the timers ran on x87, which D3D's Reset leaves at 24 bits (the S10.2 finding): QPC-ms

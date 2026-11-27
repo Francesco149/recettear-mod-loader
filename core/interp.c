@@ -48,6 +48,7 @@ static int   g_census;
 static float g_maxd = 4.0f;
 static int   g_twod;
 static int   g_sync = 1;
+static int g_offscreen = 0;    // interp_offscreen=1: replays also redraw off-screen targets (the old behaviour)
 static double g_margin = 4.0;   // interp_margin (ms): extra delay so the shown moment stays inside a recorded pair     // interp_sync: sample α at the vblank the frame is shown on (present cadence), not at submit
 static IDirect3DDevice9 *g_real;
 static int   g_lost;
@@ -106,7 +107,7 @@ static uint32_t g_tex0, g_vb0, g_vb0_off, g_vb0_stride, g_ib, g_fvf, g_rt0, g_de
 
 // stats
 static struct {
-    uint64_t frames, replays, presents, draws, up_bytes, matched, lerped, snapped, conflicts, real_presents;
+    uint64_t offscreen_skipped, frames, replays, presents, draws, up_bytes, matched, lerped, snapped, conflicts, real_presents;
     uint32_t notes[M_NMETHODS];
     double ms_replay, last_alpha;
     uint32_t last_draws, last_matched, last_lerped, last_cmds, last_bytes;
@@ -542,6 +543,34 @@ static int late_view(float alpha, float *out) {
     return ok;
 }
 
+// Render passes.  Almost every frame draws only into the game's picture (the shim's game target).  The pause menu's
+// first frame also runs two off-screen passes that feed each other: B <- the scene texture A, scaled down; A <- B
+// drawn 12 times at growing zooms (the radial blur); then A over the picture.  A is both input and output, so every
+// extra run blurs it again — and a replay re-ran the frame's calls 2.4 times a tick at 144 Hz (the owner's "more blur
+// than stock").  Replays therefore never draw into (or clear) an off-screen target: those keep what the game's own
+// frame left in them, exactly as at 60.  `interp_offscreen=1` restores the old behaviour.
+static uint32_t frame_main_rt(const Frame *f, uint32_t *start_rt) {
+    uint32_t rt = 0, main_rt = 0;
+    for (uint32_t o = 0; o < f->pre.n;) {
+        const Cmd *c = (const Cmd *)(f->pre.p + o); o += c->len;
+        if (c->m == M_SetRenderTarget && cmd_args(c)[0] == 0) rt = cmd_args(c)[1];
+    }
+    *start_rt = main_rt = rt;
+    for (uint32_t o = 0; o < f->cmds.n;) {
+        const Cmd *c = (const Cmd *)(f->cmds.p + o); o += c->len;
+        if (c->m == M_SetRenderTarget && cmd_args(c)[0] == 0) rt = cmd_args(c)[1];
+        else if (c->m >= M_DrawPrimitive && c->m <= M_DrawIndexedPrimitiveUP) main_rt = rt;
+    }
+    return main_rt;
+}
+#define NCLR 16
+typedef struct { uint32_t main_rt, rt, clr[NCLR]; int nclr; } Pass;
+static void pass_begin(Pass *ps, const Frame *f) { ps->nclr = 0; ps->main_rt = frame_main_rt(f, &ps->rt); }
+static void pass_cmd(Pass *ps, const Cmd *c) {      // before the command is issued
+    const uint32_t *a = cmd_args(c);
+    if (c->m == M_SetRenderTarget && a[0] == 0) ps->rt = a[1];
+    else if (c->m == M_Clear && a[0] == 0 && (a[2] & 1 /* D3DCLEAR_TARGET */) && ps->nclr < NCLR) ps->clr[ps->nclr++] = ps->rt;
+}
 // Replay frame `ci` (its draws matched to its predecessor `pi`) at α; `u` = the late view's moment (α on the newest
 // pair k-1 → k, α − 1 on k-2 → k-1).  Ends with the device back in the newest state (+ what the game set since).
 static int replay_pair(int ci, int pi, float alpha, float u) {
@@ -563,12 +592,22 @@ static int replay_pair(int ci, int pi, float alpha, float u) {
         issue(cmd, NULL, -1); sh_set(cmd, key);
     }
     int di = 0;
+    uint32_t game_rt = (uint32_t)(uintptr_t)shim9_game_target(), rt = 0, rt0;
+    frame_main_rt(c, &rt0); rt = rt0;                 // the target the frame began on (0 = never set: the game's)
     for (uint32_t o = 0; o < c->cmds.n;) {
         const Cmd *cmd = (const Cmd *)(c->cmds.p + o);
         o += cmd->len;
         uint32_t key = state_key(cmd);
         if (key && is_xf_key(key)) { sh_set(cmd, key); continue; }   // set per draw below
-        if (cmd->m >= M_DrawPrimitive && cmd->m <= M_DrawIndexedPrimitiveUP && di < c->nd) {
+        if (cmd->m == M_SetRenderTarget && cmd_args(cmd)[0] == 0) rt = cmd_args(cmd)[1];
+        int off = !g_offscreen && rt && game_rt && rt != game_rt;
+        int isdraw = cmd->m >= M_DrawPrimitive && cmd->m <= M_DrawIndexedPrimitiveUP;
+        if (off && (isdraw || cmd->m == M_Clear)) {   // an off-screen pass: not replayed
+            if (isdraw && di < c->nd) di++;
+            S.offscreen_skipped++;
+            continue;
+        }
+        if (isdraw && di < c->nd) {
             const Draw *d = &c->d[di++];
             const Draw *q = d->match >= 0 ? &p->d[d->match] : NULL;
             Xf want;
@@ -685,6 +724,7 @@ void interp_bringup(void) {
     if (md[0]) g_maxd = (float)atof(md);
     g_twod = config_get_bool("interp_2d", 0);
     g_sync = config_get_bool("interp_sync", 1);
+    g_offscreen = config_get_bool("interp_offscreen", 0);
     const char *mg = config_get_str("interp_margin", "");
     if (mg[0]) g_margin = atof(mg);
     if (!g_rcs_ok) { InitializeCriticalSection(&g_rcs); g_rcs_ok = 1; }
@@ -858,7 +898,7 @@ static int l_interp(lua_State *L) {
     lua_pushboolean(L, interp_active()); lua_setfield(L, -2, "on");
     lua_pushboolean(L, g_irec_on); lua_setfield(L, -2, "recording");
     lua_pushboolean(L, g_census); lua_setfield(L, -2, "census");
-    N("fps", g_fps); N("hz", g_hz); N("frames", S.frames); N("replays", S.replays); N("presents", S.presents);
+    N("fps", g_fps); N("hz", g_hz); N("frames", S.frames); N("replays", S.replays); N("offscreen_skipped", S.offscreen_skipped); N("presents", S.presents);
     N("real_presents", S.real_presents); N("draws", S.last_draws); N("matched", S.last_matched);
     N("lerped", S.last_lerped); N("snapped", S.last_draws - S.last_matched); N("conflicts", S.conflicts);
     N("late", g_late_used); N("cmds", S.last_cmds); N("bytes", S.last_bytes); N("alpha", S.last_alpha);
@@ -888,6 +928,9 @@ static int l_interp_set(lua_State *L) {
     lua_pop(L, 1);
     lua_getfield(L, 1, "sync");
     if (!lua_isnil(L, -1)) g_sync = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "offscreen");
+    if (!lua_isnil(L, -1)) g_offscreen = lua_toboolean(L, -1);
     lua_pop(L, 1);
     lua_getfield(L, 1, "twod");
     if (!lua_isnil(L, -1)) g_twod = lua_toboolean(L, -1);
@@ -935,6 +978,72 @@ static int l_interp_draws(lua_State *L) {
     }
     return 1;
 }
+// interp_cmds() — frame k's target / copy / texture / draw calls in order: {m, a = {args…}} (pre = its start target)
+static int l_interp_cmds(lua_State *L) {
+    lua_newtable(L);
+    if (g_cur < 0) return 1;
+    const Frame *f = &g_fr[g_cur];
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        const Buf *b = pass ? &f->cmds : &f->pre;
+        for (uint32_t o = 0; o < b->n;) {
+            const Cmd *c = (const Cmd *)(b->p + o); o += c->len;
+            const uint32_t *a = cmd_args(c);
+            int draw = c->m >= M_DrawPrimitive && c->m <= M_DrawIndexedPrimitiveUP;
+            int want = c->m == M_SetRenderTarget || (pass && (draw || c->m == M_Clear || c->m == M_StretchRect || c->m == M_ColorFill ||
+                       c->m == M_UpdateSurface || c->m == M_UpdateTexture || (c->m == M_SetTexture && a[0] == 0)));
+            if (!want) continue;
+            lua_newtable(L);
+            lua_pushinteger(L, c->m); lua_setfield(L, -2, "m");
+            lua_pushboolean(L, !pass); lua_setfield(L, -2, "pre");
+            lua_newtable(L);
+            for (int i = 0; i < c->n && i < 6; i++) { lua_pushnumber(L, cmd_kinds(c)[i] == IR_BLOB ? -1.0 : (double)a[i]); lua_rawseti(L, -2, i + 1); }
+            lua_setfield(L, -2, "a");
+            if (c->m == M_DrawPrimitiveUP && a[3] == 32 && cmd_blob(c, 2)) {   // FVF 0x1c4: x y z rhw, diffuse, specular, u v
+                const uint8_t *v = cmd_blob(c, 2);
+                char txt[400]; int tn = 0;
+                for (int i = 0; i < 4 && tn < 340; i++) {
+                    const float *f4 = (const float *)(v + i * 32);
+                    tn += _snprintf(txt + tn, sizeof txt - (size_t)tn, "(%.1f %.1f %08x %.3f %.3f) ", f4[0], f4[1],
+                                    *(const uint32_t *)(v + i * 32 + 16), f4[6], f4[7]);
+                }
+                lua_pushlstring(L, txt, (size_t)tn); lua_setfield(L, -2, "v");
+            }
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    return 1;
+}
+// interp_passes() — frame k's render passes in order: {rt, main, cleared, draws}
+static int l_interp_passes(lua_State *L) {
+    lua_newtable(L);
+    if (g_cur < 0) return 1;
+    const Frame *f = &g_fr[g_cur];
+    Pass ps;
+    pass_begin(&ps, f);
+    int n = 0, draws = 0, open = 0;
+    uint32_t rt = ps.rt;
+    for (uint32_t o = 0;; ) {
+        const Cmd *c = o < f->cmds.n ? (const Cmd *)(f->cmds.p + o) : NULL;
+        int sw = !c || (c->m == M_SetRenderTarget && cmd_args(c)[0] == 0 && cmd_args(c)[1] != rt);
+        if (sw && (open || draws)) {
+            lua_newtable(L);
+            lua_pushnumber(L, rt); lua_setfield(L, -2, "rt");
+            lua_pushboolean(L, rt == ps.main_rt); lua_setfield(L, -2, "main");
+            int cl = 0; for (int i = 0; i < ps.nclr; i++) if (ps.clr[i] == rt) cl = 1;
+            lua_pushboolean(L, cl); lua_setfield(L, -2, "cleared");
+            lua_pushinteger(L, draws); lua_setfield(L, -2, "draws");
+            lua_rawseti(L, -2, ++n);
+            draws = 0; open = 0;
+        }
+        if (!c) break;
+        o += c->len;
+        pass_cmd(&ps, c);
+        rt = ps.rt;
+        if (c->m >= M_DrawPrimitive && c->m <= M_DrawIndexedPrimitiveUP) { draws++; open = 1; }
+    }
+    return 1;
+}
 // interp_trace([n]) — the last n (≤ 1024) replay presents, oldest first: {t (ms, QPC), alpha, frame}
 static int l_interp_trace(lua_State *L) {
     uint32_t n = (uint32_t)luaL_optinteger(L, 1, 256);
@@ -976,6 +1085,8 @@ void interp_push_lua(lua_State *L) {
     lua_pushcfunction(L, l_interp_view);   lua_setfield(L, -2, "interp_view");
     lua_pushcfunction(L, l_interp_trace);  lua_setfield(L, -2, "interp_trace");
     lua_pushcfunction(L, l_interp_draws);  lua_setfield(L, -2, "interp_draws");
+    lua_pushcfunction(L, l_interp_passes); lua_setfield(L, -2, "interp_passes");
+    lua_pushcfunction(L, l_interp_cmds);   lua_setfield(L, -2, "interp_cmds");
     lua_pushcfunction(L, l_interp);        lua_setfield(L, -2, "interp");
     lua_pushcfunction(L, l_interp_set);    lua_setfield(L, -2, "interp_set");
     lua_pushcfunction(L, l_interp_replay); lua_setfield(L, -2, "interp_replay");

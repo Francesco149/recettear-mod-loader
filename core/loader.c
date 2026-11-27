@@ -134,9 +134,20 @@ static int load_native(const char *filename) {
     return 1;
 }
 
+// rml_mods.cfg `rml.enabled.<name> = false` (the launcher's per-mod switch): the mod stays installed, isn't loaded.
+static int mod_off(const char *name) {
+    char key[160];
+    _snprintf(key, sizeof key, "rml.enabled.%s", name); key[sizeof key - 1] = 0;
+    const char *v = config_mod_get(key);
+    if (!v || !(v[0] == '0' || !_stricmp(v, "false") || !_stricmp(v, "off") || !_stricmp(v, "no"))) return 0;
+    ml_log("[loader] mods\\%s is switched off (rml_mods.cfg %s) - not loaded", name, key);
+    return 1;
+}
+
 // Lua mod: mods\<name>\init.lua, run on the engine thread at the first frame.
 static int load_lua_dir(const char *dirname) {
     char init[MAX_PATH], moddir[MAX_PATH];
+    if (mod_off(dirname)) return 0;
     _snprintf(moddir, MAX_PATH, "%smods\\%s", g_gamedir, dirname);
     _snprintf(init, MAX_PATH, "%s\\init.lua", moddir);
     if (GetFileAttributesA(init) == INVALID_FILE_ATTRIBUTES) return 0;
@@ -156,7 +167,11 @@ static void scan_mods(int *nn, int *nl) {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) *nl += load_lua_dir(nm);
         else {
             size_t n = strlen(nm);
-            if (n > 4 && !_stricmp(nm + n - 4, ".dll")) *nn += load_native(nm);
+            if (n > 4 && n < 120 && !_stricmp(nm + n - 4, ".dll")) {
+                char base[128];
+                memcpy(base, nm, n - 4); base[n - 4] = 0;
+                if (!mod_off(base)) *nn += load_native(nm);
+            }
         }
     } while (FindNextFileA(h, &fd));
     FindClose(h);

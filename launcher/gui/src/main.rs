@@ -544,13 +544,22 @@ impl App {
             .collect();
 
         let mut toggle: Option<String> = None;
+        let mut enabled_changed = false;
         let mut remove: Option<String> = None;
         let mut update_click: Option<String> = None;
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (id, title, has_config, fields, update) in &rows {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(title).strong());
+                    // on / off without uninstalling: rml_mods.cfg `rml.enabled.<id>` (the loader skips a mod that is off)
+                    let key = format!("rml.enabled.{id}");
+                    let mut on = !matches!(self.mods_cfg.get(&key), Some("false") | Some("0") | Some("off") | Some("no"));
+                    if ui.checkbox(&mut on, "").on_hover_text("Load this mod (applies at the next launch)").changed() {
+                        if on { self.mods_cfg.remove(&key); } else { self.mods_cfg.set(&key, "false"); }
+                        enabled_changed = true;
+                    }
+                    let name = egui::RichText::new(title).strong();
+                    ui.label(if on { name } else { name.weak().strikethrough() });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // An Update button appears (rightmost) only when a source has a newer version.
                         if let Some(v) = update {
@@ -596,6 +605,9 @@ impl App {
             }
         });
 
+        if enabled_changed {
+            self.save_mods_cfg();
+        }
         if let Some(id) = toggle {
             self.open_config = if self.open_config.as_deref() == Some(id.as_str()) { None } else { Some(id) };
         }

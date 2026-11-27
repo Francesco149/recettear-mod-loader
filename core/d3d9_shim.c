@@ -274,6 +274,9 @@ static HRESULT present_out(WrapDev9 *d, HWND wnd, const RGNDATA *dirty) {
     return IDirect3DDevice9_Present(d->real, NULL, NULL, wnd, dirty);
 }
 
+// interp.c: the game's picture (what the game's back buffer is); replays draw only into this
+void *shim9_game_target(void) { return g_dev9 ? (void *)g_dev9->game : NULL; }
+
 // interp.c: present what the game target holds now (a replayed frame)
 long shim9_present_now(void) {
     WrapDev9 *d = g_dev9;

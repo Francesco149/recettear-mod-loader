@@ -133,6 +133,9 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
   `interp_probe:` lines in the fetched rml.log = presents/s, ticks/s, interval mean / sd / max, α coherence, and
   **shown step** (the moment on screen per present: must be one period, sd ≈ 0 — the smoothness number, S10.2);
   `--modcfg mod.k=v` seeds rml_mods.cfg (e.g. `display.fps=60 display.display=exclusive` → the stock 60 Hz switch).
+- Pause blur vs 60: `rml up R --save 5816458d --cfg … fps=144 vsync=off` (and `fps=60`, and `interp_offscreen=1`), into the
+  shop, `rml lua R 'require("ffi").cast("void(__cdecl*)(void)",0x45337b)()'` at a fixed tick (`rml wait R 'mod.tick() >= 800'`),
+  `rml shot` 300 ticks later: the pictures must match (S12.2). `mod.gfx.interp_passes()` / `interp_cmds()` show a frame.
 - Live: `tools/rml lua R 'return mod.gfx.interp()'`, `mod.gfx.interp_set{fps=165}`, `mod.gfx.interp_draws()`.
 
 ## Commands (S12)
