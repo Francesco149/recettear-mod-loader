@@ -70,7 +70,7 @@ if (-not (Test-Path "$p\\recettear.exe")) {{ Copy-Item "$s\\recettear.unpacked.e
     stage = "/mnt/ephemeral/recettear-mod-loader/win/install"
     subprocess.run(["rm", "-rf", stage]); os.makedirs(os.path.join(stage, "mods"))
     subprocess.run(["cp", dll, stage], check=True)
-    names = sorted(n for n in os.listdir(MODS) if os.path.isdir(os.path.join(MODS, n))) if os.path.isdir(MODS) else []
+    names = sorted(n for n in os.listdir(MODS) if os.path.isfile(os.path.join(MODS, n, "mod.toml"))) if os.path.isdir(MODS) else []
     for n in names:
         subprocess.run(["cp", "-r", os.path.join(MODS, n), os.path.join(stage, "mods", n)], check=True)
     for n in EXAMPLES:   # loader examples the owner uses too (dev overlay only: F10)
