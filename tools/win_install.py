@@ -100,7 +100,10 @@ if (-not (Test-Path "$p\\recettear.exe")) {{ Copy-Item "$s\\recettear.unpacked.e
     force = "$true" if a.force_cfg else "$false"
     ssh(f"""$p = '{PLAY}'; $n = "$p\\_new"
 Copy-Item -Force "$n\\d3d8.dll" $p; Copy-Item -Force "$n\\VERSION.txt" $p; Copy-Item -Force "$n\\rml_installed.json" $p
-if (Test-Path "$n\\recettear-launcher.exe") {{ Copy-Item -Force "$n\\recettear-launcher.exe" $p }}
+if (Test-Path "$n\\recettear-launcher.exe") {{
+  if (Get-Process recettear-launcher -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like "$p\\*" }}) {{ 'LAUNCHER OPEN - its exe was not replaced (close it and rerun)' }}
+  else {{ Copy-Item -Force "$n\\recettear-launcher.exe" $p }}
+}}
 if ({force} -or -not (Test-Path "$p\\rml_loader.cfg")) {{ Copy-Item -Force "$n\\rml_loader.cfg" $p }}
 Remove-Item -Recurse -Force "$p\\mods" -ErrorAction SilentlyContinue; Copy-Item -Recurse "$n\\mods" $p
 Remove-Item -Recurse -Force $n
