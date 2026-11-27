@@ -69,6 +69,10 @@ $(OBJ)/overlay.o: overlay.cpp overlay.h gfx.h
 	@mkdir -p $(OBJ)
 	$(CXX) $(CXXFLAGS) -Wall -c $< -o $@
 
+# interp.c keeps QPC-ms doubles (~1e8): x87 math would run at the 24-bit precision D3D leaves after CreateDevice /
+# Reset without FPU_PRESERVE (openrecet quirk §138) — 16–32 ms steps, measured (S10.2).  SSE2 math ignores the x87 CW.
+$(OBJ)/interp.o: CFLAGS += -msse2 -mfpmath=sse
+
 $(OBJ)/%.o: %.c loader_internal.h $(LJ_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@

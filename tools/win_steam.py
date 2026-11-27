@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """win_steam.py — run the Steam exe on cutestation with our d3d8.dll for a few seconds, fetch rml.log + shots.
 
-  tools/win_steam.py TAG [--cfg k=v ...] [--mods shot_at,...] [--frames F,F] [--secs 25] [--alttab S] [--out DIR]
+  tools/win_steam.py TAG [--cfg k=v ...] [--mods shot_at,...] [--modcfg mod.k=v ...] [--frames F,F] [--secs 25] [--alttab S] [--out DIR]
 
 --frames: shot_frames' list (implies --mods shot_frames).  --alttab S: S seconds in, minimize the game window, wait
 3 s, restore + foreground it (exclusive mode: a real device loss → retail's Reset path).
@@ -47,6 +47,7 @@ def main():
     ap.add_argument("tag"); ap.add_argument("--cfg", nargs="*", default=[]); ap.add_argument("--mods", default="shot_at")
     ap.add_argument("--secs", type=int, default=25); ap.add_argument("--out")
     ap.add_argument("--frames"); ap.add_argument("--alttab", type=int)
+    ap.add_argument("--modcfg", nargs="*", default=[], help="mod.key=value lines for rml_mods.cfg")
     a = ap.parse_args()
     if a.frames and "shot_frames" not in a.mods.split(","):
         a.mods = (a.mods + ",shot_frames").strip(",")
@@ -62,9 +63,11 @@ def main():
         open(os.path.join(loc, "mods", "shot_frames", "frames.txt"), "w").write("\n".join(a.frames.split(",")) + "\n")
     with open(os.path.join(loc, "rml_loader.cfg"), "w") as f:
         f.write("".join(kv + "\n" for kv in a.cfg))
+    with open(os.path.join(loc, "rml_mods.cfg"), "w") as f:
+        f.write("".join(kv.replace("=", " = ", 1) + "\n" for kv in a.modcfg))
     st = f"{STAGE}\\{a.tag}"
     ssh(f"Remove-Item -Recurse -Force '{st}' -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force '{st}' | Out-Null")
-    for n in ("d3d8.dll", "rml_loader.cfg", "mods"):
+    for n in ("d3d8.dll", "rml_loader.cfg", "rml_mods.cfg", "mods"):
         scp_to(os.path.join(loc, n), st + "\\" + n)
     alttab = ALT.format(a=a) if a.alttab else ""
     rest = a.secs - (a.alttab + 3 if a.alttab else 0)
@@ -74,6 +77,7 @@ $added = @()
 foreach ($n in 'd3d8.dll','rml_loader.cfg','rml.log','rml_mods.cfg','mods') {{ if (-not (Test-Path (Join-Path $g $n))) {{ $added += $n }} }}
 if ($added -notcontains 'd3d8.dll' -or $added -notcontains 'mods') {{ 'game dir already has d3d8.dll or mods\\ - refusing'; exit 3 }}
 Copy-Item (Join-Path $s 'd3d8.dll') $g; Copy-Item (Join-Path $s 'rml_loader.cfg') $g; Copy-Item -Recurse (Join-Path $s 'mods') $g
+if ($added -contains 'rml_mods.cfg') {{ Copy-Item (Join-Path $s 'rml_mods.cfg') $g }}
 $env:SteamAppId = '70400'; $env:SteamGameId = '70400'
 $p = Start-Process -FilePath (Join-Path $g 'recettear.exe') -WorkingDirectory $g -PassThru
 {alttab}Start-Sleep -Seconds {rest}

@@ -47,6 +47,8 @@ static int   g_fps;          // 0 = retail (60); > 60 = interpolate to this rate
 static int   g_census;
 static float g_maxd = 4.0f;
 static int   g_twod;
+static int   g_sync = 1;
+static double g_margin = 4.0;   // interp_margin (ms): extra delay so the shown moment stays inside a recorded pair     // interp_sync: sample α at the vblank the frame is shown on (present cadence), not at submit
 static IDirect3DDevice9 *g_real;
 static int   g_lost;
 
@@ -93,8 +95,9 @@ typedef struct {
     float cam_v[16];      // retail's house view 0x73de29c when the frame ended (draws with this VIEW = the camera's)
     int notes, conflict, ok;
 } Frame;
-static Frame g_fr[3];
-static int g_rec = 0, g_cur = -1, g_prev = -1;   // slots
+#define NFR 4
+static Frame g_fr[NFR];
+static int g_rec = 0, g_cur = -1, g_prev = -1, g_old = -1;   // slots: recording, k, k-1, k-2
 
 // recorder mirrors
 static Xf  g_xf;
@@ -110,8 +113,10 @@ static struct {
 } S;
 static double g_stat_t0;
 #define TRACE_N 1024
-static struct { double t; float alpha; uint32_t frame; } g_trace[TRACE_N];   // the last presents (interp_trace)
+static struct { double t, after, st; float alpha, raw; uint32_t frame; } g_trace[TRACE_N];   // the last presents (interp_trace)
 static uint32_t g_ntrace;
+static float g_late_tick[TRACE_N];   // per recorded frame: real render time − nominal tick time (ms)
+static uint32_t g_nlate;
 
 static double qpc_ms(void) {
     static LARGE_INTEGER f;
@@ -144,7 +149,7 @@ static uint8_t rmap_get(void *p) {
 }
 static void rmap_rebuild(void) {   // after a frame dropped its refs (tombstone-free: rebuild from the live frames)
     memset(g_rmap, 0, sizeof g_rmap);
-    for (int s = 0; s < 3; s++)
+    for (int s = 0; s < NFR; s++)
         for (int i = 0; i < g_fr[s].nref; i++) rmap_set(g_fr[s].refs[i], s);
 }
 
@@ -390,7 +395,7 @@ void rml_res_lock(void *res9, int is_surface) {
     LeaveCriticalSection(&g_rcs);
     if (!mk) return;
     S.conflicts++;
-    for (int s = 0; s < 3; s++) if (mk & (1 << s)) g_fr[s].conflict = 1;
+    for (int s = 0; s < NFR; s++) if (mk & (1 << s)) g_fr[s].conflict = 1;
 }
 
 // ── matching (frame k = cur against k-1 = prev) ──
@@ -537,13 +542,15 @@ static int late_view(float alpha, float *out) {
     return ok;
 }
 
-static int replay(float alpha) {
-    if (!g_real || g_cur < 0 || g_prev < 0) return 0;
-    Frame *c = &g_fr[g_cur], *p = &g_fr[g_prev];
+// Replay frame `ci` (its draws matched to its predecessor `pi`) at α; `u` = the late view's moment (α on the newest
+// pair k-1 → k, α − 1 on k-2 → k-1).  Ends with the device back in the newest state (+ what the game set since).
+static int replay_pair(int ci, int pi, float alpha, float u) {
+    if (!g_real || ci < 0 || pi < 0) return 0;
+    Frame *c = &g_fr[ci], *p = &g_fr[pi];
     if (!c->ok) return 0;
     double t0 = qpc_ms();
     float late_v[16];
-    int late = late_view(alpha, late_v);
+    int late = late_view(u, late_v);
     if (late) g_late_used++;
     Xf dev;
     sh_matrix(D3DTS_WORLD, dev.w); sh_matrix(D3DTS_VIEW, dev.v); sh_matrix(D3DTS_PROJECTION, dev.p);
@@ -595,8 +602,16 @@ static int replay(float alpha) {
         issue(cmd, NULL, -1);
         if (key) sh_set(cmd, key);
     }
-    // calls the game made since frame k ended (already on the device, part of k+1's recording) — back on top
+    // back to the device state the game left: the newest frame's end (= the recording's start) + what it set since
     const Frame *r = &g_fr[g_rec];
+    for (uint32_t o = 0; o < r->pre.n;) {
+        const Cmd *cmd = (const Cmd *)(r->pre.p + o);
+        o += cmd->len;
+        uint32_t key = state_key(cmd);
+        if (!key || sh_same(cmd, key)) continue;
+        if (!is_xf_key(key)) issue(cmd, NULL, -1);
+        sh_set(cmd, key);
+    }
     for (uint32_t o = 0; o < r->cmds.n;) {
         const Cmd *cmd = (const Cmd *)(r->cmds.p + o);
         o += cmd->len;
@@ -613,11 +628,19 @@ static int replay(float alpha) {
     S.last_alpha = alpha;
     return 1;
 }
+static int replay(float alpha) { return replay_pair(g_cur, g_prev, alpha, alpha); }
 
 // ── frame boundaries / pacing ──
 static int    g_period_valid;
 static double g_next_due, g_hz;
 static int    g_done_at_1;
+// The vblank grid, from Present returns: with vsync a Present that waited returns just after a vblank.  phase = a grid
+// point locked onto those returns (one that took > 1/4 period), 10 % of each error per return (borderless / DWM
+// returns jitter ~0.3 ms; exclusive ones ~0.05); the sample time of a frame = the last grid point at or before
+// now (the frame shows a fixed number of refreshes later — a constant shift, so equal steps on screen; a later grid
+// point would run past the newest tick: measured, α > 1 on a third of the presents).
+static double g_vb_phase;
+static int    g_vb_ok;
 
 // fps auto on a ≤ 60 Hz display = retail (interpolating would only add a tick of latency)
 int interp_active(void) { return g_real && g_fps != 0 && g_hz > 61 && !ls_active(); }
@@ -638,14 +661,14 @@ static double target_hz(void) {
 static void update_on(void) {
     int on = g_real && (g_census || g_fps != 0);
     if (on && !g_irec_on) {   // start clean: the shadow has to see every state from here on
-        for (int s = 0; s < 3; s++) frame_clear(&g_fr[s]);
-        g_rec = 0; g_cur = g_prev = -1;
+        for (int s = 0; s < NFR; s++) frame_clear(&g_fr[s]);
+        g_rec = 0; g_cur = g_prev = g_old = -1;
         g_xf_dirty = 1;
         g_tex0 = g_vb0 = g_vb0_off = g_vb0_stride = g_ib = g_fvf = g_rt0 = g_decl = 0;
     }
     if (!on && g_irec_on) {
-        for (int s = 0; s < 3; s++) frame_clear(&g_fr[s]);
-        g_cur = g_prev = -1;
+        for (int s = 0; s < NFR; s++) frame_clear(&g_fr[s]);
+        g_cur = g_prev = g_old = -1;
         if (g_rcs_ok) { EnterCriticalSection(&g_rcs); rmap_rebuild(); LeaveCriticalSection(&g_rcs); }
     }
     g_irec_on = on;
@@ -661,6 +684,9 @@ void interp_bringup(void) {
     const char *md = config_get_str("interp_maxd", "");
     if (md[0]) g_maxd = (float)atof(md);
     g_twod = config_get_bool("interp_2d", 0);
+    g_sync = config_get_bool("interp_sync", 1);
+    const char *mg = config_get_str("interp_margin", "");
+    if (mg[0]) g_margin = atof(mg);
     if (!g_rcs_ok) { InitializeCriticalSection(&g_rcs); g_rcs_ok = 1; }
     g_stat_t0 = qpc_ms();
     if (g_fps || g_census)
@@ -677,8 +703,8 @@ void interp_device(void *real9) {
 }
 
 void interp_drop(void) {
-    for (int s = 0; s < 3; s++) frame_clear(&g_fr[s]);
-    g_cur = g_prev = -1; g_rec = 0;
+    for (int s = 0; s < NFR; s++) frame_clear(&g_fr[s]);
+    g_cur = g_prev = g_old = -1; g_rec = 0;
     if (g_rcs_ok) { EnterCriticalSection(&g_rcs); rmap_rebuild(); LeaveCriticalSection(&g_rcs); }
     sh_reset();               // Reset: every device state is back at its default
     g_xf_dirty = 1;
@@ -701,6 +727,7 @@ void interp_tick_mark(void) {
     uint32_t thr = speed < 5 ? ((volatile uint32_t *)0x5cbc58u)[speed] : 50;
     f->t_ms = (double)now - (double)left / 3.0;
     f->tick_ms = (double)thr / 3.0;
+    g_late_tick[g_nlate++ % TRACE_N] = (float)(qpc_ms() - f->t_ms);
 }
 
 static void log_stats(void) {
@@ -729,8 +756,8 @@ int interp_game_present(void) {
     S.frames++;
     S.last_cmds = 0; S.last_bytes = f->cmds.n;
     for (uint32_t o = 0; o < f->cmds.n; o += ((const Cmd *)(f->cmds.p + o))->len) S.last_cmds++;
-    g_prev = g_cur; g_cur = g_rec;
-    for (int s = 0; s < 3; s++) if (s != g_cur && s != g_prev) { g_rec = s; break; }   // the old k-1's slot
+    g_old = g_prev; g_prev = g_cur; g_cur = g_rec;
+    for (int s = 0; s < NFR; s++) if (s != g_cur && s != g_prev && s != g_old) { g_rec = s; break; }   // the old k-2's slot
     frame_clear(&g_fr[g_rec]);
     if (g_rcs_ok) { EnterCriticalSection(&g_rcs); rmap_rebuild(); LeaveCriticalSection(&g_rcs); }
     frame_snapshot_pre(&g_fr[g_rec], g_rec);
@@ -751,16 +778,39 @@ void interp_pump(void) {
     double now = qpc_ms();
     if (!g_period_valid) { g_next_due = now; g_period_valid = 1; }
     if (now < g_next_due) return;
-    float alpha = (float)((now - c->t_ms) / c->tick_ms);
+    double period = 1000.0 / (g_hz > 1 ? g_hz : 60);
+    double ts = now;
+    if (g_sync && g_gfx.vsync && g_vb_ok) ts = g_vb_phase + floor((now - g_vb_phase) / period) * period;   // the last vblank
+    else if (g_sync && !g_gfx.vsync) {   // no vsync: the cadence slot (a late pump skips whole slots, stays on the grid)
+        if (now - g_next_due >= period) g_next_due += floor((now - g_next_due) / period) * period;
+        ts = g_next_due;
+    }
+    // the moment shown: one tick + the margin behind the sample time (the game records tick k 0.5–3.5 ms after its
+    // nominal time — measured; with the margin the moment stays inside a recorded pair), on k-1 → k or k-2 → k-1
+    double s = ts - c->tick_ms - g_margin;
+    const Frame *p = &g_fr[g_prev], *o = g_old >= 0 ? &g_fr[g_old] : NULL;
+    int ci = g_cur, pi = g_prev;
+    double t0 = p->t_ms, t1 = c->t_ms, u_off = 0;
+    if (s < p->t_ms && o && p->ok && o->nd && o->t_ms > 0) { ci = g_prev; pi = g_old; t0 = o->t_ms; t1 = p->t_ms; u_off = -1; }
+    double span = t1 - t0 > 0.5 ? t1 - t0 : c->tick_ms;
+    float alpha = (float)((s - t0) / span), raw = alpha + (float)u_off;
     if (alpha < 0) alpha = 0;
-    if (alpha >= 1) { alpha = 1; g_done_at_1 = 1; }
-    if (!replay(alpha)) return;
+    if (alpha >= 1) { alpha = 1; if (ci == g_cur) g_done_at_1 = 1; }
+    if (!replay_pair(ci, pi, alpha, alpha + (float)u_off)) return;
     S.presents++;
     g_trace[g_ntrace % TRACE_N].t = now; g_trace[g_ntrace % TRACE_N].alpha = alpha;
-    g_trace[g_ntrace % TRACE_N].frame = (uint32_t)S.frames; g_ntrace++;
+    g_trace[g_ntrace % TRACE_N].frame = (uint32_t)S.frames; g_trace[g_ntrace % TRACE_N].raw = raw;
+    g_trace[g_ntrace % TRACE_N].st = t0 + (double)alpha * span;   // the moment shown
+    uint32_t ti = g_ntrace++ % TRACE_N;
     if (shim9_present_now() == D3DERR_DEVICELOST) { g_lost = 1; interp_drop(); g_lost = 1; return; }
-    double period = 1000.0 / (g_hz > 1 ? g_hz : 60);
     double after = qpc_ms();
+    g_trace[ti].after = after;
+    if (after - now > period * 0.25) {   // waited for a vblank: lock the grid onto it (smoothed: DWM returns jitter)
+        double pred = g_vb_phase + floor((after - g_vb_phase) / period + 0.5) * period, err = after - pred;
+        if (!g_vb_ok || fabs(err) > period * 0.25) g_vb_phase = after;
+        else g_vb_phase = pred + err * 0.1;
+        g_vb_ok = 1;
+    }
     // vsync: Present already waited for the refresh — aim just under one period ahead; else a fixed cadence
     g_next_due = g_gfx.vsync ? after + period * 0.5 : g_next_due + period;
     if (g_next_due < after - period) g_next_due = after;
@@ -833,6 +883,12 @@ static int l_interp_set(lua_State *L) {
     lua_getfield(L, 1, "maxd");
     if (lua_isnumber(L, -1)) g_maxd = (float)lua_tonumber(L, -1);
     lua_pop(L, 1);
+    lua_getfield(L, 1, "margin");
+    if (lua_isnumber(L, -1)) g_margin = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "sync");
+    if (!lua_isnil(L, -1)) g_sync = lua_toboolean(L, -1);
+    lua_pop(L, 1);
     lua_getfield(L, 1, "twod");
     if (!lua_isnil(L, -1)) g_twod = lua_toboolean(L, -1);
     lua_pop(L, 1);
@@ -891,6 +947,9 @@ static int l_interp_trace(lua_State *L) {
         lua_pushnumber(L, g_trace[k].t); lua_setfield(L, -2, "t");
         lua_pushnumber(L, g_trace[k].alpha); lua_setfield(L, -2, "alpha");
         lua_pushnumber(L, g_trace[k].frame); lua_setfield(L, -2, "frame");
+        lua_pushnumber(L, g_trace[k].raw); lua_setfield(L, -2, "raw");
+        lua_pushnumber(L, g_trace[k].after); lua_setfield(L, -2, "after");
+        lua_pushnumber(L, g_trace[k].st); lua_setfield(L, -2, "st");
         lua_rawseti(L, -2, (int)i + 1);
     }
     return 1;
@@ -903,7 +962,17 @@ static int l_interp_view(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+// interp_ticklate([n]) — the last n recorded frames' render time − nominal tick time (ms), oldest first
+static int l_interp_ticklate(lua_State *L) {
+    uint32_t n = (uint32_t)luaL_optinteger(L, 1, 256);
+    if (n > TRACE_N) n = TRACE_N;
+    if (n > g_nlate) n = g_nlate;
+    lua_newtable(L);
+    for (uint32_t i = 0; i < n; i++) { lua_pushnumber(L, g_late_tick[(g_nlate - n + i) % TRACE_N]); lua_rawseti(L, -2, (int)i + 1); }
+    return 1;
+}
 void interp_push_lua(lua_State *L) {
+    lua_pushcfunction(L, l_interp_ticklate); lua_setfield(L, -2, "interp_ticklate");
     lua_pushcfunction(L, l_interp_view);   lua_setfield(L, -2, "interp_view");
     lua_pushcfunction(L, l_interp_trace);  lua_setfield(L, -2, "interp_trace");
     lua_pushcfunction(L, l_interp_draws);  lua_setfield(L, -2, "interp_draws");

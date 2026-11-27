@@ -1,7 +1,7 @@
 -- tests/lua/interp.lua — high refresh (S10, core/interp.h) on the REAL exe, free play (no lockstep: the pump runs on
 -- the real clock).  Run on `rml up R --save 5816458d --cfg width=854 height=480 aspect=fill fps=144 vsync=off`, in
 -- the shop (tap "A .*90 A .*90 A .*120" from the title).  Checks: present rate = fps while the game ticks at 60
--- (no speed change), α coherent with the clock, replay at α = 1 = retail's frame byte for byte, draws matched with
+-- (no speed change), the shown moment steps exactly one period per present, replay at α = 1 = retail's frame byte for byte, draws matched with
 -- no lock conflicts, fps 0 ↔ N live, interpolation back after a device reset.
 TEST = { done = false, fail = 0, pass = 0, log = {} }
 local function check(name, ok, detail)
@@ -28,17 +28,19 @@ local co = coroutine.create(function()
   check('game speed unchanged (60 ticks/s)', math.abs(tr - 60) < 3, ('%.1f ticks/s'):format(tr))
 
   local tr = g.interp_trace(200)
-  local bad, worst = 0, 0
+  local period = 1000 / s.hz
+  local n, sum, sq, back = 0, 0, 0, 0
   for i = 2, #tr do
-    local a, b = tr[i - 1], tr[i]
-    if b.frame == a.frame then
-      local want = (b.t - a.t) / s.tick_ms
-      local err = math.abs((b.alpha - a.alpha) - want)
-      if b.alpha < 1 and err > worst then worst = err end
-      if b.alpha < a.alpha then bad = bad + 1 end
+    if tr[i].t - tr[i - 1].t < period * 1.5 then
+      local d = tr[i].st - tr[i - 1].st
+      if d < 0 then back = back + 1 end
+      n = n + 1; sum = sum + d; sq = sq + d * d
     end
   end
-  check('alpha follows the clock within a tick', bad == 0 and worst < 0.02, ('%d back-steps, worst %.4f'):format(bad, worst))
+  local mean = n > 0 and sum / n or 0
+  local sd = n > 0 and math.sqrt(math.max(0, sq / n - mean * mean)) or 99
+  check('shown moment advances one period per present', back == 0 and math.abs(mean - period) < 0.05 and sd < 0.1,
+        ('step %.3f ms (period %.3f) sd %.3f, %d back-steps'):format(mean, period, sd, back))
 
   s = g.interp()
   check('draws matched, no lock conflicts', s.draws > 20 and s.matched > s.draws / 2 and s.conflicts == 0,

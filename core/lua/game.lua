@@ -250,33 +250,39 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set, gfx)
     if proj.near then mem.write_f32(a + 12, proj.near) end
   end
   -- per-frame poses for the late view (S10.1): {eye, target, yaw} of the last two rendered frames of a mode with late()
-  local fr_prev, fr_cur = nil, nil
+  local fr_old, fr_prev, fr_cur = nil, nil, nil
   local function keep_frame(m)
-    if not m or not m.late then fr_prev, fr_cur = nil, nil; return end
-    fr_prev = fr_cur
+    if not m or not m.late then fr_old, fr_prev, fr_cur = nil, nil, nil; return end
+    fr_old, fr_prev = fr_prev, fr_cur
     fr_cur = { eye = v3(EYE), target = v3(TGT), yaw = mem.read_f32(YAW) }
   end
   local late_p = { eye = { 0, 0, 0 }, target = { 0, 0, 0 } }
-  -- per display refresh (interpolated presentation): the active mode's late(p) — p.eye / p.target = the frame's pose
-  -- lerped between the last two frames at p.alpha (the picture's moment), p.yaw = the frame's yaw; edit in place,
-  -- return true.  The loader builds the view as retail does and puts it on every draw that used the house view.
-  local function late(alpha)
+  -- per display refresh (interpolated presentation): the active mode's late(p) — p.eye / p.target = the mode's pose at
+  -- the picture's moment (u in [0, 1] = between the last two frames, [-1, 0) = the two before), p.yaw = the newest
+  -- frame's yaw; edit in place, return true.  The loader builds the view as retail does and puts it on every draw
+  -- that used the house view.
+  local function late(u)
     if cur == 0 or not fr_prev or not fr_cur or not C.active() then return end
     local m = modes[cur]
     if not m.late then return end
+    local a, b, alpha = fr_prev, fr_cur, u
+    if u < 0 then
+      if not fr_old then return end
+      a, b, alpha = fr_old, fr_prev, u + 1
+    end
     local e, t = late_p.eye, late_p.target
     for k = 1, 3 do
-      e[k] = fr_prev.eye[k] + (fr_cur.eye[k] - fr_prev.eye[k]) * alpha
-      t[k] = fr_prev.target[k] + (fr_cur.target[k] - fr_prev.target[k]) * alpha
+      e[k] = a.eye[k] + (b.eye[k] - a.eye[k]) * alpha
+      t[k] = a.target[k] + (b.target[k] - a.target[k]) * alpha
     end
-    late_p.yaw, late_p.alpha = fr_cur.yaw, alpha
+    late_p.yaw, late_p.alpha = fr_cur.yaw, u
     local ok, apply = pcall(m.late, late_p)
     if not ok then log_('[camera] ' .. m.name .. '.late: ' .. tostring(apply)); return end
     if apply then return e[1], e[2], e[3], t[1], t[2], t[3] end
   end
   local function pose_post()
     proj_armed = false
-    if cur == 0 or not C.active() then fr_prev, fr_cur = nil, nil; return end
+    if cur == 0 or not C.active() then fr_old, fr_prev, fr_cur = nil, nil, nil; return end
     proj_armed = proj ~= nil
     local m = modes[cur]
     if not m.pose then return end
@@ -286,7 +292,7 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set, gfx)
     local ok, apply = pcall(m.pose, scratch)
     if not ok or not apply then
       if not ok then log_('[camera] ' .. m.name .. '.pose: ' .. tostring(apply)) end
-      fr_prev, fr_cur = nil, nil; return
+      fr_old, fr_prev, fr_cur = nil, nil, nil; return
     end
     for k = 0, 2 do mem.write_f32(EYE + 4 * k, e[k + 1]); mem.write_f32(TGT + 4 * k, t[k + 1]) end
     VIEW()

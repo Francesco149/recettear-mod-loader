@@ -16,11 +16,13 @@
 //   interp_census = 0|1     record + match + log stats while presenting retail's frames (no replay) — diagnostics
 //   interp_maxd = 4.0       a matched draw whose anchor moved further than this (world units / tick) snaps
 //   interp_2d = 0|1         also lerp matched pre-transformed 2D quads (menus sliding); default 0 = snap
+//   interp_sync = 0|1       sample α on the vblank grid (vsync) / the cadence slot (no vsync); default 1 (S10.2)
+//   interp_margin = 4       ms of extra delay: the shown moment = sample − tick − margin, over k-1 → k or k-2 → k-1
 //
 // Lua (mod.gfx):
 //   interp() -> { on, census, fps, hz, frames, replays, presents, draws, matched, lerped, snapped, conflicts,
 //                 notes = {method = count}, ms_replay, alpha }
-//   interp_set{ fps = 0|N|"auto", census = bool, maxd = n, twod = bool }
+//   interp_set{ fps = 0|N|"auto", census = bool, maxd = n, twod = bool, sync = bool, margin = ms }
 //   interp_replay(alpha [, shot_path [, which]]) -> ok — replay frame k at α now and present it (+ a shot of that
 //                 present, which 1 = game buffer); α < 0 = present the game target as it is (the real frame k)
 #ifndef RML_INTERP_H

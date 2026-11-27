@@ -48,3 +48,59 @@ mod.on_frame(function()
                   s.draws, s.matched, s.lerped, s.conflicts, s.ms_replay, s.real_presents, s.late or 0))
   t0, p0, k0 = s.now, s.presents, mod.tick()
 end)
+
+-- detail every 5 s: present return cadence vs α sample time, holds (raw α ≥ 1), tick lateness (render − nominal)
+local d0 = nil
+mod.on_frame(function()
+  local s = g.interp()
+  if not d0 then d0 = s.now return end
+  if s.now - d0 < 5000 or not g.interp_ticklate then return end
+  d0 = s.now
+  local tr = g.interp_trace(700)
+  local holds, rawmax, gaps, n, sgap, sq, misses = 0, 0, {}, 0, 0, 0, 0
+  local period = 1000 / (s.hz > 1 and s.hz or 60)
+  for i = 2, #tr do
+    local a, b = tr[i - 1], tr[i]
+    if b.raw >= 1 then holds = holds + 1 end
+    if b.raw > rawmax then rawmax = b.raw end
+    local gap = b.t - a.t                      -- α sample spacing (what the eye sees if frames flip every vblank)
+    n = n + 1; sgap = sgap + gap; sq = sq + gap * gap
+    if b.t - a.t > period * 1.5 then misses = misses + 1 end
+  end
+  -- the shown moment (state time) should advance by exactly one period per present
+  local dst, dn, dsq, dsum, dbad = 0, 0, 0, 0, 0
+  for i = 2, #tr do
+    local d = tr[i].st - tr[i - 1].st
+    if tr[i].t - tr[i - 1].t < period * 1.5 then
+      dn = dn + 1; dsum = dsum + d; dsq = dsq + d * d
+      if math.abs(d - period) > period * 0.25 then dbad = dbad + 1 end
+    end
+  end
+  local dmean = dn > 0 and dsum / dn or 0
+  local dsd = dn > 0 and math.sqrt(math.max(0, dsq / dn - dmean * dmean)) or 0
+  local mean = n > 0 and sgap / n or 0
+  local sd = n > 0 and math.sqrt(math.max(0, sq / n - mean * mean)) or 0
+  local lt = g.interp_ticklate(300)
+  local lm, lx, ls = 0, 0, {}
+  for _, v in ipairs(lt) do lm = lm + v; if v > lx then lx = v end; ls[#ls + 1] = v end
+  table.sort(ls)
+  lm = #lt > 0 and lm / #lt or 0
+  mod.log(("interp_probe: shown step %.2f sd %.3f ms, off by >25%%: %d of %d"):format(dmean, dsd, dbad, dn))
+  mod.log(("interp_probe: detail | sample gap %.2f sd %.2f, >1.5 periods %d | holds %d raw max %.2f | tick late mean %.2f p95 %.2f max %.2f ms")
+          :format(mean, sd, misses, holds, rawmax, lm, ls[math.max(1, math.floor(#ls * 0.95))] or 0, lx))
+end)
+
+-- once, 20 s in: the raw present timings (t = α sample / submit, after = Present returned) → rml.log
+local dumped, tstart = false, nil
+mod.on_frame(function()
+  local s = g.interp()
+  tstart = tstart or s.now
+  if dumped or s.now - tstart < 20000 then return end
+  dumped = true
+  local tr, out = g.interp_trace(120), {}
+  for i = 1, #tr do
+    local x = tr[i]
+    out[#out + 1] = ("%.3f %.3f %.3f %.3f %d"):format(x.t - tr[1].t, x.after - tr[1].t, x.st - tr[1].st, x.raw, x.frame)
+  end
+  mod.log("interp_probe: dump t after st raw frame\n" .. table.concat(out, "\n"))
+end)
