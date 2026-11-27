@@ -16,6 +16,7 @@
 #include "gfx.h"
 #include "d3d9_shim.h"
 #include "wide.h"
+#include "assets.h"
 
 typedef struct WrapD3D { const IDirect3D8Vtbl       *lpVtbl; IDirect3D8       *real; } WrapD3D;
 typedef struct WrapDev { const IDirect3DDevice8Vtbl *lpVtbl; IDirect3DDevice8 *real; WrapD3D *d3d; } WrapDev;
@@ -247,7 +248,9 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_CreateTexture(IDirect3DDevi
         ml_log("[wide] RT texture %ux%u -> %dx%d", w, h, g_gfx.game_w, g_gfx.game_h);
         w = (UINT)g_gfx.game_w;
     }
-    return IDirect3DDevice8_CreateTexture(((WrapDev *)This)->real, w, h, lv, usage, fmt, pool, out);
+    HRESULT hr = IDirect3DDevice8_CreateTexture(((WrapDev *)This)->real, w, h, lv, usage, fmt, pool, out);
+    if (SUCCEEDED(hr) && out) assets_forget(*out);   // a new texture at a freed one's address is not that file
+    return hr;
 }
 
 int d3dw_request_shot(const char *path, int which) {

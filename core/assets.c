@@ -60,11 +60,30 @@ const char *assets_path(const void *tex) {
     EnterCriticalSection(&g_cs);
     unsigned i = slot_of(tex), n = 0;
     while (g_map[i].tex && n++ < NMAP) {
-        if (g_map[i].tex == tex) { r = g_map[i].path; break; }
+        if (g_map[i].tex == tex) { r = g_map[i].path[0] ? g_map[i].path : NULL; break; }
         i = (i + 1) & (NMAP - 1);
     }
     LeaveCriticalSection(&g_cs);
     return r;
+}
+// A texture the device just created at this address is not the file texture that lived there before (retail frees
+// UI textures at scene changes / reloads; its 200 glyph textures are created one by one as text needs them).  Without
+// this a glyph that reuses a freed HUD texture's address is taken for that HUD piece by the widescreen anchor table
+// (seen: every "8" on the price dial's text pushed to the left edge).  The slot stays (probe chains), the path goes;
+// the D3DX hook puts the new path right after for a file texture.
+void assets_forget(const void *tex) {
+    if (!tex || !g_count) return;
+    EnterCriticalSection(&g_cs);
+    unsigned i = slot_of(tex), n = 0;
+    while (g_map[i].tex && n++ < NMAP) {
+        if (g_map[i].tex == tex) {
+            static int said;
+            if (g_map[i].path[0] && said < 8) { said++; ml_log("[assets] address of freed %s reused by a new texture (path dropped)", g_map[i].path); }
+            g_map[i].path[0] = 0; break;
+        }
+        i = (i + 1) & (NMAP - 1);
+    }
+    LeaveCriticalSection(&g_cs);
 }
 unsigned assets_count(void) { return g_count; }
 

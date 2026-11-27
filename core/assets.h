@@ -16,6 +16,7 @@ extern "C" {
 
 void        assets_install(void);           // bring-up (known edition only)
 const char *assets_path(const void *tex);   // the path a UI texture was loaded from (lower case, '/'), or NULL
+void        assets_forget(const void *tex); // a new texture was created at this address: drop the old path
 unsigned    assets_count(void);             // textures seen
 int        *assets_slot(const char *path);  // the retail slot {texture, w, h} last loaded from path, if it still holds it
 int         assets_reload(const char *glob);// re-run retail's loader for resident slots matching glob (main thread)

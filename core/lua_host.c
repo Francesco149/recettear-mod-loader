@@ -20,6 +20,7 @@ void recet_bindings_register(void);
 #include "executor.h"
 #include "hooks.h"
 #include "config.h"
+#include "label.h"
 #include "edition.h"
 #include "d3d8_wrap.h"
 #include "gfx.h"
@@ -32,6 +33,7 @@ void recet_bindings_register(void);
 #include "assets.h"
 
 #include <string.h>
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -149,6 +151,27 @@ static int l_asset_slot(lua_State *L) {
     if (s) lua_pushnumber(L, (lua_Number)(uintptr_t)s); else lua_pushnil(L);
     return 1;
 }
+// label(text, {face, px, weight, italic, top, bottom, edge_rgb, edge, shadow}) → slot (number), w, h — core/label.c
+static int l_label(lua_State *L) {
+    const char *text = luaL_checkstring(L, 1);
+    label_style st; memset(&st, 0, sizeof st);
+    st.px = 24; st.top = 0xffffff; st.bottom = 0xffffff; st.edge = 2; st.shadow = 2;
+    if (lua_istable(L, 2)) {
+#define OPTI(f, n) lua_getfield(L, 2, n); if (lua_isnumber(L, -1)) st.f = (__typeof__(st.f))lua_tonumber(L, -1); lua_pop(L, 1)
+        OPTI(px, "px"); OPTI(weight, "weight"); OPTI(top, "top"); OPTI(bottom, "bottom"); OPTI(edge_rgb, "edge_rgb");
+        OPTI(edge, "edge"); OPTI(shadow, "shadow"); OPTI(fat, "fat");
+#undef OPTI
+        lua_getfield(L, 2, "italic"); st.italic = lua_toboolean(L, -1); lua_pop(L, 1);
+        lua_getfield(L, 2, "face");
+        if (lua_isstring(L, -1)) _snprintf(st.face, sizeof st.face - 1, "%s", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    int *slot = (int *)calloc(4, sizeof(int));
+    void *dev = *(void **)0x73dfcbc;                      // retail's device pointer (our wrapper)
+    if (!slot || !label_make(dev, &st, text, slot)) { free(slot); lua_pushnil(L); return 1; }
+    lua_pushnumber(L, (lua_Number)(uintptr_t)slot); lua_pushinteger(L, slot[1]); lua_pushinteger(L, slot[2]);
+    return 3;
+}
 // mod.ui.native — core/lua/ui.lua, built once (shared by every mod: one page registry, one set of hooks)
 extern const char rml_lua_ui[];
 static int g_ui_ref = LUA_NOREF;
@@ -162,6 +185,7 @@ static void push_ui(lua_State *L) {
         lua_pushcfunction(L, l_ui_log);
         lua_newtable(L);
         lua_pushcfunction(L, l_asset_slot); lua_setfield(L, -2, "slot");
+        lua_pushcfunction(L, l_label); lua_setfield(L, -2, "label");
         lua_pushcfunction(L, l_frame);
         if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[ui] ui.lua failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return; }
         g_ui_ref = luaL_ref(L, LUA_REGISTRYINDEX);

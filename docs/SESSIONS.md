@@ -35,6 +35,24 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S13.1 (2026-11-27) — owner's first look: label style, banner on requests, a stray "8" on the price dial
+
+- **Pause label**: plain glyph text stood out. `core/label.c` + `mod.ui.native.label / draw_label / STYLE`: the text is
+  rendered once into a managed texture (GDI coverage at 3×, thickened, gradient, dark edge, shadow). Styles picked on
+  cutestation against `pause.tga`'s own labels (`tests/mods/label_shots` via `tools/win_steam.py lbl --mods
+  label_shots`): Comic Sans MS heavy, fat 3, white → periwinkle / yellow → orange when selected. Under wine the face
+  falls back (looks fine, not the same).
+- **Banner**: the mod only knew kinds 0 and 2. The dial is state 6 in every customer machine (probe: a request =
+  kind 1 runs 1, 2, 3, 4, 5, 6, 15, 7, 10, 12 on `shop-session-week3` f3112–3841) → banner on kinds 0 (buying), 1 / 2 /
+  4 / 5 (selling). Now "You are selling" / "You are buying" as a painted label at (304, 216): between the Base Price
+  plate and the bubble. `tests/lua/rebalance_banner.lua`.
+- **Stray "8"** (owner: on the dial at 108 %, every 8 pushed left): not reproduced under wine (same mods + settings,
+  prices with 8s, replays at α 0.5). Probable cause, fixed: `core/assets.c` never forgot a freed texture's path, so a
+  glyph texture created at a freed HUD texture's address (retail builds one texture per glyph, 200 cached) was taken
+  for that HUD piece by the widescreen anchor table and pushed to the screen edge — one character, wherever it is
+  drawn, until evicted. `assets_forget()` from the device's CreateTexture; rml.log says `[assets] address of freed …
+  reused` when it happens (owner's log = the confirmation).
+
 ## S13 result (2026-11-27) — rebalance + QoL, core API round 1 (design: [M] `docs/mods/rebalance.md`)
 
 Built (API 1.12; MOD-FORMAT rows, ENGINE-MAP "Pause menu entry, save hooks, roster slots", openrecet

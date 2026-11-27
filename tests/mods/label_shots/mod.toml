@@ -1,0 +1,8 @@
+[mod]
+id = "label_shots"
+name = "Painted label sheet (tests)"
+version = "0.0.1"
+render_only = true
+
+[loader]
+api = "1.12"

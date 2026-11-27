@@ -182,3 +182,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   settings page, the ledger rows against the bank, the banner predicate.
 - `rml tap` returns before its taps have played: `sleep` (or `rml wait`) before reading state.
 - Mod data of a run: `<run>/rml_saves/slot_NN.txt`.
+- `tools/rml up R --movie shop-session-week3 --cut 3500 --mods rebalance …`, `tools/rml wait R 'mod.lockstep.frame() >
+  3520'`, `tools/rml test R tests/lua/rebalance_banner.lua` — the banner on a customer request (5 checks).
+- `tools/win_steam.py lbl --mods label_shots --secs 25 --cfg width=1280 height=960` — painted label styles with the
+  Windows faces (`out/label_shots.bmp`); wine substitutes the faces.

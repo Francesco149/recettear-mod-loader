@@ -78,6 +78,35 @@ end
 function N.measure(s, scale) return tonumber(MEAS(tostring(s), scale or 1)) end
 function N.se(id) SE(id or 0x146) end
 
+-- ── painted labels (API 1.12; core/label.c): text as a texture in the style of the game's menu art ──
+-- label(text, style) → { slot, w, h } (cached per text + style; nil before the device exists).  style: face (GDI
+-- name, default "Arial Black"), px (letter height, virtual pixels), weight, italic, top / bottom (fill gradient,
+-- 0xRRGGBB), edge_rgb, edge (width), shadow (offset), fat (0..4: strokes thicker by fat/3 px).  draw_label(l, cx, cy [, argb, scale]) centres it on (cx, cy).
+N.STYLE = {
+  menu     = { face = 'Comic Sans MS', px = 20, weight = 900, top = 0xfbfdff, bottom = 0x8595d1, edge_rgb = 0x2a2c38, edge = 1, shadow = 2, fat = 3 },
+  menu_sel = { face = 'Comic Sans MS', px = 26, weight = 900, top = 0xfff23c, bottom = 0xff8a00, edge_rgb = 0x4a1604, edge = 1, shadow = 2, fat = 3 },
+}
+local labels = {}
+function N.label(text, style)
+  style = style or N.STYLE.menu
+  local key = table.concat({ text, style.face or '', style.px or 0, style.weight or 0, style.top or 0, style.bottom or 0,
+                             style.edge_rgb or 0, style.edge or -1, style.shadow or -1, style.italic and 1 or 0, style.fat or 0 }, '|')
+  local l = labels[key]
+  if l == nil then
+    if not dev() then return nil end
+    local slot, w, h = assets.label(text, style)
+    l = slot and { slot = slot, w = w, h = h } or false
+    labels[key] = l
+  end
+  return l or nil
+end
+function N.draw_label(l, cx, cy, argb, scale)
+  if not l then return false end
+  scale = scale or 1
+  local w, h = l.w * scale, l.h * scale
+  return N.quad(l.slot, cx - w / 2, cy - h / 2, w, h, 0, 0, l.w, l.h, argb)
+end
+
 -- ── art (retail textures, by path through the asset layer) ──
 local slots = {}
 local function slot(path)
@@ -489,11 +518,14 @@ local function hub_render()        -- before the pause render's hand: the entry'
     a = 0xff - sub * 0x20
   end
   if a > 0 then
-    local label, dark = hub_label(), bit.bor(bit.lshift(a, 24), 0x10183c)     -- retail's labels: white on a navy edge
-    for _, o in ipairs({ { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { -1, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 } }) do
-      N.text(x + 48 + o[1], y + 38 + o[2], label, dark, 1, 'c', 'x1')
+    -- retail's label cell is 160 × 39 at (x − 32, y + 29); ours is painted the same way (white → periwinkle, or
+    -- yellow → orange and larger when selected), shrunk to the cell when the text is long
+    local l = N.label(hub_label(), i == sel and N.STYLE.menu_sel or N.STYLE.menu)
+    if l then
+      N.draw_label(l, x + 48, y + 49, bit.bor(bit.lshift(a, 24), 0xffffff), math.min(1, (i == sel and 190 or 156) / l.w))
+    else
+      N.text(x + 48, y + 38, hub_label(), bit.bor(bit.lshift(a, 24), i == sel and 0x7f7f00 or 0x7f7f7f), 1, 'c')
     end
-    N.text(x + 48, y + 38, label, bit.bor(bit.lshift(a, 24), i == sel and 0x7f7f00 or 0x7f7f7f), 1, 'c')
   end
   if i ~= sel or sub <= 0 then return end
   local list = host_pages('hub')
