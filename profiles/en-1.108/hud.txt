@@ -10,6 +10,7 @@
 #       when the zoomed picture is that texture (the hand cursor is shared by every menu).
 # texture: the UI loader's path (lower case, '/'; `*` = any run, `#` = one digit), `@glyph` = generated text, or `*` = any texture (incl. the glyph atlas).
 # Coordinates: retail's virtual 640×480.
+#   keys  — a key that slides in sideways: same size, at its rest x or anywhere beyond it on its side.
 #   key   — a quad of that texture with this x-range and size (±3; any y, widgets slide in vertically) makes the
 #           group live for this frame and the next, and moves.  keyy = the same with the y matching too (±3).
 #   other — a quad whose centre is inside the rect, shifted by where the key is now (its slide offset), moves while
@@ -25,10 +26,11 @@
 # the counter's choice list (A at the counter, cc08 0: Open Store / Change Walls / Change Flooring / Change Carpet /
 # Move Tables / [Change Tables /] Cancel; 6–7 rows from y 128–176): item_win plates 256×64 down the left at x -30 (the selected one slid out to x 10); one left
 # group with their text — before `level`, whose rect would otherwise take only the Cancel plate (owner 2026-11-27)
-counter L  bmp/item_win.tga   -30   0 226  64  key
-counter L  bmp/item_win.tga    10   0 266  64  key
-counter L  bmp/item_win.tga   -40  60 280 490  abs
-counter L  *                  -40  60 280 490  abs
+# The plates slide in from x -246 (30 px a tick, rows staggered by 16): `keys` = the key also matches on its way in, so
+# the list is anchored from its first frame instead of sliding in centred and snapping left on arrival (owner 2026-11-27).
+counter L  bmp/item_win.tga    10   0 266  64  keys
+counter L  bmp/item_win.tga  -400  60 280 490  abs
+counter L  *                 -400  60 280 490  abs
 # money + day dial, top-left (shop, town, dungeon): the dial plate keys the group; digits are item_win pieces
 money   L  bmp/item_win.tga     0   0 230.4 102.4  key
 money   L  bmp/item_win.tga    -8  -8 236  85

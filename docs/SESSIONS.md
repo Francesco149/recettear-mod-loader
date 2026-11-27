@@ -35,6 +35,16 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S13.3 (2026-11-27) — owner: the counter menu's plates move, then snap, in widescreen; label fill too fat
+
+- Counter list (A at the counter): the plates slide in from x −246 at 30 px a tick (rows staggered by 16; the selected
+  one ends at 10, the others at −30). The `counter` keys matched only at rest, so the list slid in centred and jumped
+  to the left edge on arrival. `hud.txt` keyword **`keys`** (core/wide.c `slide`): a key that also matches on its way
+  in from its side (same size, x beyond the rest x); the followers' rect reaches −400. Logged per frame on the owner's
+  save: every plate L from the first frame.
+- Labels: fill `fat` 3 → 1 (edge 2 kept), picked on cutestation beside `pause.tga`'s labels (`win_steam lbl`).
+- Gates: wide.lua 6, `det market-buy-display --end-at 1640` 640×480 vs 854×480 fill IDENTICAL.
+
 ## S13.2 (2026-11-27) — owner: emote marks out of place in widescreen dialogue, a standee jumps when it crosses
 
 - Reproduced on a copy of the owner's slot-0 save (counter → Open Store → script 5/7): `ase` (sweat, 0..128) and

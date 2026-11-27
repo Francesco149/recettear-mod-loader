@@ -83,8 +83,8 @@ function N.se(id) SE(id or 0x146) end
 -- name, default "Arial Black"), px (letter height, virtual pixels), weight, italic, top / bottom (fill gradient,
 -- 0xRRGGBB), edge_rgb, edge (width), shadow (offset), fat (0..4: strokes thicker by fat/3 px).  draw_label(l, cx, cy [, argb, scale]) centres it on (cx, cy).
 N.STYLE = {
-  menu     = { face = 'Comic Sans MS', px = 20, weight = 900, top = 0xfbfdff, bottom = 0x8595d1, edge_rgb = 0x14151c, edge = 2, shadow = 2, fat = 3 },
-  menu_sel = { face = 'Comic Sans MS', px = 26, weight = 900, top = 0xfff23c, bottom = 0xff8a00, edge_rgb = 0x2a0a00, edge = 2, shadow = 2, fat = 3 },
+  menu     = { face = 'Comic Sans MS', px = 20, weight = 900, top = 0xfbfdff, bottom = 0x8595d1, edge_rgb = 0x14151c, edge = 2, shadow = 2, fat = 1 },
+  menu_sel = { face = 'Comic Sans MS', px = 26, weight = 900, top = 0xfff23c, bottom = 0xff8a00, edge_rgb = 0x2a0a00, edge = 2, shadow = 2, fat = 1 },
 }
 local labels = {}
 function N.label(text, style)

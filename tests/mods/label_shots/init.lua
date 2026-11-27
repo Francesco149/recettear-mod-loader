@@ -2,8 +2,8 @@
 -- folder) at frame `at` (rml_mods.cfg label_shots.at, default 400).  Faces differ per machine (GDI): run it on the
 -- Windows box (tools/win_steam.py TAG --mods label_shots) to see what players get.
 local ui = mod.ui.native
-local FACES = { "Comic Sans MS", "Comic Sans MS", "Comic Sans MS", "Comic Sans MS", "Segoe UI Black", "Arial Black" }
-local FAT = { 0, 1, 2, 3, 0, 0 }   -- fat per row
+local FACES = { "Comic Sans MS", "Comic Sans MS", "Comic Sans MS", "Comic Sans MS", "Comic Sans MS", "Comic Sans MS" }
+local FAT = { 0, 1, 2, 3, 0, 1 }   -- fat per row
 local at = tonumber(mod.config.get("at")) or 400
 local function style(face, sel, fat)
   local s = {}

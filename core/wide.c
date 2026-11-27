@@ -46,7 +46,7 @@ static uint32_t g_frames;
 // ── HUD anchor rules ────────────────────────────────────────────────────────
 #define MAX_RULES 256
 #define MAX_GROUPS 64
-typedef struct { int group; char side, key, keyy, abs; char tex[80], on[80]; float x0, y0, x1, y1; } rule_t;
+typedef struct { int group; char side, key, keyy, abs, slide; char tex[80], on[80]; float x0, y0, x1, y1; } rule_t;
 static rule_t g_rule[MAX_RULES];
 static int    g_nrule;
 static char   g_gname[MAX_GROUPS][24];
@@ -98,7 +98,8 @@ static void parse_rules(const char *txt, const char *src) {
         r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
         r->on[0] = 0;   // Z: on:PATTERN = only when the zoomed picture this frame is that texture
         if (!strncmp(kw, "on:", 3)) { snprintf(r->on, sizeof r->on, "%s", kw + 3); kw[0] = 0; }
-        r->key = (!strcmp(kw, "key") || !strcmp(kw, "keyy")) && strcmp(tex, "*");
+        r->key = (!strcmp(kw, "key") || !strcmp(kw, "keyy") || !strcmp(kw, "keys")) && strcmp(tex, "*");
+        r->slide = r->key && !strcmp(kw, "keys");   // a key that slides in sideways from beyond its edge (menu plates)
         r->keyy = r->key && !strcmp(kw, "keyy");
         r->abs = !strcmp(kw, "abs");   // a follower in absolute coordinates (keys at many y: a list of plates)   // the key's y must match too (a widget that never slides)
         if (r->key) g_gkeyed[gi] = 1;
@@ -232,7 +233,10 @@ static const rule_t *match(float x0, float y0, float x1, float y1) {
         const rule_t *r = &g_rule[i];
         if (!g_rule_tex[i]) continue;
         if (r->key) {
-            if (fabsf(x0 - r->x0) <= 3 && fabsf(x1 - r->x1) <= 3 && fabsf((y1 - y0) - (r->y1 - r->y0)) <= 3 &&
+            int xok = fabsf(x0 - r->x0) <= 3 && fabsf(x1 - r->x1) <= 3;
+            if (r->slide)   // same size, at rest or anywhere on the way in from its side
+                xok = fabsf((x1 - x0) - (r->x1 - r->x0)) <= 3 && (r->side == A_RIGHT ? x0 >= r->x0 - 3 : x0 <= r->x0 + 3);
+            if (xok && fabsf((y1 - y0) - (r->y1 - r->y0)) <= 3 &&
                 (!r->keyy || fabsf(y0 - r->y0) <= 3)) {
                 g_ghit[g_cur][r->group] = 1;
                 g_gdy[g_cur][r->group] = y0 - r->y0;
