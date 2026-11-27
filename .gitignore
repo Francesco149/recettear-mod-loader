@@ -12,3 +12,4 @@ tests/mods/shot_frames/frames.txt
 tests/mods/*/frames.txt
 tests/mods/*/shot_*.bmp
 tests/mods/*/inv_*.txt
+tests/mods/*/seq.txt
