@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-27, S11 done)
+## Where we are (2026-11-27, S11.1 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -46,6 +46,8 @@ Per SESSIONS.md S12 (S9 after it). Notes:
   diorama's edges beyond the 4:3 view) — look at it with the owner's eyes before S12's showcase.
 
 ## S11 notes (reference)
+- Overlay cost: built once per game frame, exe-section reads without a syscall (S11.1); a mod reading heap
+  memory per frame still pays a `VirtualQuery` per read — look at the loader window's `overlay` line first.
 - Each binding's addresses + evidence: ENGINE-MAP "World bindings (S11)"; new retail facts: openrecet
   `docs/findings/probes/mod-loader-s11-bindings.md`.
 - `tests/mods/w_probe` = the quickest look at what the bindings see over any movie.

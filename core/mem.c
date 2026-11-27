@@ -13,24 +13,43 @@
 #include "lauxlib.h"
 
 // ── never-fault guards ───────────────────────────────────────────────────────
-int mem_readable(const void *p, size_t n) {
+// The exe's own sections (image mapping: committed for the process's life, never unmapped) answer from a table
+// built at init — no syscall.  That is where almost every game global lives (.data = 0x528000..0x964e838), and a
+// VirtualQuery per read cost the dashboard 3 ms a build.  Everything else (heap, other modules) is queried.
+static struct { uintptr_t lo, hi; int w; } g_sec[16];
+static int g_nsec;
+static int in_image(uintptr_t a, size_t n, int w) {
+    for (int i = 0; i < g_nsec; i++)
+        if (a >= g_sec[i].lo && a < g_sec[i].hi) return a + n <= g_sec[i].hi && (!w || g_sec[i].w) ? 1 : -1;
+    return 0;   // not ours: ask
+}
+static int query(const void *p, size_t n, int w) {
     MEMORY_BASIC_INFORMATION mbi;
     if (!p || VirtualQuery(p, &mbi, sizeof mbi) == 0) return 0;
-    if (mbi.State != MEM_COMMIT) return 0;
-    DWORD prot = mbi.Protect & 0xff;
-    if (prot == PAGE_NOACCESS || (mbi.Protect & PAGE_GUARD)) return 0;
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & PAGE_GUARD)) return 0;
+    if (w) { if (!(mbi.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) return 0; }
+    else if ((mbi.Protect & 0xff) == PAGE_NOACCESS) return 0;
     uintptr_t end = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
     return (uintptr_t)p + n <= end;
 }
+int mem_readable(const void *p, size_t n) {
+    int r = in_image((uintptr_t)p, n, 0);
+    return r > 0 ? 1 : query(p, n, 0);      // a range crossing a section's end is queried too
+}
 int mem_writable(const void *p, size_t n) {
+    int r = in_image((uintptr_t)p, n, 1);
+    return r > 0 ? 1 : query(p, n, 1);      // read-only sections: queried (a hook may have unprotected the page)
+}
+// How many bytes from p are readable in one run (≤ max): one answer for a whole string scan.
+size_t mem_readable_run(const void *p, size_t max) {
+    uintptr_t a = (uintptr_t)p;
+    for (int i = 0; i < g_nsec; i++)
+        if (a >= g_sec[i].lo && a < g_sec[i].hi) { size_t n = g_sec[i].hi - a; return n < max ? n : max; }
     MEMORY_BASIC_INFORMATION mbi;
     if (!p || VirtualQuery(p, &mbi, sizeof mbi) == 0) return 0;
-    if (mbi.State != MEM_COMMIT) return 0;
-    DWORD w = mbi.Protect & (PAGE_READWRITE | PAGE_WRITECOPY |
-                             PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY);
-    if (!w || (mbi.Protect & PAGE_GUARD)) return 0;
-    uintptr_t end = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-    return (uintptr_t)p + n <= end;
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & PAGE_GUARD) || (mbi.Protect & 0xff) == PAGE_NOACCESS) return 0;
+    size_t n = (uintptr_t)mbi.BaseAddress + mbi.RegionSize - a;
+    return n < max ? n : max;
 }
 int mem_rd32(const void *p, uint32_t *out) {
     if (!mem_readable(p, 4)) return 0;
@@ -53,6 +72,17 @@ void mem_init(void) {
         if (mem_readable(nt, sizeof *nt) && nt->Signature == IMAGE_NT_SIGNATURE) {
             g_image_base = nt->OptionalHeader.ImageBase;
             g_main_size  = nt->OptionalHeader.SizeOfImage;
+            IMAGE_SECTION_HEADER *sh = IMAGE_FIRST_SECTION(nt);
+            for (int i = 0; i < nt->FileHeader.NumberOfSections && g_nsec < 16; i++) {
+                if (!(sh[i].Characteristics & IMAGE_SCN_MEM_READ) || !sh[i].Misc.VirtualSize) continue;
+                uintptr_t lo = g_main_base + sh[i].VirtualAddress;
+                MEMORY_BASIC_INFORMATION mbi;   // the mapping must really be there (a packed exe's odd headers)
+                if (!VirtualQuery((void *)lo, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || mbi.Type != MEM_IMAGE) continue;
+                g_sec[g_nsec].lo = lo;
+                g_sec[g_nsec].hi = lo + sh[i].Misc.VirtualSize;
+                g_sec[g_nsec].w  = (sh[i].Characteristics & IMAGE_SCN_MEM_WRITE) != 0;
+                g_nsec++;
+            }
         }
     }
     g_delta = g_main_base - g_image_base;
@@ -123,15 +153,18 @@ static int l_read_cstr(lua_State *L) {
     uintptr_t a = (uintptr_t)lua_tonumber(L, 1);
     int max = lua_isnumber(L, 2) ? (int)lua_tointeger(L, 2) : 260;
     if (max <= 0 || max > (1 << 16)) max = 260;
-    luaL_Buffer b; luaL_buffinit(L, &b);
-    int i;
-    for (i = 0; i < max; i++) {
-        if (!mem_readable((void *)(a + i), 1)) { if (i == 0) { lua_pushnil(L); return 1; } break; }
-        char c = *(volatile const char *)(a + i);
-        if (!c) break;
-        luaL_addchar(&b, c);
+    size_t run = mem_readable_run((void *)a, (size_t)max), len = 0;   // one guard for the scan, not one per char
+    if (!run) { lua_pushnil(L); return 1; }
+    for (;;) {
+        const char *z = memchr((const char *)a + len, 0, run - len);
+        if (z) { len = (size_t)(z - (const char *)a); break; }
+        len = run;
+        if (len >= (size_t)max) break;
+        size_t more = mem_readable_run((void *)(a + len), (size_t)max - len);   // the next region
+        if (!more) break;
+        run += more;
     }
-    luaL_pushresult(&b);
+    lua_pushlstring(L, (const char *)a, len);
     return 1;
 }
 static int l_write_bytes(lua_State *L) {

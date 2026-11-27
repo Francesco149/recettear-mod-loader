@@ -1,0 +1,9 @@
+[mod]
+id = "ui_perf"
+name = "ui_perf (test)"
+version = "0.1.0"
+description = "Shows the dev overlay from tick 300 and logs its cost every 5 s (ui_perf: lines): build / mods' Lua / draw ms, builds/s, draws/s, ticks/s."
+render_only = true
+
+[loader]
+api = "1.11"

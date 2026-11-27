@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """win_steam.py — run the Steam exe on cutestation with our d3d8.dll for a few seconds, fetch rml.log + shots.
 
-  tools/win_steam.py TAG [--cfg k=v ...] [--mods shot_at,...] [--modcfg mod.k=v ...] [--frames F,F] [--secs 25] [--alttab S] [--out DIR]
+  tools/win_steam.py TAG [--cfg k=v ...] [--mods shot_at,...] [--modcfg mod.k=v ...] [--frames F,F] [--secs 25] [--alttab S] [--dll PATH] [--out DIR]
 
 --frames: shot_frames' list (implies --mods shot_frames).  --alttab S: S seconds in, minimize the game window, wait
 3 s, restore + foreground it (exclusive mode: a real device loss → retail's Reset path).
@@ -48,6 +48,7 @@ def main():
     ap.add_argument("--secs", type=int, default=25); ap.add_argument("--out")
     ap.add_argument("--frames"); ap.add_argument("--alttab", type=int)
     ap.add_argument("--modcfg", nargs="*", default=[], help="mod.key=value lines for rml_mods.cfg")
+    ap.add_argument("--dll", default=os.path.join(ROOT, "build", "d3d8.dll"), help="another build's d3d8.dll (A/B runs)")
     a = ap.parse_args()
     if a.frames and "shot_frames" not in a.mods.split(","):
         a.mods = (a.mods + ",shot_frames").strip(",")
@@ -55,7 +56,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     loc = os.path.join(out, "stage")
     subprocess.run(["rm", "-rf", loc]); os.makedirs(os.path.join(loc, "mods"))
-    subprocess.run(["cp", os.path.join(ROOT, "build", "d3d8.dll"), loc], check=True)
+    subprocess.run(["cp", a.dll, os.path.join(loc, "d3d8.dll")], check=True)
     for m in filter(None, a.mods.split(",")):
         src = next((os.path.join(b, m) for b in MOD_DIRS if os.path.isdir(os.path.join(b, m))), None) or sys.exit(f"mod {m}?")
         subprocess.run(["cp", "-r", src, os.path.join(loc, "mods", m)], check=True)

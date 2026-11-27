@@ -128,6 +128,13 @@ static int l_open(lua_State *L) {               // open(name [, on]) → shown; 
     lua_pushboolean(L, p->open); return 1;
 }
 static int l_show(lua_State *L) { lua_pushboolean(L, overlay_show(lua_isnoneornil(L, 1) ? -1 : lua_toboolean(L, 1))); return 1; }
+static int l_stats(lua_State *L) {              // stats() → {build_ms, lua_ms, draw_ms, builds, draws} (the last second)
+    double v[5]; overlay_stats(v);
+    static const char *K[] = { "build_ms", "lua_ms", "draw_ms", "builds", "draws" };
+    lua_newtable(L);
+    for (int i = 0; i < 5; i++) { lua_pushnumber(L, v[i]); lua_setfield(L, -2, K[i]); }
+    return 1;
+}
 static int l_last(lua_State *L) {               // last(name) → {builds, dead, lines = {…}} — tests
     Panel *p = find(L, 1);
     if (!p) return 0;
@@ -237,7 +244,7 @@ static int l_columns(lua_State *L) {            // table(id, {"h1","h2",…}, ro
 extern "C" void ui_imgui_push(lua_State *L) {   // fills the table on top (mod.ui)
     static const luaL_Reg F[] = {
         { "panel", l_panel }, { "window", l_window }, { "remove", l_remove }, { "open", l_open }, { "show", l_show },
-        { "last", l_last }, { "list", l_list },
+        { "last", l_last }, { "list", l_list }, { "stats", l_stats },
         { "text", l_text }, { "text_disabled", l_text_disabled }, { "text_wrapped", l_text_wrapped },
         { "text_colored", l_text_colored }, { "bullet", l_bullet }, { "separator", l_separator }, { "spacing", l_spacing },
         { "same_line", l_same_line }, { "button", l_button }, { "small_button", l_small_button }, { "checkbox", l_checkbox },

@@ -34,6 +34,19 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S11.1 (2026-11-27) — owner: the overlay drops the game below 60 fps (in game, not at the title)
+
+- Cause: the overlay built its UI on every Present (144/s with high refresh) and every guarded read was a
+  `VirtualQuery` (`bd()` = 2, `read_cstr` = 1 per character): the dashboard's shop view ≈ 135 ms a build on cutestation.
+  Measured there (`win_steam.py uiperf-old --dll <8a39b08 build>`, borderless 144 Hz, shop): 7.4 presents/s, 9 ticks/s.
+- Fix: `core/mem.c` answers reads / writes inside the exe's own sections from a table built at init (no syscall;
+  `.data` holds almost every game global), `read_cstr` guards a run, not a character; `core/overlay.cpp` builds once
+  per game frame (or after 100 ms without one) and redraws the same ImDrawData on the presents in between.
+- After (`uiperf-new`, same settings): 144.0 presents/s, 60.0 ticks/s; build 0.16 ms × 60/s (mods' Lua 0.10), draw
+  0.06 ms × 144/s. The loader window shows these numbers; `mod.ui.stats()`; `tests/mods/ui_perf` logs them.
+  Owner: "perfect 144" (2026-11-27).
+- Gates: world_static 26, dashboard 6, ui_imgui 14, hooks 11 (@fresh), `det market-buy-display --mods w_probe` IDENTICAL.
+
 ## S11 result (2026-11-27)
 
 - [L] `core/lua/world.lua` (embedded beside game.lua, merged into the binding registry): `mod.game.items` (records,

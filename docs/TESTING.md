@@ -150,3 +150,6 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Any scene + `tests/lua/ui_imgui.lua` (14: mod.ui panels / windows).
 - `tests/mods/w_probe` logs every binding's view on change (`[w]` lines in rml.log) — what a new scenario shows.
 - Reads are render-only: `rml det market-buy-display --end-at 1640 --mods w_probe` IDENTICAL.
+- Overlay cost on the real GPU: `tools/win_steam.py TAG --mods interp_probe,dashboard,ui_perf --secs 45 --cfg
+  display=borderless vsync=on fps=auto` → `ui_perf:` lines (build / mods' Lua / draw ms, per second) beside
+  `interp_probe:` (presents/s, ticks/s); `--dll PATH` runs another build's d3d8.dll (A/B). Live: `mod.ui.stats()`.

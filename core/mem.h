@@ -14,9 +14,10 @@
 
 struct lua_State;
 
-// ── never-fault guards (VirtualQuery) ────────────────────────────────────────
+// ── never-fault guards (the exe's sections from a table, the rest by VirtualQuery) ──
 int mem_readable(const void *p, size_t n);   // 1 iff [p, p+n) is committed + readable
 int mem_writable(const void *p, size_t n);   // 1 iff [p, p+n) is committed + writable
+size_t mem_readable_run(const void *p, size_t max);   // readable bytes from p in one run, ≤ max (0 = none)
 int mem_rd32(const void *p, uint32_t *out);   // guarded 4-byte read (0 = unreadable)
 
 // ── module base / ASLR reloc ─────────────────────────────────────────────────
