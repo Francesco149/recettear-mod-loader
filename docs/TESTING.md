@@ -191,7 +191,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 
 - `tools/rml up R --movie shop-session-week3 --pace turbo --mods rebalance,deal_log …`, `tools/rml wait R
   'mod.lockstep.frame() > 8950' --timeout 600`, `tools/rml test R tests/lua/world_deals.lua` — `customers.on_deal` over
-  a whole session (12 decisions), toasts, the mod's deal line + history (20 checks). `tests/mods/deal_log` = every deal
+  a whole session (12 decisions), toasts, the mod's deal line + history (21 checks). `tests/mods/deal_log` = every deal
   and every morning's orders in rml.log (`[deal]` / `[morning]`): the quickest look at any shop movie.
 - `tools/rml up R --movie order-deadline-missed --pace turbo --mods rebalance,deal_log …`, wait `> 10300`,
   `tools/rml test R tests/lua/world_orders.lua` — order slots, the morning event at retail's countdown frames, reminder

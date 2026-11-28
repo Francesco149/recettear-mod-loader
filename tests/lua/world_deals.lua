@@ -34,10 +34,10 @@ check('points / level consistent on every event', pts_ok)
 check('combo() readable', mod.game.customers.combo() ~= nil)
 
 -- the mod on top
-check('deal line of the last decision', R.last_line == 'Deal  |  Reputation +1  |  EXP +10', R.last_line)
-check('deal line: near pin with combo', R.deal_line(n) == 'Near pin!  |  Reputation +2  |  EXP +17 (combo 1: +2)', R.deal_line(n))
-check('deal line: third offer over budget', R.deal_line(D[10]) == 'More than they can pay  |  Reputation -1 (third offer)  |  out of patience', R.deal_line(D[10]))
-check('deal line: counter that loses a combo', R.deal_line(D[2]) == 'They haggle  |  combo 1 lost', R.deal_line(D[2]))
+check('deal line of the last decision', R.last_line == 'Deal: Reputation +1, EXP +10', R.last_line)
+check('deal line: near pin with combo', R.deal_line(n) == 'Near pin!: Reputation +2, EXP +17, Combo x1', R.deal_line(n))
+check('deal line: third offer over budget', R.deal_line(D[10]) == 'More than they can pay: Reputation -1 (third offer), Out of patience', R.deal_line(D[10]))
+check('deal line: counter that loses a combo', R.deal_line(D[2]) == 'They haggle: Combo x1 lost', R.deal_line(D[2]))
 local h15, h14 = R.history(15), R.history(14)
 check('history: Old Man paid 126 % once', h15 and h15.sold == 1 and h15.best == 126 and h15.last == 126, h15 and h15.best)
 check('history: Man sold to you at 60 %', h14 and h14.bought == 1 and h14.low == 60, h14 and h14.low)
@@ -53,13 +53,15 @@ check('ledger row carries the history', found)
 local n0 = #ui.toasts()
 ui.toast('one', { id = 'x', ticks = 5 }); ui.toast('two', { id = 'x', ticks = 5 }); ui.toast('three', { ticks = 5 })
 check('toast: same id replaces, another stacks', #ui.toasts() == n0 + 2, #ui.toasts())
+local tp = ui.toast({ 'head', { 'detail', ui.STYLE.menu } }, { ticks = 5, gap = 10 })
+check('toast: parts keep their own style', #tp.parts == 2 and tp.parts[2].style == ui.STYLE.menu and tp.text == 'head  detail', tp.text)
 local left = 40
 mod.on_tick(function()
   if left <= 0 then return end
   left = left - 1
   if left == 0 then
     local live = 0
-    for _, t in ipairs(ui.toasts()) do if t.text == 'two' or t.text == 'three' then live = live + 1 end end
+    for _, t in ipairs(ui.toasts()) do if t.text == 'two' or t.text == 'three' or t.text == 'head  detail' then live = live + 1 end end
     check('toasts expire by themselves', live == 0, live)
     TEST.done = true
   end

@@ -570,13 +570,15 @@ function N.on_draw(fn, where)
 end
 
 -- ── toasts (API 1.13): short lines over the house HUD that fade by themselves (a deal's result, a reminder) ──
--- toast(text [, { ticks = 210, x = 320, y = 96, style = STYLE.toast, id }]) → the toast.  Painted labels, centred on
--- x, newest at y and older ones pushed up by their height; a toast with the `id` of a live one replaces it.  Drawn
--- in on_draw's passes (shop / counter / haggle, and the town map), one step per drawn game frame; render only.
+-- toast(text | parts [, { ticks = 210, x = 320, y = 96, style = STYLE.toast, id, gap = 14 }]) → the toast.  Painted
+-- labels, centred on x, newest at y and older ones pushed up; a toast with the `id` of a live one replaces it.
+-- parts = { "text" | { text, style }, … }: several labels on one line, each in its own style, `gap` pixels apart
+-- (a headline and its numbers in different colours, with no separator characters).  Drawn in on_draw's passes
+-- (shop / counter / haggle, and the town map), one step per drawn game frame; render only.
 N.STYLE.toast = { face = 'Comic Sans MS', px = 16, weight = 900, top = 0xffffff, bottom = 0xc9d4ff, edge_rgb = 0x14151c, edge = 2, shadow = 2, fat = 1 }
 local toasts, toast_installed = {}, false
 local function toast_draw()
-  local y
+  local y, below
   for i = #toasts, 1, -1 do
     local t = toasts[i]
     t.age = t.age + 1
@@ -584,16 +586,40 @@ local function toast_draw()
     else
       local a = math.min(1, t.age / 8, (t.ticks - t.age) / 20)
       local argb = bit.bor(bit.lshift(math.floor(a * 255 + 0.5), 24), 0xffffff)
-      local l = N.label(t.text, t.style)
-      y = y and y - (l and l.h or 20) or t.y
-      if l then N.draw_label(l, t.x, y, argb) else N.text(t.x, y - 8, t.text, 0xff7f7f7f, 1, 'c') end
+      local ls, w, h = {}, 0, 0
+      for k, p in ipairs(t.parts) do
+        local l = N.label(p.text, p.style)
+        if l then ls[#ls + 1] = l; w = w + l.w; if l.h > h then h = l.h end end
+      end
+      if #ls ~= #t.parts then                       -- no device yet: plain glyph text
+        y = y and y - 20 or t.y
+        N.text(t.x, y - 8, t.text, 0xff7f7f7f, 1, 'c')
+        below = 20
+      else
+        w = w + t.gap * (#ls - 1)
+        y = y and y - math.floor((h + below) / 2) + 4 or t.y     -- rows overlap by their shadow margins
+        local x = t.x - w / 2
+        for _, l in ipairs(ls) do N.draw_label(l, x + l.w / 2, y, argb); x = x + l.w + t.gap end
+        below = h
+      end
     end
   end
 end
 function N.toast(text, o)
   o = o or {}
-  local t = { text = tostring(text), ticks = o.ticks or 210, x = o.x or 320, y = o.y or 96, style = o.style or N.STYLE.toast,
-              id = o.id, age = 0 }
+  local style = o.style or N.STYLE.toast
+  local parts, plain = {}, {}
+  if type(text) == 'table' then
+    for _, p in ipairs(text) do
+      if type(p) == 'table' then parts[#parts + 1] = { text = tostring(p.text or p[1]), style = p.style or p[2] or style }
+      else parts[#parts + 1] = { text = tostring(p), style = style } end
+      plain[#plain + 1] = parts[#parts].text
+    end
+  else
+    parts[1] = { text = tostring(text), style = style }; plain[1] = parts[1].text
+  end
+  local t = { text = table.concat(plain, '  '), parts = parts, ticks = o.ticks or 210, x = o.x or 320, y = o.y or 96,
+              gap = o.gap or 14, id = o.id, age = 0 }
   if t.id ~= nil then
     for i = #toasts, 1, -1 do if toasts[i].id == t.id then table.remove(toasts, i) end end
   end

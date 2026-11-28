@@ -36,6 +36,14 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.1 (2026-11-28) — owner: " | " between the parts of the deal line doesn't look nice
+
+- `mod.ui.native.toast` takes parts ({text, style}, …): several painted labels on one line, `gap` apart, each in its
+  own style. The mod's deal result = a headline (Just price! gold 24 px / Near pin! / Deal / They haggle / No deal /
+  More than they can pay) over a row of chips: Reputation pink (blue when lost), EXP yellow, Combo orange, notes grey.
+  `R.deal_parts(e)`; `R.deal_line(e)` = the plain text ("Near pin!: Reputation +2, EXP +17, Combo x1").
+- Gate: world_deals.lua 21. Looked at under wine (three cases); the Windows faces are the owner's look.
+
 ## S14 result (2026-11-28) — rebalance + QoL, core API round 2
 
 Built (API 1.13; MOD-FORMAT rows, ENGINE-MAP "Deals, orders, time (S14)", openrecet
