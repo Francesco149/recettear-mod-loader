@@ -50,6 +50,7 @@ static void build(lua_State *L, const char *id) {
     mem_push_lua(L); sym_push_lua(L); hooks_push_table(L);
     lua_pushcfunction(L, l_log); lua_pushcfunction(L, l_cfg_get); lua_pushcfunction(L, l_cfg_set);
     lua_newtable(L); interp_push_lua(L);   // extras: the gfx interp functions (camera: interp_view)
+    store_push_module(L); lua_setfield(L, -2, "store");   // + the mod.store module (save: the run identity)
     if (lua_pcall(L, 7, 1, 0) != 0) { ml_log("[game] binding %s failed: %s", id, lua_tostring(L, -1)); lua_pop(L, 1); lua_newtable(L); }
 }
 static void inst_title(lua_State *L) { build(L, "title"); }

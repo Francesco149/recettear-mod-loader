@@ -43,8 +43,16 @@ function B.title(mem, sym)
 end
 
 -- ── mod.game.save ── save.dat arena 0x56e5770 + the live working banks [port / probe]
-function B.save(mem, sym)
+-- 1.14: the run (which game this is: mod.store's identity), the save pickers' first cursor, the overwrite box.
+-- Retail (openrecet probes/mod-loader-s15-save-pickers.md): the pause Save page's cursor starts on the header's
+-- last-used slot 0x56e578c (init 0x480614 at press animation 15 on a type-3 entry: cursor 0x74b2834[0x74b288c], top row
+-- 0x74b2820[..] = cursor − 2, ≥ 0) — after New Game / New Game + / Survival that is another game's slot; the story
+-- ending's picker (0x4808e2 from 0x49db8a, scene 7) keeps whatever cursor it finds (slot 001 in both probes); A on an
+-- occupied slot asks "Overwriting file. Are you sure?" (0x434def(text, 1, 0) in the nav 0x47f5bc) whatever game it holds.
+function B.save(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local S = {}
+  local store = extras and extras.store
+  local CUR, TOP, PAGE, PRESS, ENT, SEL = 0x74b2834, 0x74b2820, 0x74b288c, 0x74b2870, 0x74b2844, 0x74b2878
   S.ARENA, S.HEADER, S.STRIDE, S.BANKS = SAVE_ARENA, SAVE_HEADER, STRIDE, 100
   S.CHECKSUM = 0xb7f1                -- dword index; sum of dwords [0, 0xb7f0) (tools/craft_survival_save.py)
   function S.finished() return (mem.read_u16(SAVE_ARENA + 0x18) or 0) ~= 0 end   -- header +0x18
@@ -63,6 +71,82 @@ function B.save(mem, sym)
     for i = 0, 99 do if (mem.read_i32(S.bank_va(i) + 8) or 0) > 0 then t[#t + 1] = i end end
     return t
   end
+  function S.last_slot() return mem.read_i32(SAVE_ARENA + 0x1c) end   -- header 0x56e578c: the pickers' first cursor
+  function S.free(from)             -- the first empty save slot at or after `from` (default 0), nil if none
+    for i = from or 0, 99 do if (mem.read_i32(S.bank_va(i) + 8) or 0) == 0 then return i end end
+    return nil
+  end
+  -- the run: { id, start = 'new' | 'ng_plus' | 'survival' | 'continue' | 'unknown', slot (last loaded / saved, nil
+  -- before its first save), slots (every slot it was loaded from or saved into this session) }; nil at the title
+  function S.run() return store and store.run() or nil end
+  function S.slot_run(i) return store and store.slot_run(i) or nil end       -- the run id kept beside slot i
+  function S.same_run(i) return store and store.same_run(i) or false end     -- slot i holds this game
+  function S.cursor()               -- the save picker's cursor (pause Save page / the ending's picker)
+    return mem.read_i32(CUR + 4 * (mem.read_i32(PAGE) or 0))
+  end
+  function S.set_cursor(i)          -- move it (and its top row, as retail's init does)
+    if type(i) ~= 'number' or i < 0 or i >= 100 then return false end
+    local p = mem.read_i32(PAGE) or 0
+    mem.write_i32(CUR + 4 * p, i)
+    mem.write_i32(TOP + 4 * p, math.max(0, math.min(97, i - 2)))
+    return true
+  end
+  -- on_picker(fn(e)): a save picker opened; e = { where = 'pause' | 'ending', cursor = retail's, run = run() };
+  -- return a slot number to start there.  on_overwrite(fn(e)): retail is about to ask "Overwriting file. Are you
+  -- sure?"; e = { slot, bank = bank(slot), same_run, where, run }; return { text = 'line 1\nline 2', no = true }
+  -- (text: up to 2 lines, ASCII; no = the cursor starts on No).  The first handler (in load order) that answers wins.
+  local pickers, overwrites, hooked = {}, {}, false
+  local TEXT = ffi.new('char[256]')                -- the box's text while ours is up (retail copies it at the call)
+  local function ask(list, e)
+    for _, fn in ipairs(list) do
+      local ok, r = pcall(fn, e)
+      if not ok then log('[save] handler error: ' .. tostring(r))
+      elseif r ~= nil then return r end
+    end
+  end
+  local function where() return mem.read_i32(0x438b1c0) == 7 and 'ending' or 'pause' end
+  local function picked(w)
+    if #pickers == 0 then return end
+    local c = S.cursor()
+    local r = ask(pickers, { where = w, cursor = c, run = S.run() })
+    if type(r) == 'number' and r ~= c and S.set_cursor(r) then
+      log(('[save] %s picker: cursor %d → %d'):format(w, c, r))
+    end
+  end
+  local function install()
+    if hooked or not hook then return end
+    hooked = true
+    local n = 0
+    for _, site in ipairs(hook.calls_to(0x480614)) do          -- the pause nav; its per-type init runs at press 15
+      if hook.callsite(site, { post = function()
+        if mem.read_i32(PRESS) == 15 and mem.read_i32(ENT + 4 * (mem.read_i32(SEL) or 0)) == 3 then picked('pause') end
+      end }) then n = n + 1 end
+    end
+    for _, site in ipairs(hook.calls_to(0x4808e2)) do          -- the ending's "Save the game?" Yes
+      if hook.callsite(site, { post = function() picked('ending') end }) then n = n + 1 end
+    end
+    for _, site in ipairs(hook.calls_to(0x434def)) do          -- Yes / No box openers inside the picker nav
+      if site >= 0x47f5bc and site < 0x47f5bc + 1171 and hook.callsite(site, { pre = function(c)
+        if #overwrites == 0 then return end
+        local txt = mem.read_cstr(mem.read_u32(c.esp) or 0, 64) or ''
+        if txt:sub(1, 16) ~= 'Overwriting file' then return end
+        local slot = S.cursor()
+        local r = ask(overwrites, { slot = slot, bank = S.bank(slot), same_run = S.same_run(slot), where = where(),
+                                     run = S.run() })
+        if type(r) ~= 'table' then return end
+        if type(r.text) == 'string' and r.text ~= '' then
+          local t = r.text:gsub('\n', '<BR>'):sub(1, 250)
+          ffi.copy(TEXT, t)
+          mem.write_u32(c.esp, tonumber(ffi.cast('uintptr_t', TEXT)))
+        end
+        if r.no then mem.write_i32(c.esp + 8, 1) end
+        log(('[save] overwrite box on slot %d: %s%s'):format(slot, r.text or '(retail text)', r.no and ', starts on No' or ''))
+      end }) then n = n + 1 end
+    end
+    log(('[save] picker hooks: %d call sites'):format(n))
+  end
+  function S.on_picker(fn) assert(type(fn) == 'function', 'on_picker(fn)'); pickers[#pickers + 1] = fn; install() end
+  function S.on_overwrite(fn) assert(type(fn) == 'function', 'on_overwrite(fn)'); overwrites[#overwrites + 1] = fn; install() end
   function S.checksum(i)            -- (stored, computed) for save.dat bank i
     local b = S.bank_va(i)
     local s = 0

@@ -25,6 +25,17 @@ local live = {}            -- mod id → table
 local backups = {}         -- retail's backup index → deep copy of `live`
 local listeners = {}       -- { id, fn }
 local info = { slot = nil, stale = false, reason = 'boot', loads = 0, saves = 0 }
+-- the run (API 1.14): which game this is.  Minted when a game starts (New Game, New Game +, Survival), read back from
+-- the slot's file on Continue (a slot without a valid file gets a fresh id), written into every file a save makes.
+-- slots = the save slots this run was loaded from or saved into this session.  nil at the title.
+local run = nil
+local seq = 0
+local peek = {}            -- slot → { sum, run } (slot_run cache, keyed by the bank checksum)
+local function mint()
+  seq = seq + 1
+  return ('%x-%x-%d'):format(os.time(), math.floor(os.clock() * 1000) % 0x100000, seq)
+end
+local START = { [1] = 'continue', [4] = 'ng_plus', [6] = 'survival' }   -- title codes (0x9643358) that reach the load
 
 -- ── values: nil / boolean / number / string / tables of those (string or integer keys) ──
 local function copy(v, depth)
@@ -145,7 +156,7 @@ end
 
 local function write(slot)
   local f0 = io.open(path(slot), 'rb')
-  if all_empty() and not f0 then return end        -- nothing to say and no older file to replace
+  if all_empty() and not f0 and not run then return end   -- nothing to say and no older file to replace
   if f0 then f0:close() end
   mkdir(DIR)
   local mods = {}
@@ -153,15 +164,16 @@ local function write(slot)
   local f, err = io.open(path(slot), 'wb')
   if not f then log('[store] cannot write ' .. path(slot) .. ': ' .. tostring(err)); return end
   f:write('-- Recettear Mod Loader: mod data for save slot ', tostring(slot), ' (kept beside save.dat; the save itself is vanilla)\n')
-  f:write(S.encode({ format = 1, slot = slot, checksum = bank_sum(slot), mods = mods }), '\n')
+  f:write(S.encode({ format = 1, slot = slot, checksum = bank_sum(slot), run = run and run.id, mods = mods }), '\n')
   f:close()
   info.slot, info.stale, info.saves = slot, false, info.saves + 1
+  peek[slot] = nil
 end
 local function read(slot)
   for id in pairs(live) do live[id] = {} end
   info.slot, info.stale, info.loads = slot, false, info.loads + 1
   local f = io.open(path(slot), 'rb')
-  if not f then return end
+  if not f then return nil end
   local text = f:read('*a')
   f:close()
   local t, err = S.decode((text:gsub('^%-%-[^\n]*\n', '')))
@@ -177,6 +189,40 @@ local function read(slot)
     return
   end
   for id, v in pairs(t.mods) do if type(v) == 'table' then live[id] = v end end
+  return type(t.run) == 'string' and t.run or nil
+end
+
+-- ── the run (API 1.14; mod.game.save reads it) ──
+local function run_copy()
+  if not run then return nil end
+  local sl = {}
+  for k in pairs(run.slots) do sl[#sl + 1] = k end
+  table.sort(sl)
+  return { id = run.id, start = run.start, slot = run.slot, slots = sl }
+end
+function S.run() return run_copy() end
+-- the run id kept beside save slot `slot` (nil: no file, unreadable, or the bank was saved over without it)
+function S.slot_run(slot)
+  if type(slot) ~= 'number' or slot < 0 or slot >= 100 then return nil end
+  local sum = bank_sum(slot)
+  local c = peek[slot]
+  if c and c.sum == sum then return c.run end
+  local id
+  local f = io.open(path(slot), 'rb')
+  if f then
+    local t = S.decode((f:read('*a'):gsub('^%-%-[^\n]*\n', '')))
+    f:close()
+    if type(t) == 'table' and t.checksum == sum and type(t.run) == 'string' then id = t.run end
+  end
+  peek[slot] = { sum = sum, run = id }
+  return id
+end
+-- slot `slot` holds this game: this session loaded it or saved into it, or its file names this run
+function S.same_run(slot)
+  if not run then return false end
+  if run.slots[slot] then return true end
+  local id = S.slot_run(slot)
+  return id ~= nil and id == run.id
 end
 
 -- ── per-mod view ──
@@ -224,11 +270,28 @@ function S.install()
   local function pre(name) return function(c) arg[name] = mem.read_i32(c.esp) end end
   sites(0x4905a8, { pre = pre('save'), post = guarded('save', function()
     local slot = arg.save
-    if slot and slot >= 0 and slot < 100 then write(slot) end
+    if slot and slot >= 0 and slot < 100 then
+      if not run then run = { id = mint(), start = 'unknown', slots = {} } end
+      write(slot)
+      run.slot, run.slots[slot] = slot, true
+    end
   end) })
-  sites(0x490259, { pre = pre('load'), post = guarded('load', function()
+  sites(0x490259, { pre = function(c)
+    arg.load = mem.read_i32(c.esp)
+    arg.code = mem.read_i32(0x9643358 + 4 * (mem.read_i32(0x9643540) or 0))
+  end, post = guarded('load', function()
     local slot = arg.load
-    if slot and slot >= 0 and slot < 100 then read(slot); fire('load') end
+    if slot and slot >= 0 and slot < 100 then
+      local file_run = read(slot)
+      local start = START[arg.code] or 'continue'
+      if start == 'continue' then
+        run = { id = file_run or mint(), start = start, slot = slot, slots = { [slot] = true } }
+      else          -- New Game + / Survival: a new game that starts from the source save's bank (and its mod data)
+        run = { id = mint(), start = start, slot = nil, slots = {} }
+      end
+      log(('[store] run %s (%s, slot %s)'):format(run.id, run.start, tostring(run.slot)))
+      fire('load')
+    end
   end) })
   sites(0x47f172, { pre = pre('bstore'), post = guarded('backup', function() backups[arg.bstore or 0] = copy(live) end) })
   sites(0x47f1a0, { pre = pre('brestore'), post = guarded('restore', function()
@@ -239,6 +302,7 @@ function S.install()
   end) })
   sites(0x4902aa, { post = guarded('clear', function()
     for slot = 0, 99 do os.remove(path(slot)) end
+    peek = {}
     log('[store] Clear Save Data: mod data removed')
   end) })
   local prev = -1
@@ -248,7 +312,11 @@ function S.install()
       for id in pairs(live) do live[id] = {} end
       backups = {}
       info.slot, info.stale = nil, false
+      run = nil
       fire('new')
+    elseif scene ~= 0 and prev == 0 and not run then   -- left the title without a load: a New Game
+      run = { id = mint(), start = 'new', slots = {} }
+      log(('[store] run %s (new)'):format(run.id))
     end
     prev = scene
   end)

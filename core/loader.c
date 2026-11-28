@@ -190,6 +190,7 @@ static void bring_up(void) {
            edition_packaging());
     if (!config_get_bool("enabled", 1)) { ml_log("[loader] enabled=0 — pure passthrough"); return; }
     if (lh_init() != 0) ml_log("[loader] Lua host down — Lua mods skipped, native still load");
+    else exec_defer_fn(lh_core_services);   // mod.store from the first safepoint, mods or not
     int nn = 0, nl = 0;
     scan_mods(&nn, &nl);
     if (known) sym_verify();              // code hashes BEFORE any hook patches code (invariant 11)

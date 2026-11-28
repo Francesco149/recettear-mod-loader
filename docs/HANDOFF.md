@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-28, S14 done)
+## Where we are (2026-11-28, S15 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -27,7 +27,9 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Rebalance round 2 (S14, API 1.13): `mod.game.customers.on_deal / combo`, `mod.game.orders`, `mod.game.time`
   (`core/lua/world.lua`), `mod.ui.native.toast`, `on_draw(fn, "map")`; [M] `rebalance` 0.2.0 (+ deal history, deal
   result line, trip time on the map, order reminders). Tests: TESTING "Commands (S14)".
-- Mod API 1.13 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- Save protection (S15, API 1.14): `mod.game.save` run identity (`run / slot_run / same_run`), `on_picker`,
+  `on_overwrite`, `free / last_slot / cursor`; [M] `rebalance` Save Protection row. Tests: TESTING "Commands (S15)".
+- Mod API 1.14 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -44,17 +46,15 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 ## Next: S9 (HD textures), after the S12 leftovers
 
 - **Rebalance + QoL** ([M] `docs/mods/rebalance.md`, progress table in [M] `mods/rebalance/README.md`; owner rule: what
-  it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 done (SESSIONS "S13 result",
-  "S14 result"). Next, in the draft's build order:
-  1. 4.12 save protection: `mod.game.save` additions (the slot a run came from `0x56e578c`, first free slot, a
-     cancellable post on the save call `0x4905a8`) — leads in SESSIONS "S14 result"; scenario `ending-week5-paid`.
-  2. The rest of Classic+: 1.5 over-budget hint (the dial + `customers.budget`; `on_deal` already says
+  it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 + 4.12 done (SESSIONS "S13
+  result", "S14 result", "S15 result"). Next, in the draft's build order:
+  1. The rest of Classic+: 1.5 over-budget hint (the dial + `customers.budget`; `on_deal` already says
      `over_budget`), 1.9 news away from the shop, 1.10 numbers on items, 1.4 tutorial lines (`mod.text`), 4.2 / 4.3.
-  3. Rebalanced: 2.1 combo (every write of `0x730b5c4` is listed in openrecet's S14 probe file: state 8 / 40 / 17
+  2. Rebalanced: 2.1 combo (every write of `0x730b5c4` is listed in openrecet's S14 probe file: state 8 / 40 / 17
      arms, the master's state 11, `0x4606fc`), 2.2 late orders, 3.3 scene skip, 4.1 companions.
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]
   address of freed bmp/item_win.tga / data_win.tga … reused` on Windows — the cause was the stale texture → path map).
-- Not released: `rebalance` 0.2.0 needs a loader release carrying API 1.13 (owner's call: loader 0.2.0 + the mod's tag).
+- Not released: `rebalance` 0.2.0 needs a loader release carrying API 1.14 (owner's call: loader 0.2.0 + the mod's tag).
 
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
   with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/RECIPE.md` (the recipe for the next one) + `showcase.py`

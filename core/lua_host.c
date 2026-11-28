@@ -198,7 +198,8 @@ extern const char rml_lua_store[];
 // mod.store — core/lua/store.lua, built once (one live table per mod, one set of hooks); each mod gets its view
 static int g_store_ref = LUA_NOREF;
 static int l_mkdir(lua_State *L) { lua_pushboolean(L, CreateDirectoryA(luaL_checkstring(L, 1), NULL) != 0); return 1; }
-static void push_store_view(lua_State *L, const char *id) {
+// the shared module table (built + hooks installed on first use); also handed to mod.game.save (its run identity)
+void store_push_module(lua_State *L) {
     if (g_store_ref == LUA_NOREF) {
         if (luaL_loadbuffer(L, rml_lua_store, strlen(rml_lua_store), "=store.lua") != 0) {
             ml_log("[store] store.lua failed to load: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return;
@@ -214,6 +215,12 @@ static void push_store_view(lua_State *L, const char *id) {
         g_store_ref = luaL_ref(L, LUA_REGISTRYINDEX);
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, g_store_ref);
+}
+// built at the first safepoint even with no mod installed: mod.game.save's run identity needs every load / save seen
+void lh_core_services(void) { if (g_L) { store_push_module(g_L); lua_pop(g_L, 1); } }
+static void push_store_view(lua_State *L, const char *id) {
+    store_push_module(L);
+    if (lua_isnil(L, -1)) return;
     lua_getfield(L, -1, "view");
     lua_pushstring(L, id);
     if (lua_pcall(L, 1, 1, 0) != 0) { ml_log("[store] view failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); }

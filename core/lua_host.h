@@ -26,6 +26,11 @@ struct lua_State;
 // Push a fresh sandbox env (globals fall through to _G) whose `mod` is a per-mod table for `name`.
 // Used by lh_run_mod and the dev server's persistent env.
 void lh_push_env(struct lua_State *L, const char *name, const char *dir);
+// Push the shared mod.store module table (core/lua/store.lua; nil if it failed to build).  mod.game.save reads the
+// run identity from it.
+void store_push_module(struct lua_State *L);
+// Core Lua services that follow retail from boot (mod.store), deferred to the first safepoint like mod inits.
+void lh_core_services(void);
 // The dev server's helper chunk (dev.repr, ...), run once in its env.
 const char *lh_dev_lua(void);
 

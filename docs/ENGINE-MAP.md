@@ -238,3 +238,17 @@ Facts + measurements: openrecet `probes/mod-loader-s14-deals-orders-time.md`.
   order, 3 / 4 order pickup on time / late), order kind, qty, days}, count `0x730ac98`; visit p serves
   `queue[0x730b1a8[p]]`; `0x730b528` = visits started. An order due today lives only here from the opening on.
 
+## Save pickers (S15)
+
+Facts + measurements: openrecet `probes/mod-loader-s15-save-pickers.md`.
+
+- **Pause Save page** [probe, newgame-plus]: the nav `0x480614` runs the per-type init at press animation 15; type 3
+  sets cursor `0x74b2834[0x74b288c]` = header `0x56e578c` (the last slot loaded / saved, persisted in save.dat) and
+  top row `0x74b2820[..]` = cursor − 2 (≥ 0). After New Game + it is the source save. `on_picker` = a post on that call.
+- **Ending picker** [probe, ending-week5-paid]: scene 7 `0x49db8a` → Yes → `0x4808e2` (one site) opens the same
+  picker without setting the cursor (it read 0 = file 001); the nav `0x47f5bc` is shared.
+- **Overwrite box** [probe]: `0x434def(text, cancellable, cursor)` (cursor 0 Yes / 1 No → `0x438ac24`; text split at
+  `<BR>`, rows of 256 at `0x438af3c`, copied at the call); the picker's A on an occupied bank (`+8` ≠ 0) opens it.
+- **Mode 3** (`0x41ee24`, its "save clear data" writes bank `0x438b1e0` = 0) is dead in retail (openrecet engine-quirks
+  §170): no hook.
+

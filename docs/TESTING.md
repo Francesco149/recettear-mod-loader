@@ -204,3 +204,17 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - `rml down` takes ONE run name. In zsh an unquoted `$C` holding several `--cfg` words is one word: put the gate
   commands in a bash script.
 
+
+## Commands (S15)
+
+- `tools/rml up R --movie newgame-plus --cut 1135 --pace turbo`, `tools/rml wait R 'mod.lockstep.frame() > 1140'`,
+  `tools/rml test R tests/lua/save.lua --timeout 400` — `mod.game.save` 1.14 after a New Game +: the run, `free`,
+  `on_picker` on the pause Save page (001 → 007), `on_overwrite` (our two lines on 006, cursor on No; this game's own
+  file = retail's box), a save names the run, Exit → no run → Continue 007 = the same run (20 checks). No mods: the
+  test registers its own handlers (a mod loaded with handlers answers first).
+- `tools/rml up R --movie ending-week5-paid --cut 54000 --pace turbo`, wait `> 54010` (`--timeout 3000`: the slowest
+  replay here), `tools/rml test R tests/lua/save_ending.lua` — the ending's "Save the game?" → picker: `on_picker`
+  where = ending, the Endless save lands where the handler said, file 001 stays empty.
+- Picker cursors / the box are player-facing state: a movie that saves a NEW game (newgame-plus) replays differently
+  with the rebalance mod's Save Protection on (its presses start from another file) — det it with
+  `--modcfg rebalance.save_protection=false`.

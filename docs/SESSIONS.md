@@ -28,6 +28,7 @@ the showcase screenshots exist (S12).
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
 | S13 ✅ | Rebalance + QoL: core API round 1 | [L] `mod.config` presets + generated Options page + per-save scope, `mod.store` (per-save data following retail's save / load / backup calls), pause-menu pages (one entry in retail's list), `mod.ui.native.on_draw`, customers `slot / reputation / budget / roster`; [M] **rebalance** 0.1.0: settings page with presets, 1.1 customer ledger, 1.6 buy / sell banner | `tests/lua/store.lua`, `tests/lua/rebalance.lua`; `rml det day2-shop --mods rebalance` |
 | S14 ✅ | Rebalance + QoL: core API round 2 (the rest of Classic+'s information rows) | [L] `mod.game.customers.on_deal` / `combo`, `mod.game.orders` (slots, `on_morning`), `mod.game.time` (period, owed stop, `cost(dest)`), `mod.ui.native.toast`, `on_draw(fn, "map")`; [M] **rebalance** 0.2.0: 1.2 deal history, 1.3 deal result line, 1.7 trip time on the town map, 1.8 order reminders | `tests/lua/world_deals.lua`, `world_orders.lua`, `world_time.lua`; `rml det` day2-shop / shop-session-week3 / town-rounds-week3 `--mods rebalance` |
+| S15 ✅ | Rebalance + QoL: save protection (4.12) | [L] `mod.game.save` 1.14: the run (id kept beside each save in its mod.store file), `last_slot / free / cursor / set_cursor`, `on_picker` (pause Save page, ending picker), `on_overwrite` (retail's box: text + default); mod.store built at the first safepoint with no mod installed; [M] **rebalance**: Save Protection row | `tests/lua/save.lua` (newgame-plus), `save_ending.lua` (ending-week5-paid), `rebalance.lua`, `store.lua`; `rml det day2-shop --mods rebalance` |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -35,6 +36,27 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S15 result (2026-11-28) — save protection (4.12)
+
+- **Retail** (openrecet `probes/mod-loader-s15-save-pickers.md`): the pause Save page starts on header `0x56e578c` = the
+  last slot loaded / saved (persisted in save.dat), so after New Game / New Game + / Survival it sits on another game's
+  file (NG+ probe: 001, the source save); the ending's picker (`0x4808e2`) keeps the cursor it finds (001 in both
+  ending probes); the "Overwriting file" box is the same for every occupied file. The S14 lead "the ending writes save
+  slot 0" is the dead mode-3 staff roll (`0x41ee24`, quirk §170): nothing to fix there.
+- [L] `mod.game.save` 1.14 (MOD-FORMAT row, ENGINE-MAP "Save pickers (S15)"): `run()` {id, start, slot, slots} — minted
+  at New Game / NG+ / Survival, read back on Continue from the slot's mod.store file (which now always carries `run`);
+  `slot_run / same_run`; `on_picker(fn(e))` → a slot; `on_overwrite(fn(e))` → {text, no} (the text pointer and cursor
+  argument of `0x434def` swapped at the call). mod.store is now built at the first safepoint even with no mod
+  (`lh_core_services`): before, a no-mod run built it late and missed the boot-time Continue.
+- [M] rebalance row `save_protection` (Classic+ on): pause → this game's file, else the first empty one; ending → the
+  first empty file (the pre-ending save stays); another game's file → "File 006 holds another game (Day 2).<BR>Overwrite
+  it?" on No; this game's file → retail's box. Looked at: the box at 640×480 (wine).
+- Gates: save.lua 20, save_ending.lua 7, rebalance.lua 32, store.lua 35; `det day2-shop --mods rebalance --end-at 4300`
+  IDENTICAL. A movie that saves a new game replays differently with the row on (its presses start from another file):
+  det those with `--modcfg rebalance.save_protection=false` (TESTING "Commands (S15)").
+- Open: the box text is English-only (other editions: the hook checks the text starts with "Overwriting file", so it
+  just stays retail's); a survival run's end-of-run save was not looked at.
 
 ## S14.6 (2026-11-28) — owner: "Louie due today" still not shown; the ledger's "Paid you … | …" line is ugly
 
