@@ -234,4 +234,7 @@ Facts + measurements: openrecet `probes/mod-loader-s14-deals-orders-time.md`.
   qty}; kind name `0x6a5db98 + 76·kind + 32`; the morning countdown `0x45e67e` has one call site (post = on_morning).
 - **Time** [probe, town-rounds-week3, dungeon0-wipe]: period `Bd 0xb0fc`, owed stop `Bd 0xb382`; map cursor
   `0x9643684`, destination states `0x9643588[7]`, closed flags `0x964362c[7]`; map render `0x49e3a3` (on_draw "map").
+- **Visit queue** [probe, order-return-sale]: records `0x730aca0 + 24·i` {customer, roster slot, kind (0 plain, 2 new
+  order, 3 / 4 order pickup on time / late), order kind, qty, days}, count `0x730ac98`; visit p serves
+  `queue[0x730b1a8[p]]`; `0x730b528` = visits started. An order due today lives only here from the opening on.
 

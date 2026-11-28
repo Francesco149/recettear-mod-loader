@@ -38,6 +38,7 @@ uint32_t wide_out_prims(void);   // after wide_remap: the primitive count of the
 // L / R anchored); clipped-away quads are left out
 typedef struct { const void *tex; const char *path; int kind; char act; float x0, y0, x1, y1; } wide_draw_t;
 int  wide_draws(const wide_draw_t **out);
+void wide_force(char side);            // 'L' / 'R' / 'C': every non-full quad drawn from now on takes this side; 0 = the table again
 void wide_reload_rules(void);          // re-read rml_hud.txt (or the built-in table)
 // after wide_remap: a pillarboxed full-screen picture is in this draw → clear these rects (x1 y1 x2 y2 ×2) first
 int  wide_take_clear(long rects[8]);

@@ -36,6 +36,19 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.5 (2026-11-28) — owner: the indicator shows an order 2 days out while one is due today; not in the corner
+
+- **Cause**: opening the store clears the due slot and moves the order into the session's visit queue, so the
+  indicator fell through to the next slot. `mod.game.orders.coming()` reads the queue's unserved pickups (probe on
+  `order-return-sale`: the indicator's text now goes In 2 days → Tomorrow → Today → "Coming in today" at the opening
+  f6454 → gone when the visit ends f8258). `customers.queue()` had `qty` / `days` swapped: fixed.
+- **Corner + anchoring**: `mod.screen.anchor(side)` / `mod.ui.native.anchored(side, fn)` (core/wide.c `wide_force`): a
+  mod's own quads take a HUD side. The indicator is a right-aligned list 6 px from the top-right corner at 640×480
+  and 854×480 fill (looked at both): the two soonest orders by name ("Today: Woman", "Tomorrow: Man"), then a small
+  "+1 more, Pause: Notebook". The Orders page lists queue pickups too ("Coming in today").
+- Gates: world_orders 12, rebalance 25, wide 6; `det market-buy-display --end-at 1640` 640×480 vs 854×480 fill
+  IDENTICAL; `det order-return-sale --mods rebalance --end-at 8400` (ledger + tracker off) IDENTICAL.
+
 ## S14.4 (2026-11-28) — owner: never saw an order reminder; wants a persistent indicator + a menu to check orders
 
 - **Cause: the reminders were gone.** S14.1's rewrite of the deal line replaced the file from the deal block to the

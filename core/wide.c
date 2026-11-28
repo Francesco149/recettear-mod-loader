@@ -24,6 +24,7 @@ enum { BG_AUTO, BG_PILLAR, BG_COVER, BG_STRETCH };
 static int   g_on;
 static float g_vw, g_h;      // retail's view (game px): view_w × game_h
 static float g_ox, g_sx;     // centre offset, full-width stretch
+static char  g_force;        // mod.screen.anchor: the side of every non-full quad drawn while set (0 = the table decides)
 static float g_hud = 1.0f;   // HUD anchors: fraction of the margin to move (hud= %)
 static int   g_clip = 1;     // clip centred 2D to the 4:3 column (clip2d=)
 static int   g_fullbg;       // full-width pictures: BG_* (fullbg=)
@@ -349,7 +350,8 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         g_covered = 1;
         g_covered_path = g_tex_path;
     }
-    if (act == A_CENTRE && !full && g_nrule) {
+    if (g_force && !full && act == A_CENTRE) act = g_force;   // a mod's own draws (mod.screen.anchor)
+    else if (act == A_CENTRE && !full && g_nrule) {
         const rule_t *r = match(lo * kx, ylo * ky, hi * kx, yhi * ky);
         if (r) act = r->side;
         if (act == A_ONCOVER && (!g_covered || (r->on[0] && !glob(r->on, g_covered_path)))) act = A_CENTRE;
@@ -519,3 +521,5 @@ void wide_frame(void) {
 }
 
 void wide_reload_rules(void) { load_rules(); g_rules_loaded = 1; }
+
+void wide_force(char side) { g_force = (side == A_LEFT || side == A_RIGHT || side == A_CENTRE) ? side : 0; }

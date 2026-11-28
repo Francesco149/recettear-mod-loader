@@ -569,6 +569,16 @@ function N.on_draw(fn, where)
   log(('[ui] on_draw: %d %s 2D site(s)'):format(n, where))
 end
 
+-- anchored(side, fn, ...) (API 1.13): run fn with every quad it draws anchored to the "L" / "R" screen edge in
+-- widescreen, as retail's own HUD pieces are (virtual coordinates stay 640×480: x 630 is 10 px from the right edge at
+-- any aspect).  The side is put back whatever fn does.
+function N.anchored(side, fn, ...)
+  assets.anchor(side)
+  local ok, err = pcall(fn, ...)
+  assets.anchor(nil)
+  if not ok then error(err, 0) end
+end
+
 -- ── toasts (API 1.13): short lines over the house HUD that fade by themselves (a deal's result, a reminder) ──
 -- toast(text | parts [, { ticks = 210, x = 320, y = 96, style = STYLE.toast, id, gap = 14 }]) → the toast.  Painted
 -- labels, centred on x, newest at y and older ones pushed up; a toast with the `id` of a live one replaces it.

@@ -242,12 +242,12 @@ function B.customers(mem, sym, hook, log)
   -- 2 counter (±5 %), 0 reject (0x460672 reads globals only)
   function C.grade() return ffi.cast(FN_I_V, 0x460672)() end
   function C.served() return mem.read_i32(0x730b528) end
-  function C.queue()               -- today's visits: {customer, orderee, kind, item, days, qty}
+  function C.queue()               -- today's visits: {customer, orderee, kind, item, qty, days}; kind 2 a new order, 3 / 4 an order's pickup (on time / late), item = the order kind
     local t = {}
     for i = 0, math.min(mem.read_i32(0x730ac98) or 0, 64) - 1 do
       local b = 0x730aca0 + i * 24
       t[#t + 1] = { customer = mem.read_i32(b), orderee = mem.read_i32(b + 4), kind = mem.read_i32(b + 8),
-                    item = mem.read_i32(b + 12), days = mem.read_i32(b + 16), qty = mem.read_i32(b + 20) }
+                    item = mem.read_i32(b + 12), qty = mem.read_i32(b + 16), days = mem.read_i32(b + 20) }   -- qty, then days (S14.5 probe)
     end
     return t
   end
@@ -373,6 +373,29 @@ function B.orders(mem, sym, hook, log)
   function O.due(within)           -- active orders with days <= within (default 0: today or late)
     local t = {}
     for _, o in ipairs(O.list()) do if o.days <= (within or 0) then t[#t + 1] = o end end
+    return t
+  end
+  -- coming(): order pickups in THIS store session that have not been served yet.  Opening the store moves every slot
+  -- with days <= 0 into the visit queue (0x730aca0, records {customer, roster slot, kind 3 on time / 4 late, order
+  -- kind, qty, days}) and clears the slot, so from then on the order is only here.  Visit p serves queue[order[p]]
+  -- (order 0x730b1a8); 0x730b528 = visits started.  → {customer, name, kind, kind_name, qty, days, late, now}
+  function O.coming()
+    local t = {}
+    if mem.read_i32(0x438cc08) ~= 4 or mem.read_i32(0x438b1c0) ~= 1 then return t end
+    local n, served = math.min(mem.read_i32(0x730ac98) or 0, 64), mem.read_i32(0x730b528) or 0
+    for p = math.max(served - 1, 0), n - 1 do
+      local qi = mem.read_i32(0x730b1a8 + 4 * p)
+      if qi and qi >= 0 and qi < n then
+        local b = 0x730aca0 + qi * 24
+        local k = mem.read_i32(b + 8)
+        if k == 3 or k == 4 then
+          local cust, kind = mem.read_i32(b), mem.read_i32(b + 12)
+          t[#t + 1] = { customer = cust, name = cust and cust >= 0 and cust < 50 and mem.read_cstr(0x6a5ea90 + cust * 0x2c670 + 4, 0x20) or nil,
+                        kind = kind, kind_name = kind and O.kind_name(kind) or nil, qty = mem.read_i32(b + 16),
+                        days = mem.read_i32(b + 20), late = k == 4, now = p == served - 1 }
+        end
+      end
+    end
     return t
   end
   -- on_morning(fn(orders, day)): once per new day, right after retail's countdown 0x45e67e (its call sites, post),

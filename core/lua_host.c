@@ -174,6 +174,7 @@ static int l_label(lua_State *L) {
 }
 // mod.ui.native — core/lua/ui.lua, built once (shared by every mod: one page registry, one set of hooks)
 extern const char rml_lua_ui[];
+static int l_anchor(lua_State *L);
 static int g_ui_ref = LUA_NOREF;
 static int l_ui_log(lua_State *L) { ml_log("%s", luaL_checkstring(L, 1)); return 0; }
 static void push_ui(lua_State *L) {
@@ -186,6 +187,7 @@ static void push_ui(lua_State *L) {
         lua_newtable(L);
         lua_pushcfunction(L, l_asset_slot); lua_setfield(L, -2, "slot");
         lua_pushcfunction(L, l_label); lua_setfield(L, -2, "label");
+        lua_pushcfunction(L, l_anchor); lua_setfield(L, -2, "anchor");
         lua_pushcfunction(L, l_frame);
         if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[ui] ui.lua failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return; }
         g_ui_ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -308,6 +310,14 @@ static int l_draws(lua_State *L) {
 }
 static int l_reload_hud(lua_State *L) { wide_reload_rules(); lua_pushboolean(L, wide_active()); return 1; }
 
+// mod.screen.anchor(side) — "L" / "R" / "C": the mod's own 2D draws from now on are anchored like a HUD piece of that
+// side in widescreen (pushed to the screen edge by hud= %); nil = retail's table decides again.  Always reset it.
+static int l_anchor(lua_State *L) {
+    const char *s = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    wide_force(s[0] ? (char)(s[0] & ~0x20) : 0);
+    return 0;
+}
+
 // mod.screen.lose_device() — test hook (d3d9 backend): the device reports lost until the game's own Reset runs.
 // mod.screen.resets() — Reset calls the shim has seen.
 static int l_lose(lua_State *L)   { if (!shim9_active()) { lua_pushnil(L); lua_pushstring(L, "backend d3d9 only"); return 2; }
@@ -355,6 +365,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_resets);          lua_setfield(L, -2, "resets");
     lua_pushcfunction(L, l_draws);           lua_setfield(L, -2, "draws");
     lua_pushcfunction(L, l_reload_hud);      lua_setfield(L, -2, "reload_hud");
+    lua_pushcfunction(L, l_anchor);          lua_setfield(L, -2, "anchor");
     lua_setfield(L, -2, "screen");
     lua_newtable(L);                                                          // mod.gfx (S5): live settings
     lua_pushcfunction(L, l_gfx_apply);       lua_setfield(L, -2, "apply");
