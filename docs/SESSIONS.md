@@ -36,6 +36,12 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.2 (2026-11-28) — owner: the trip line belongs top middle of the map, not on the bottom edge
+
+- [M] the line is drawn one row per sentence from (344, 60), an order due today on the row under it (pink): the
+  longest case ("A dungeon run from here takes 3 periods and ends the day" / "2 for the run, 1 for the stop you made" /
+  the order) clears the clock + gold HUD at 640×480 and 854×480 fill (looked at both). world_time.lua 12.
+
 ## S14.1 (2026-11-28) — owner: " | " between the parts of the deal line doesn't look nice
 
 - `mod.ui.native.toast` takes parts ({text, style}, …): several painted labels on one line, `gap` apart, each in its
@@ -72,7 +78,7 @@ Deviations / open:
   writes the working bank to SAVE SLOT `0x438b1e0` (= 0) whatever is there (`0x4905a8(v4)` in the credits function,
   all_ida.c:19095); the pause Save cursor starts on `0x56e578c` = the bank the run was loaded from (NG+ / Survival: the
   source save). Wants `mod.game.save` additions (current slot, first free, a cancellable save call) + `ending-week5-paid`.
-- The deal line's place (y 96) and the map line's (y 456) were picked on wine shots; the Windows faces are wider.
+- The deal line's place (y 92) and the map rows' (from y 60) were picked on wine shots; the Windows faces are wider.
 - `on_deal` does not fire for the scripted tutorial machine `0x461c00` (its own states) or an order being placed (kind 3).
 - The reminder toast on a loaded save goes up at the load call; it shows once the house draws.
 
