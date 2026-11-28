@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-28, S15 done)
+## Where we are (2026-11-28, S16 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -29,7 +29,10 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   result line, trip time on the map, order reminders). Tests: TESTING "Commands (S14)".
 - Save protection (S15, API 1.14): `mod.game.save` run identity (`run / slot_run / same_run`), `on_picker`,
   `on_overwrite`, `free / last_slot / cursor`; [M] `rebalance` Save Protection row. Tests: TESTING "Commands (S15)".
-- Mod API 1.14 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- Classic+ rest (S16, API 1.15): `customers.limit()`, `items.stats / stats_text / on_window`, `news.text`,
+  `on_draw(fn, "guild")`; [M] `rebalance` 0.3.0 (unreleased): over-budget hint, news on the map + Market menu, stats in
+  the item box. Tests: TESTING "Commands (S16)".
+- Mod API 1.15 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -46,10 +49,10 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 ## Next: S9 (HD textures), after the S12 leftovers
 
 - **Rebalance + QoL** ([M] `docs/mods/rebalance.md`, progress table in [M] `mods/rebalance/README.md`; owner rule: what
-  it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 + 4.12 done (SESSIONS "S13
-  result", "S14 result", "S15 result"). Next, in the draft's build order:
-  1. The rest of Classic+: 1.5 over-budget hint (the dial + `customers.budget`; `on_deal` already says
-     `over_budget`), 1.9 news away from the shop, 1.10 numbers on items, 1.4 tutorial lines (`mod.text`), 4.2 / 4.3.
+  it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 + 4.12 + S16 done (SESSIONS "S13
+  result" .. "S16 result"). Next, in the draft's build order:
+  1. The rest of Classic+: 1.4 tutorial lines (`mod.text`: replace / add dialogue lines by script id), 4.2 drop
+     labels, 4.3 boss health bar. (1.5 / 1.9 / 1.10 done in S16; rebalance 0.3.0 waits for the owner's release call.)
   2. Rebalanced: 2.1 combo (every write of `0x730b5c4` is listed in openrecet's S14 probe file: state 8 / 40 / 17
      arms, the master's state 11, `0x4606fc`), 2.2 late orders, 3.3 scene skip, 4.1 companions.
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]

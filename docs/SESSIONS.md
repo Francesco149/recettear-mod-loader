@@ -29,6 +29,7 @@ the showcase screenshots exist (S12).
 | S13 ✅ | Rebalance + QoL: core API round 1 | [L] `mod.config` presets + generated Options page + per-save scope, `mod.store` (per-save data following retail's save / load / backup calls), pause-menu pages (one entry in retail's list), `mod.ui.native.on_draw`, customers `slot / reputation / budget / roster`; [M] **rebalance** 0.1.0: settings page with presets, 1.1 customer ledger, 1.6 buy / sell banner | `tests/lua/store.lua`, `tests/lua/rebalance.lua`; `rml det day2-shop --mods rebalance` |
 | S14 ✅ | Rebalance + QoL: core API round 2 (the rest of Classic+'s information rows) | [L] `mod.game.customers.on_deal` / `combo`, `mod.game.orders` (slots, `on_morning`), `mod.game.time` (period, owed stop, `cost(dest)`), `mod.ui.native.toast`, `on_draw(fn, "map")`; [M] **rebalance** 0.2.0: 1.2 deal history, 1.3 deal result line, 1.7 trip time on the town map, 1.8 order reminders | `tests/lua/world_deals.lua`, `world_orders.lua`, `world_time.lua`; `rml det` day2-shop / shop-session-week3 / town-rounds-week3 `--mods rebalance` |
 | S15 ✅ | Rebalance + QoL: save protection (4.12) | [L] `mod.game.save` 1.14: the run (id kept beside each save in its mod.store file), `last_slot / free / cursor / set_cursor`, `on_picker` (pause Save page, ending picker), `on_overwrite` (retail's box: text + default); mod.store built at the first safepoint with no mod installed; [M] **rebalance**: Save Protection row | `tests/lua/save.lua` (newgame-plus), `save_ending.lua` (ending-week5-paid), `rebalance.lua`, `store.lua`; `rml det day2-shop --mods rebalance` |
+| S16 ✅ | Rebalance + QoL: the rest of Classic+'s information rows | [L] API 1.15: `customers.limit()` (retail's budget check on your price), `items.stats / stats_text / on_window` (gear stats as retail sums them; draw in the item box), `news.text` + `active()` text / rate / last_day, `on_draw(fn, "guild")`; [M] **rebalance** 0.3.0 (unreleased): 1.5 over-budget hint, 1.9 news on the map + Market menu, 1.10 stats in the item box | `tests/lua/classic_rest.lua`, `world_deals.lua`; `rml det day2-shop` / `market-buy-display --mods rebalance` |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -36,6 +37,28 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S16 result (2026-11-28) — the rest of Classic+'s information rows (1.5, 1.9, 1.10)
+
+- **Retail** (openrecet `probes/mod-loader-s16-classic-rest.md`): requests / order returns send the customer away when
+  `(float)(budget·N)·1.2 < ask`, the budget taken after the third offer's −1 point (the tutorial skips only the
+  request's check); gear stats = `0x48093f` (record stats, +N on the largest positive one), printed by retail only on
+  Item Details (Button 3, `0x46a336`); item window `0x469b3a(x, y)` row layout; the Market / guild scene render is
+  `0x494a73` (`0x493616` is only the fusion page); news ids 1..37 are the market news, bodies keep the `<` splice.
+- [L] API 1.15: `customers.limit()`, `items.stats / stats_text / on_window`, `news.text` + `active()` text / rate /
+  last_day, `on_draw(fn, "guild")` (MOD-FORMAT rows, ENGINE-MAP "Classic+ rest (S16)").
+- [M] rebalance 0.3.0 (unreleased): Over-Budget Hint (Off / After a Miss / Always, default After a Miss; "More than
+  they can pay" under the banner while the dial is over), News on the Map (bottom right of the town map, under the
+  Market's options: "Longswords: price down (last day)", fads keep their sentence), Stats in the Item Box (retail's
+  Item Details line under "Number possessed", moved left / shrunk before the "Button 3" hint). Looked at: dial, map,
+  Market menu, item box at 640×480 (wine).
+- 1.10 re-scoped: the design said "numbers on items"; retail already prints them on Item Details, so the row moves
+  that line into the box everyone sees.
+- Gates: classic_rest 14, world_deals 24 (limit ⇔ retail's over-budget on all 6 request decisions, incl. the third
+  offer's lower budget), rebalance 32, store 35, rebalance_banner 5, world_time 12, world_orders 12, ui 17; `det
+  day2-shop --end-at 4300` and `det market-buy-display --end-at 1640` `--mods rebalance` IDENTICAL.
+- Open: the Merchants' Guild menu (more than 3 options) shows no news (no free rows); 1.4 tutorial lines need
+  `mod.text`.
 
 ## S15 result (2026-11-28) — save protection (4.12)
 

@@ -252,3 +252,19 @@ Facts + measurements: openrecet `probes/mod-loader-s15-save-pickers.md`.
 - **Mode 3** (`0x41ee24`, its "save clear data" writes bank `0x438b1e0` = 0) is dead in retail (openrecet engine-quirks
   §170): no hook.
 
+## Classic+ rest (S16)
+
+Facts + measurements: openrecet `probes/mod-loader-s16-classic-rest.md`.
+
+- **Budget check** [probe, shop-session-week3 6/6 decisions]: request `0x464af0` / order return `0x463cfb` state 0xf:
+  a third offer's −1 point first, then `(float)(budget·N)·1.2 >= ask` (N = `0x730b5dc` for orders, 1 for requests;
+  budget `0x45ecc0`) or 0x28. The tutorial flag skips the request's check only. `customers.limit()` = this, read live.
+- **Gear stats** [code + 660-handle check]: `0x48093f(h, int out[4])` — record +8..+0x14, +N on the largest positive;
+  pure, called directly by `items.stats`. Record +0x2c = equip type.
+- **Item window** [code + live]: `0x469b3a(float x, float y)`, handle `0x734b998`, rows at y + 368 / 394 / 420 / 446;
+  `items.on_window` = a typed post hook on it (render only). Item Details (Button 3) = `0x46a336`.
+- **Market / guild render** [live]: scene `0x494a73` (site `0x490e3a`) = `on_draw(fn, "guild")`; `0x493616` is only
+  the fusion page.
+- **News text** [live]: `active()` bodies keep `<` + 2 bytes; `news.text` splices the target's plural like the
+  generator.
+

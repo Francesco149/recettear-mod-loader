@@ -218,3 +218,18 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Picker cursors / the box are player-facing state: a movie that saves a NEW game (newgame-plus) replays differently
   with the rebalance mod's Save Protection on (its presses start from another file) — det it with
   `--modcfg rebalance.save_protection=false`.
+
+## Commands (S16)
+
+- `tools/rml up R --movie market-buy-display --cut 480 --pace turbo --mods rebalance`, `tools/rml wait R
+  'mod.lockstep.frame() >= 480'`, `tools/rml test R tests/lua/classic_rest.lua` — `items.stats` against the rule on
+  every gear record (+0 / +3), `stats_text`, `items.on_window` + `on_draw(fn, "guild")` counted over 30 drawn frames,
+  `news.text` / `active()` and the mod's news lines (14 checks).
+- `customers.limit()`: `tests/lua/world_deals.lua` (S14 command; `deal_log` snapshots `limit()` in state 15 onto each
+  event): over ⇔ retail's over-budget answer on all six request decisions, the third offer's lower budget, the mod's
+  per-customer miss memory (24 checks).
+- Looking at the rows: `--modcfg rebalance.budget_hint=always` on shop-session-week3, `rml wait R 'local c =
+  mod.game.customers.current() return c and c.state == 6 and (mod.game.customers.limit() or {}).over'` (f6058, the
+  Shell Chestpiece request) then `rml shot`; the map news on `town-rounds-week3 --cut 392`; the Market menu on
+  `market-buy-display --cut 320` (f373); the stat line on `market-buy-display --cut 480`.
+

@@ -49,6 +49,25 @@ local rows, found = R.ledger_rows(), false
 for _, r in ipairs(rows) do if r.customer == 15 and #r.help == 2 and r.help[2] == 'Paid you: 126% of base (1 deal)' then found = true end end
 check('ledger row carries the history', found)
 
+-- 1.15 customers.limit(): retail's budget check, read while the price was confirmed — over ⇔ the customer answered
+-- "over budget", on every request / order decision (C6's third round: 2,500 passed in round 1, 1,950 failed in
+-- round 3 because the third offer's −1 point lowered her level first)
+local lim_ok, lim_n, lim_bad = true, 0, {}
+for i, e in ipairs(D) do
+  if e.kind == 1 or e.kind == 4 then
+    lim_n = lim_n + 1
+    if not e.limit or e.limit.over ~= (e.outcome == 'over_budget') or e.limit.ask ~= e.price then
+      lim_ok = false; lim_bad[#lim_bad + 1] = i .. ':' .. tostring(e.limit and e.limit.max)
+    end
+  elseif e.limit then lim_ok = false; lim_bad[#lim_bad + 1] = i .. ':kind' .. e.kind end
+end
+check('limit(): over ⇔ over budget on every request decision (6)', lim_ok and lim_n == 6, table.concat(lim_bad, ' '))
+check('limit(): the third offer lowers the budget first (Woman: 1,950 over, 2,500 not)', D[10].limit and D[10].limit.over
+      and D[8].limit and not D[8].limit.over and D[10].limit.budget < D[8].limit.budget,
+      D[10].limit and (D[10].limit.budget .. ' < ' .. D[8].limit.budget))
+local miss = R.store.get('budget_miss') or {}
+check('over-budget hint: the two customers who said so are remembered', miss.c3 and miss.c11 and not miss.c15)
+
 -- toasts: replace by id, stack, expire
 local n0 = #ui.toasts()
 ui.toast('one', { id = 'x', ticks = 5 }); ui.toast('two', { id = 'x', ticks = 5 }); ui.toast('three', { ticks = 5 })

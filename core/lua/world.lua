@@ -41,8 +41,11 @@ local function handle(h)
            own = bit.band(h, 0x20) ~= 0, raw = h }
 end
 
-function B.items(mem)
+local FN_V_IP = ffi.typeof('void (__cdecl *)(int, int *)')
+local ITEM_WIN_SIG = 'void __cdecl (float, float)'
+function B.items(mem, sym, hook, log)
   local I = {}
+  local log_ = log or function() end
   I.REC, I.STRIDE = IREC, ISTRIDE
   function I.count() return mem.read_i32(ICOUNT) end
   function I.record(slot) return record(mem, slot) end
@@ -73,6 +76,62 @@ function B.items(mem)
   end
   function I.category_name(c) return mem.read_cstr(0x963e5f8 + c * 0x20, 32) end
   function I.category_tag(c) return mem.read_cstr(0x963c5f8 + c * 0x20, 32) end
+
+  -- stats(h) (API 1.15): what a handle adds to an adventurer's ATK / DEF / MAG / MDEF when worn — retail's own
+  -- 0x48093f(handle, int out[4]) (pure: record +8..+20 added, then +N added to the largest positive one, ties to the
+  -- earliest; the unappraised / own bits are not read).  The leader's totals (0x4844ef) = the five slots' sums + the
+  -- adventurer's level stats.  [openrecet probes/mod-loader-s16-classic-rest.md]  → {atk, def, matk, mdef} or nil
+  local sout = ffi.new('int[4]')
+  function I.stats(h)
+    if not h or h < 0 or lookup_slot(bit.rshift(h, 6)) < 0 then return nil end
+    for k = 0, 3 do sout[k] = 0 end
+    ffi.cast(FN_V_IP, 0x48093f)(h, sout)
+    return { atk = sout[0], def = sout[1], matk = sout[2], mdef = sout[3] }
+  end
+  -- stats_text(h): the stats as retail's Item Details panel (0x46a336, Button 3) prints them: "ATK+12 DEF+3 " — only
+  -- the non-zero ones, "ATK-3" when negative, MAG for magic; nil when all four are 0
+  function I.stats_text(h)
+    local st = I.stats(h)
+    if not st then return nil end
+    local t = {}
+    for _, k in ipairs({ { 'ATK', st.atk }, { 'DEF', st.def }, { 'MAG', st.matk }, { 'MDEF', st.mdef } }) do
+      if k[2] ~= 0 then t[#t + 1] = (k[2] > 0 and '%s+%d' or '%s%d'):format(k[1], k[2]) end
+    end
+    return #t > 0 and table.concat(t, ' ') or nil
+  end
+  -- on_window(fn(e)) (API 1.15): after retail's item window 0x469b3a(x, y) drew the selected item's box (storage
+  -- in the shop, the Market / guild lists, the bag, a customer's pick), when it printed a description:
+  --   e = {handle, id, plus, unappraised, gear (id < 3000: the items with an Item Details stat panel), x, y (the box
+  --        origin: description rows at y + 368 / 394, the price row at y + 420 left and "Number possessed" at x + 304,
+  --        the price trend at y + 446 left), priced (the price row is drawn: appraised), mode (0x734b96c), colour
+  --        (the box's text colour 0x5c7184)}
+  -- Runs inside retail's render (draw with mod.ui.native); render only.
+  local win_fns, win_ok = {}, nil
+  local function win_post(ctx)
+    local h = mem.read_i32(0x734b998)
+    if not h or h < 0 then return end
+    local d = handle(h)
+    if lookup_slot(d.id) < 0 then return end
+    local mode = mem.read_i32(0x734b96c) or 0
+    local sel = mem.read_i32(0x734b968) or 0
+    if not ((mem.read_i32(0x7337210 + 4 * sel) or 0) > 0 or mode == 2 or mode == 3 or mode == 4) then return end
+    local e = { handle = h, id = d.id, plus = d.plus, unappraised = d.unappraised, gear = d.id < 3000,
+                x = tonumber(ctx.args[1]), y = tonumber(ctx.args[2]), priced = not d.unappraised, mode = mode,
+                colour = mem.read_u32(0x5c7184) }
+    for i = 1, #win_fns do
+      local ok, err = pcall(win_fns[i], e)
+      if not ok then log_('[items] on_window handler: ' .. tostring(err)) end
+    end
+  end
+  function I.on_window(fn)
+    assert(type(fn) == 'function', 'on_window(fn)')
+    if win_ok == nil then
+      win_ok = hook and hook.typed(0x469b3a, ITEM_WIN_SIG, { post = win_post }) and true or false
+      log_(win_ok and '[items] on_window: hooked the item window 0x469b3a' or '[items] on_window: hook refused')
+    end
+    if win_ok then win_fns[#win_fns + 1] = fn end
+    return win_ok
+  end
   return I
 end
 
@@ -206,6 +265,37 @@ function B.customers(mem, sym, hook, log)
     local slot = C.slot(id)
     if not slot then return nil end
     return ffi.cast(FN_I_II, 0x45ecc0)(id, slot)
+  end
+  -- limit() (API 1.15): the budget check the customer in service will run on your price, or nil when this deal has
+  -- none.  The request machine (kind 1, 0x464af0) and the order's return (kind 4, 0x463cfb) send the customer away
+  -- (state 0x28) in their decision state 0xf when (float)(budget · N) · 1.2 < ask, N = the order's item count
+  -- (0x730b5dc; 1 for a request), budget = 0x45ecc0 taken AFTER the −1 point a third offer costs (both machines
+  -- decrement first, outside the tutorial).  The tutorial (bank flag 179308) skips the request's check, not the
+  -- order's.  Kinds 0 / 2 never check a budget.
+  --   → {max (ask ≤ max passes), budget, qty, kind, ask, over (the price in the box fails now)}
+  local function budget_at(id, pts)            -- 0x45ecc0 with the points given (C truncating division)
+    local rec = C.record(id)
+    local v = pts >= 0 and math.floor(pts / 10) or -math.floor(-pts / 10)
+    if v > 10 then v = 10 end
+    local d = v * (rec.budget_hi - rec.budget_lo)
+    return rec.budget_lo + (d >= 0 and math.floor(d / 10) or -math.floor(-d / 10))
+  end
+  function C.limit()
+    local st = mem.read_i32(0x730b534)
+    if not st or st == 0 or mem.read_i32(0x438b1c0) ~= 1 then return nil end
+    local kind = mem.read_i32(0x730b5a8)
+    if kind ~= 1 and kind ~= 4 then return nil end
+    local tut = (mem.read_u8(bank(mem) + 179308) or 0) ~= 0
+    if tut and kind == 1 then return nil end
+    local id, slot = mem.read_i32(0x730b56c), mem.read_i32(0x730b570) or 0
+    local v = bit.band(bd(mem, 0xb484 + slot) or 0, 0xffff); if v >= 0x8000 then v = v - 0x10000 end
+    if (mem.read_i32(0x730b584) or 0) == 3 and not tut then v = v - 1 end      -- the third offer's −1 lands before the check
+    if v < -0x8000 then v = v + 0x10000 end                       -- (an i16 word)
+    local budget = budget_at(id, v)
+    local qty = kind == 4 and (mem.read_i32(0x730b5dc) or 1) or 1
+    local max = (budget * qty) * 1.2                              -- double 1.2, x87 at 53 bits = Lua's double
+    local ask = mem.read_i32(0x5c6bb8)
+    return { max = max, budget = budget, qty = qty, kind = kind, ask = ask, over = ask ~= nil and ask > max }
   end
   function C.roster()              -- every customer record in use: {id, name, slot, points, level, hearts, budget, budget_hi}
     local t = {}
@@ -577,15 +667,31 @@ function B.news(mem)
     return { id = id, body = mem.read_cstr(b, 128), category = mem.read_i32(b + 0xa0), item = mem.read_i32(b + 0xa4),
              attr = mem.read_u32(b + 0x9c), rate = mem.read_i32(b + 0x90) }
   end
-  function N.active()              -- today's news: {item (-1 = a category / attribute), id, trend (-2..2, 100 generic), days, body}
+  -- text(body, item) (API 1.15): a news body as retail prints it — '<' + the 2 bytes after it replaced by the plural
+  -- name of the target item (the generator's splice 0x436932; target > 10 → its record), line ends trimmed
+  function N.text(body, item)
+    if not body then return nil end
+    local plural
+    if item and item > 10 then
+      local s = lookup_slot(item)
+      if s >= 0 then plural = mem.read_cstr(IREC + s * ISTRIDE + 0x8a, 64) end
+    end
+    body = body:gsub('<..', function() return plural or '' end)
+    return (body:gsub('[\r\n%s]+$', ''))
+  end
+  -- today's news: {item (-1 = a category / attribute), id, trend (-2..2, 100 generic), days, body}
+  -- 1.15: + text (N.text: the item spliced in), rate (the definition's: -2..2, 0 = a boom / fad), last_day (days = 1:
+  -- the next morning's pass ends it)
+  function N.active()
     local t, b0 = {}, bank(mem) + 0x275c8
     for i = 0, 19 do
       local b = b0 + i * 12
       local id = mem.read_i32(b + 4)
       if id and id > 0 then
         local d = N.definition(id)
-        t[#t + 1] = { item = mem.read_i32(b), id = id, trend = mem.read_i8(b + 8), days = mem.read_u8(b + 9),
-                      body = d and d.body }
+        local item, days = mem.read_i32(b), mem.read_u8(b + 9)
+        t[#t + 1] = { item = item, id = id, trend = mem.read_i8(b + 8), days = days,
+                      body = d and d.body, text = d and N.text(d.body, item), rate = d and d.rate, last_day = days == 1 }
       end
     end
     return t

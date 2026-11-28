@@ -14,8 +14,15 @@ local function enc(e)
   table.sort(t)
   return table.concat(t, ' ')
 end
+-- customers.limit() (1.15) as it stood while the price was being confirmed (state 15): e.limit on the event
+local lim
+mod.on_tick(function()
+  local C = mod.game.customers
+  if C.state() == 15 then lim = C.limit() or false end
+end)
 mod.game.customers.on_deal(function(e)
   e.frame = mod.lockstep.frame() or -1
+  e.limit, lim = lim, nil
   DEALS[#DEALS + 1] = e
   mod.log('[deal] f' .. e.frame .. ' ' .. enc(e))
 end)

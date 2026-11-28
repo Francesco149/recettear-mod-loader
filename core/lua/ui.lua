@@ -550,11 +550,13 @@ end
 
 -- ── HUD drawing (API 1.12): fn() after the house's 2D pass 0x40c962 (shop, counter, haggle; render only) ──
 -- 1.13: on_draw(fn, "map") = after the town map's own render 0x49e3a3 (its markers, before the clock HUD).
-local SITES = { house = 0x40c962, map = 0x49e3a3 }
+-- 1.15: on_draw(fn, "guild") = after the Market / Merchants' Guild scene render 0x494a73 (scene 6: backdrop, menus
+-- 0x49404b, item window, bubble, HUD).
+local SITES = { house = 0x40c962, map = 0x49e3a3, guild = 0x494a73 }
 local hud = {}
 function N.on_draw(fn, where)
   where = where or 'house'
-  local target = assert(SITES[where], 'on_draw: where = "house" | "map"')
+  local target = assert(SITES[where], 'on_draw: where = "house" | "map" | "guild"')
   local list = hud[where]
   if list then list[#list + 1] = fn return end
   list = { fn }
