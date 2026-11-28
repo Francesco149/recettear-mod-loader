@@ -36,6 +36,20 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.4 (2026-11-28) — owner: never saw an order reminder; wants a persistent indicator + a menu to check orders
+
+- **Cause: the reminders were gone.** S14.1's rewrite of the deal line replaced the file from the deal block to the
+  1.7 block and took the 1.8 block (morning + on-load reminders) with it; world_orders.lua was not re-run after it.
+  Restored from 339ce37. Rule kept from this: after an edit that replaces a span of a mod's file, run every test of
+  that mod, not the one for the row being changed.
+- [M] **Order Tracker** (row `order_tracker`): the soonest active order stays on screen top right in the shop (free
+  roam + store open; away during a customer and dialogue) and on the town map — "Order in 3 days: Louie, 2 scarves
+  +1 more", pink the day before, orange on the day; a pause page "Orders" (name: quantity kind | when). With the
+  ledger on too, the two pages share the pause entry, labelled "Notebook" (`ui.pause_label`). The map's separate
+  due-order row is gone (the tracker is there).
+- Gates: world_orders.lua 11, rebalance.lua 25, `det day2-shop --mods rebalance --end-at 4300` IDENTICAL. Looked at:
+  the indicator in the shop, the Notebook entry, the Orders page (wine).
+
 ## S14.3 (2026-11-28) — owner: "More than they can pay" covers the item's picture; put it where the banner goes
 
 - [M] every deal result (headline + chips) is drawn at the buying / selling banner's spot (304, 212 / 236): between

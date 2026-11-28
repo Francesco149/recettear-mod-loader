@@ -83,13 +83,16 @@ local co = coroutine.create(function()
   check('custom preset after an edit', cfg.preset() == 'custom')
   check('unpause', unpause())
 
-  -- ledger off: no entry
+  -- ledger + order tracker off: no entry
+  check('two pause pages share one entry, labelled Notebook', ui.pause_label == 'Notebook' and table.concat(ui.pages(), '|'):find('Orders', 1, true) ~= nil, tostring(ui.pause_label))
   cfg.set('ledger', 'off')
+  check('one page left: the entry takes its title again', ui.pause_label == nil)
+  cfg.set('order_tracker', false)
   check('pause (ledger off)', pause())
   e = entries()
   local has = false
   for _, t in ipairs(e) do if t == 7 then has = true end end
-  check('ledger off → retail\'s own list', not has and m.read_i32(0x5cc678) == (11 - #e) * 12, table.concat(e, ' '))
+  check('both off → retail\'s own list', not has and m.read_i32(0x5cc678) == (11 - #e) * 12, table.concat(e, ' '))
   check('unpause again', unpause())
   cfg.apply_preset('rebalanced')
   check('preset back', cfg.preset() == 'rebalanced' and cfg.get('ledger') == 'hearts')

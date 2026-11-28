@@ -24,5 +24,23 @@ local l = R.reminders({ { days = 0, name = 'Louie', qty = 2, kind_name = 'scarve
 check('reminder lines: today, tomorrow, overdue; nothing for later ones',
       #l == 3 and l[1] == 'Order due today: Louie, 2 scarves' and l[2] == 'Order due tomorrow: Woman, 1 bracelets' and l[3] == 'Order overdue: Prime, 3 rings',
       table.concat(l, ' / '))
+-- the tracker (indicator text + pause page rows)
+check('no active order: no indicator, the page says so', R.tracker_text() == nil and R.order_rows()[1].label == 'No orders')
+local b = 0x44e3798 + (mod.mem.read_i32(0x438b1e0) or 0) * 0x2dfc8 + 173560
+local w = mod.mem
+local keep = { w.read_i32(b), w.read_i32(b + 8), w.read_i32(b + 20), w.read_i32(b + 24), w.read_i32(b + 28), w.read_i32(b + 32), w.read_i32(b + 36) }
+w.write_i32(b, 1); w.write_i32(b + 8, 2)                                   -- Louie's slot active again, in 2 days
+w.write_i32(b + 20, 1); w.write_i32(b + 24, 3); w.write_i32(b + 28, 0); w.write_i16(b + 32, 11); w.write_i16(b + 34, 13); w.write_i32(b + 36, 1)
+local txt, days = R.tracker_text()
+check('indicator: the soonest order and how many more', txt == 'Order today: Woman, 1 bracelets  +1 more' and days == 0, txt)
+local rows = R.order_rows()
+check('page rows, soonest first', #rows == 2 and rows[1].label == 'Woman: 1 bracelets' and rows[1].value() == 'today'
+      and rows[2].label == 'Louie: 2 scarves' and rows[2].value() == 'in 2 days', rows[1] and rows[1].label)
+R.cfg.set('order_tracker', false)
+check('row off → no indicator', R.tracker_text() == nil)
+R.cfg.set('order_tracker', true)
+w.write_i32(b, keep[1]); w.write_i32(b + 8, keep[2]); w.write_i32(b + 20, keep[3]); w.write_i32(b + 24, keep[4]); w.write_i32(b + 28, keep[5])
+w.write_i32(b + 32, keep[6]); w.write_i32(b + 36, keep[7])
+check('slots put back', #O.list() == 0)
 TEST.done = true
 return 'started'

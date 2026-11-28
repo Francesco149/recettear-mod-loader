@@ -195,7 +195,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   and every morning's orders in rml.log (`[deal]` / `[morning]`): the quickest look at any shop movie.
 - `tools/rml up R --movie order-deadline-missed --pace turbo --mods rebalance,deal_log …`, wait `> 10300`,
   `tools/rml test R tests/lua/world_orders.lua` — order slots, the morning event at retail's countdown frames, reminder
-  lines (6 checks).
+  lines, the tracker's text + page rows (11 checks).
 - `tools/rml up R --movie town-rounds-week3 --cut 392 --pace turbo --mods rebalance …`, wait `> 450`,
   `tools/rml test R tests/lua/world_time.lua` — `mod.game.time` on the map after one stop, the map draw pass, the mod's
   trip line (12 checks; it pokes the owed flag / period / cursor and puts them back).
