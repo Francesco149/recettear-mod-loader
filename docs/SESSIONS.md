@@ -36,6 +36,18 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.6 (2026-11-28) — owner: "Louie due today" still not shown; the ledger's "Paid you … | …" line is ugly
+
+- **Louie**: not reproduced. The play copy's save (slot 8, saved 01:19, Day 3) holds ONE order — Guildmaster, 2
+  treasures, in 2 days — and retail's own Advance Order Summary on it shows that row only (looked at under wine).
+  Whatever was on screen happened later in that session, unsaved. [M] the tracker now logs to rml.log every time its
+  list changes (`[orders] day … | shown: … | slots: … | queue: …`): the next time it is wrong, `C:\rml-play\rml.log`
+  says what the slots and the queue held.
+- **Ledger**: `page.visible` (rows shown) + a row's `help` as a list of lines (core/lua/ui.lua). The Customers page
+  shows 4 customers and, under them, the selected one's card, one fact per line: "Budget: 1,000 pix (50,000 at Lv
+  10)" or "3 more points to Lv 1" / "Paid you: up to 132%, last 118% (4 deals)" / "Sold to you: from 55% (2 deals)".
+- Gates: rebalance 25, ui 17, store 35, world_deals 21, world_orders 12.
+
 ## S14.5 (2026-11-28) — owner: the indicator shows an order 2 days out while one is due today; not in the corner
 
 - **Cause**: opening the store clears the due slot and moves the order into the session's visit queue, so the

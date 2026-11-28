@@ -41,12 +41,12 @@ check('deal line: counter that loses a combo', R.deal_line(D[2]) == 'They haggle
 local h15, h14 = R.history(15), R.history(14)
 check('history: Old Man paid 126 % once', h15 and h15.sold == 1 and h15.best == 126 and h15.last == 126, h15 and h15.best)
 check('history: Man sold to you at 60 %', h14 and h14.bought == 1 and h14.low == 60, h14 and h14.low)
-check('history line', R.history_line(14) == 'sold to you from 60% (1)', R.history_line(14))
+check('history line', R.history_lines(14)[1] == 'Sold to you: from 60% (1 deal)', R.history_lines(14)[1])
 R.cfg.set('deal_history', false)
-check('history row off → no line in the ledger', R.history_line(14) == nil)
+check('history row off → no line in the ledger', #R.history_lines(14) == 0)
 R.cfg.set('deal_history', true)
 local rows, found = R.ledger_rows(), false
-for _, r in ipairs(rows) do if r.customer == 15 and r.help:find('Paid you up to 126%%, last 126%% %(1%)') then found = true end end
+for _, r in ipairs(rows) do if r.customer == 15 and #r.help == 2 and r.help[2] == 'Paid you: 126% of base (1 deal)' then found = true end end
 check('ledger row carries the history', found)
 
 -- toasts: replace by id, stack, expire

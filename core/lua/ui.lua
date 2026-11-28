@@ -264,9 +264,9 @@ end
 local function clamp_top(n)
   if st.row >= 0 then
     if st.row < st.top then st.top = st.row end
-    if st.row > st.top + VIS - 1 then st.top = st.row - VIS + 1 end
+    if st.row > st.top + (st.vis or VIS) - 1 then st.top = st.row - (st.vis or VIS) + 1 end
   end
-  if st.top > math.max(0, n - VIS) then st.top = math.max(0, n - VIS) end
+  if st.top > math.max(0, n - (st.vis or VIS)) then st.top = math.max(0, n - (st.vis or VIS)) end
   if st.top < 0 then st.top = 0 end
 end
 
@@ -366,7 +366,8 @@ local function render_page(h, sx, by)
   local xl, xr = x0 + 48, x0 + w0 - 40
   N.panel(x0, by + 32, w0, 360)
   local n = #p.rows
-  for k = 0, VIS - 1 do
+  st.vis = math.max(1, math.min(p.visible or VIS, VIS))   -- page.visible (1.13): fewer rows, room for a taller help
+  for k = 0, st.vis - 1 do
     local i = st.top + k
     local r = p.rows[i + 1]
     if not r then break end
@@ -397,11 +398,13 @@ local function render_page(h, sx, by)
     end
   end
   if st.top > 0 then N.art('arrow_u', sx + 304, by + 88, 24, 22) end
-  if st.top + VIS < n then N.art('arrow_d', sx + 304, by + 358, 24, 22) end
+  if st.top + st.vis < n then N.art('arrow_d', sx + 304, by + 358, 24, 22) end
   local r = st.row >= 0 and p.rows[st.row + 1]
   local help = r and r.help
   if type(help) == 'function' then local ok, v = pcall(help); help = ok and v or nil end
-  if help then N.text(sx + 320, by + 340, help, NORM, 0.7, 'c') end
+  if type(help) == 'table' then          -- several lines (1.13): the last one where a single line goes, the others above
+    for i, h in ipairs(help) do N.text(sx + 320, by + 338 - (#help - i) * 18, h, NORM, 0.8, 'c') end
+  elseif help then N.text(sx + 320, by + 340, help, NORM, 0.7, 'c') end
   if p.draw then   -- the page's own drawing (outside the panel: x < 160 or > 480 is free in the 4:3 view)
     local ok, err = pcall(p.draw, sx, by, st.row)
     if not ok then log('[ui] page draw error: ' .. tostring(err)) end

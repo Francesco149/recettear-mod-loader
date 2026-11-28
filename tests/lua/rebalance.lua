@@ -73,13 +73,13 @@ local co = coroutine.create(function()
   local met = 0
   for _, c in ipairs(roster) do if c.points > 0 or c.hearts > 0 then met = met + 1 end end
   check('one row per customer dealt with', #rows == met and met == 9 and rows[1].label == 'Louie', ('%d rows, %d met'):format(#rows, met))
-  check('row text', rows[1].value() == 'Lv 0  7/10' and rows[1].help == '3 more points to Lv 1', rows[1].value() .. ' / ' .. tostring(rows[1].help))
+  check('row text', rows[1].value() == 'Lv 0  7/10' and rows[1].help[1] == '3 more points to Lv 1' and #rows[1].help == 1, rows[1].value() .. ' / ' .. tostring(rows[1].help[1]))
   for _ = 1, 7 do press(P.D) end
-  check('the list scrolls', ui.state().row == 7 and ui.state().top == 2, ('row %d top %d'):format(ui.state().row, ui.state().top))
+  check('the list scrolls (four rows shown)', ui.state().row == 7 and ui.state().top == 4, ('row %d top %d'):format(ui.state().row, ui.state().top))
   cfg.set('ledger', 'full')
   rows = R.ledger_rows()
-  check('Rep. + Budget: the help line names the budget', rows[3].label == 'Guildmaster' and rows[3].help:find('101,350 pix now, 1,000,000 at Lv 10', 1, true) ~= nil,
-        tostring(rows[3].help))
+  check('Rep. + Budget: the help line names the budget', rows[3].label == 'Guildmaster' and rows[3].help[1] == 'Budget: 101,350 pix (1,000,000 at Lv 10)',
+        tostring(rows[3].help[1]))
   check('custom preset after an edit', cfg.preset() == 'custom')
   check('unpause', unpause())
 
