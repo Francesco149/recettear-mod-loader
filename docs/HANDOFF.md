@@ -59,7 +59,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
   with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/RECIPE.md` (the recipe for the next one) + `showcase.py`
   (clips = `tools/win_steam.py … --mods …,video --encode 60`; the overlay clip = `--grab N --alttab 5`, real time).
-  Leftovers: the owner's look at the launcher; the owner uploads `~/Videos/showcase/showcase_1080p60.mp4` to YouTube and
+  Launcher: works (owner 2026-11-28). Leftovers: the owner uploads `~/Videos/showcase/showcase_1080p60.mp4` to YouTube and
   drags `showcase_readme.mp4` (now 9.1 MB; the release asset is still the 19 MB encode = `showcase_discord.mp4`) into the README on github.com (an inline player needs a user-attachments URL; the README
   links the release asset until then); a save made with every mod on loaded in the vanilla exe.
 - Seen while recording: a live device Reset inside the pause menu (Aspect Ratio row) leaves the pause background black
@@ -67,9 +67,9 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Releasing a mod: [M] CLAUDE.md.
 
 Notes:
-- Owner checks due: S4–S8 sheets (`/mnt/ephemeral/recettear-mod-loader/s{4,5,6,7,8}-sheets/`), cutestation feel
-  check (display, free camera, first person, wardrobe): shortcut → load a save → shop → Button 4 (2 → Free → First
-  Person); pause → Options → Up → Right to "Wardrobe". S10.2 high refresh: owner-confirmed smooth (2026-11-27).
+- Owner checks: S4–S8 layouts (display, widescreen HUD, free camera, first person, wardrobe) signed off by play on
+  cutestation, with the tweaks made since (owner 2026-11-28); S14's rows (deal result, ledger card, trip rows, order
+  tracker + Notebook) look good (owner 2026-11-28). S10.2 high refresh: owner-confirmed smooth (2026-11-27).
 - Dashboard: `examples/dashboard` (a loader example) is installed by win_install too (`EXAMPLES`); F10 shows it.
 - Pause-menu entries are still unbuilt (the wardrobe used an Options page) — pick up if a later mod needs one.
 - Widescreen: black rectangles at the shop's corners at 854×480 fill (pre-existing, seen in S10's sheets; likely the
