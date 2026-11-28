@@ -36,6 +36,13 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S14.3 (2026-11-28) — owner: "More than they can pay" covers the item's picture; put it where the banner goes
+
+- [M] every deal result (headline + chips) is drawn at the buying / selling banner's spot (304, 212 / 236): between
+  the Base Price plate and the bubble, free while the customer answers; the rows leave the moment the dial (and the
+  banner) comes back. `R.show_deal(e [, ticks])`. Looked at: over budget, near pin, a failed third offer.
+  rebalance_banner 5, world_deals 21.
+
 ## S14.2 (2026-11-28) — owner: the trip line belongs top middle of the map, not on the bottom edge
 
 - [M] the line is drawn one row per sentence from (344, 60), an order due today on the row under it (pink): the
@@ -78,7 +85,7 @@ Deviations / open:
   writes the working bank to SAVE SLOT `0x438b1e0` (= 0) whatever is there (`0x4905a8(v4)` in the credits function,
   all_ida.c:19095); the pause Save cursor starts on `0x56e578c` = the bank the run was loaded from (NG+ / Survival: the
   source save). Wants `mod.game.save` additions (current slot, first free, a cancellable save call) + `ending-week5-paid`.
-- The deal line's place (y 92) and the map rows' (from y 60) were picked on wine shots; the Windows faces are wider.
+- The deal rows' place (the banner's spot) and the map rows' (from y 60) were picked on wine shots; the Windows faces are wider.
 - `on_deal` does not fire for the scripted tutorial machine `0x461c00` (its own states) or an order being placed (kind 3).
 - The reminder toast on a loaded save goes up at the load call; it shows once the house draws.
 
