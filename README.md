@@ -14,18 +14,18 @@ mod's Midnight preset, with the developer overlay (F10) and a mod's dashboard wi
 
 You need Recettear on Steam (English, version 1.108), installed.
 
-1. Download **`recettear-mod-loader-0.1.0.zip`** from the
+1. Download **`recettear-mod-loader-0.2.0.zip`** from the
    [latest release](https://github.com/Francesco149/recettear-mod-loader/releases/latest) and unzip it anywhere
    **outside** the game folder (Desktop is fine).
 2. Run **`recettear-launcher.exe`**. It finds your Steam install by itself; if it does not, point it at the folder
    that holds `recettear.exe`. (It is not signed: Windows SmartScreen may ask — *More info* → *Run anyway*.)
 3. Open the **Browse** tab and press *Install* on the mods you want: `display`, `free-camera`, `first-person`,
-   `wardrobe`, `unlock-menu` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
+   `wardrobe`, `unlock-menu`, `rebalance` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
 4. Open the **Launch** tab and press **Launch game**. From now on, start the game from the launcher or from Steam as
    usual: the mods stay on.
 5. In the game:
    - **Options** (title screen or pause menu) → press **Up** from the first row, then **Left / Right**: the mods'
-     pages (Display Settings, First Person, Wardrobe).
+     pages (Display Settings, First Person, Wardrobe, Rebalance + QoL).
    - In the shop, **Button 4** cycles the cameras: standard → low → Free → First Person.
    - **F10** opens the developer overlay.
 

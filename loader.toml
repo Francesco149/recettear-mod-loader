@@ -8,7 +8,7 @@
 [mod]
 id          = "loader"
 name        = "Recettear Mod Loader"
-version     = "0.1.0"
+version     = "0.2.0"
 description = "The loader's own settings (graphics backend, display, widescreen, frame rate, dev overlay)."
 authors     = ["Francesco149"]
 

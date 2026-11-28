@@ -54,7 +54,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
      arms, the master's state 11, `0x4606fc`), 2.2 late orders, 3.3 scene skip, 4.1 companions.
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]
   address of freed bmp/item_win.tga / data_win.tga … reused` on Windows — the cause was the stale texture → path map).
-- Not released: `rebalance` 0.2.0 needs a loader release carrying API 1.14 (owner's call: loader 0.2.0 + the mod's tag).
+- Released 2026-11-28 (owner): loader `v0.2.0` (API 1.14; GitHub release with the zip) + `rebalance-0.2.0` in the registry.
 
 - S12 released (2026-11-27): GitHub release `v0.1.0` (`build/dist/*.zip` + the showcase video's README copy); README opens
   with the overlay + wardrobe picture and the step-by-step install. Showcase video: [M] `tools/showcase/RECIPE.md` (the recipe for the next one) + `showcase.py`
