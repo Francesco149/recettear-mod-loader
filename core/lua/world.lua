@@ -162,8 +162,9 @@ local CREC, CSTRIDE = 0x6a5ea90, 0x2c670
 local STATES = { [0] = 'idle', [1] = 'greeting_line', [2] = 'greeting', [3] = 'pick', [6] = 'price', [7] = 'accept', [8] = 'pushback',
                  [9] = 'walk_out', [15] = 'decide' }
 local KINDS = { [0] = 'sell_to_you', [1] = 'request', [2] = 'buy', [3] = 'order', [4] = 'order_back', [5] = 'order_late' }
-function B.customers(mem)
+function B.customers(mem, sym, hook, log)
   local C = {}
+  local log_ = log or function() end
   C.STATES, C.KINDS = STATES, KINDS
   function C.record(id)
     if not id or id < 0 or id >= 50 then return nil end
@@ -255,7 +256,179 @@ function B.customers(mem)
     for i = 0, 19 do local v = mem.read_i32(0x6a5d450 + 4 * i) if not v or v == -2 then break end t[#t + 1] = v end
     return t
   end
+  function C.combo() return mem.read_i32(0x730b5c4) end       -- the Just Combo streak (0 = none)
+
+  -- ── on_deal (API 1.13): what the price decision did, read back after the tick that made it ──
+  -- Every machine with a price dial (kinds 0, 1, 2, 4) decides in state 15 and leaves it for 7 (accepted), 8 (the
+  -- customer haggles back), 9 (refused: walks out) or 40 (kinds 1 / 4: more than 1.2 × their budget); the accept is
+  -- paid when its line is confirmed (7 → 10: gold, 0x4606fc builds the EXP rows).  Nothing is hooked inside the
+  -- machines: the tick's sim call is watched from outside and the event is the difference.  One event per decision:
+  -- an accept fires at the payment (so `xp`, `combo`, `gold` are final), the others at the decision.
+  --   e = { customer, name, slot, kind, kind_name, item, price, base, target, round (offers made, 1 = the first),
+  --         outcome = 'accept' | 'counter' | 'walk_out' | 'over_budget', leaving (this visit ends without a deal),
+  --         rep (points gained / lost, after the clamp at 0), points, level, level_up (the heart flash),
+  --         third_round (the −1 for a third offer applied), grade (accept: 1 just, 2 near, 0 plain),
+  --         xp = { total, just, near, combo } (accept, nil in the scripted tutorial), combo (the streak after),
+  --         combo_lost (the streak any answer but an accept ends), gold (change), scripted (tutorial flags: no reputation) }
+  local deal_fns, deal_prev, deal_pend, deal_ok = {}, nil, nil, nil
+  local OUTCOME = { [7] = 'accept', [8] = 'counter', [9] = 'walk_out', [40] = 'over_budget' }
+  local function points(slot)
+    local v = bit.band(bd(mem, 0xb484 + slot) or 0, 0xffff)
+    return v >= 0x8000 and v - 0x10000 or v
+  end
+  local function deal_fire(e)
+    for i = 1, #deal_fns do
+      local ok, err = pcall(deal_fns[i], e)
+      if not ok then log_('[customers] on_deal handler: ' .. tostring(err)) end
+    end
+  end
+  local function deal_tick()
+    local st = mem.read_i32(0x730b534) or 0
+    local p, cur = deal_prev, nil
+    if st ~= 0 and mem.read_i32(0x438b1c0) == 1 then
+      local slot = mem.read_i32(0x730b570) or 0
+      cur = { st = st, id = mem.read_i32(0x730b56c), slot = slot, pts = points(slot), gold = bd(mem, 3) or 0,
+              combo = mem.read_i32(0x730b5c4) or 0 }
+    end
+    deal_prev = cur
+    if not cur then deal_pend = nil return end
+    if not p or p.id ~= cur.id then return end
+    if p.st == 15 and OUTCOME[st] then
+      local b = bank(mem)
+      local f404, f406 = (mem.read_u8(b + 179308) or 0) ~= 0, (mem.read_u8(b + 179310) or 0) ~= 0
+      local kind, round = mem.read_i32(0x730b5a8), mem.read_i32(0x730b584) or 0
+      local rec = C.record(cur.id) or {}
+      local hearts = bit.rshift(bit.band(bd(mem, 0xb484 + cur.slot) or 0, 0x7fff0000), 16)
+      local patience = f404 and 3 or (hearts >= 5 and 4 or hearts >= 1 and 3 or 2)      -- 0x460f16
+      local e = { customer = cur.id, name = rec.name, slot = cur.slot, kind = kind, kind_name = KINDS[kind] or tostring(kind),
+                  item = mem.read_i32(0x730b5a4), price = mem.read_i32(0x5c6bb8), base = mem.read_i32(0x5c6bc0),
+                  target = mem.read_i32(0x730b588), round = round, outcome = OUTCOME[st],
+                  rep = cur.pts - p.pts, points = cur.pts, level = math.min(math.floor(cur.pts / 10), 10),
+                  level_up = (mem.read_i32(0x730b53c) or 0) == 1, third_round = round == 3 and not f404,
+                  scripted = f404 or f406, combo = cur.combo, gold = 0 }
+      if st == 7 then
+        e.grade = C.grade()
+        deal_pend = e
+      else
+        e.leaving = st == 9 or (round == patience and not f406)
+        e.combo_lost, e.combo = cur.combo, 0     -- 8 / 40 zero the streak on their first tick; 9 leaves through the
+                                                  -- master's state 11, which zeroes it too (any visit without a deal)
+        deal_pend = nil
+        deal_fire(e)
+      end
+    elseif p.st == 7 and st ~= 7 and deal_pend then
+      local e = deal_pend
+      deal_pend = nil
+      e.gold, e.combo = cur.gold - p.gold, cur.combo
+      if (mem.read_i32(0x730b5c0) or 0) ~= 0 then                 -- the EXP rows 0x4606fc just queued
+        local xp = { total = 0 }
+        for i = 0, math.min(mem.read_i32(0x730b5bc) or 0, 8) - 1 do
+          local ty, v = mem.read_i32(0x730b194 + 4 * i), mem.read_i32(0x6a5ea78 + 4 * i)
+          if ty == 0 then xp.just = v elseif ty == 2 then xp.near = v elseif ty == 1 then xp.combo = v
+          elseif ty == 3 then xp.total = v end
+        end
+        e.xp = xp
+      end
+      deal_fire(e)
+    end
+  end
+  function C.on_deal(fn)
+    assert(type(fn) == 'function', 'on_deal(fn)')
+    if deal_ok == nil then
+      local s = hook and hook.calls_to(0x4536cb)[1]                -- the loop's sim_a call
+      deal_ok = s ~= nil and hook.callsite(s, { post = deal_tick }) and true or false
+      log_(deal_ok and ('[customers] on_deal: watching the sim call 0x%x'):format(s) or '[customers] on_deal: sim call not found')
+    end
+    if deal_ok then deal_fns[#deal_fns + 1] = fn end
+    return deal_ok
+  end
   return C
+end
+
+-- ── orders (API 1.13): 10 slots × 20 bytes at bank + 173560 (openrecet probes/order-customer-week3.md,
+-- order-deadline-missed.md, order-late-pickup.md) ──
+-- {active, kind, days, s16 roster slot, s16 customer id, qty}.  `days` counts down each morning (0x45e67e, active
+-- slots only): 0 = due today, < 0 = late.  Opening the store builds the visit queue and clears `active` on every
+-- slot with days <= 0, served or not.  The item is an order KIND (a group: "scarves", "bracelets"), not an item id.
+function B.orders(mem, sym, hook, log)
+  local O = {}
+  local log_ = log or function() end
+  O.SLOTS, O.STRIDE, O.OFFSET = 10, 20, 173560
+  function O.kind_name(k) return mem.read_cstr(0x6a5db98 + 76 * k + 32, 44) end
+  function O.get(i)
+    if not i or i < 0 or i >= 10 then return nil end
+    local b = bank(mem) + 173560 + 20 * i
+    local kind, cust = mem.read_i32(b + 4), mem.read_i16(b + 14)
+    return { index = i, active = (mem.read_i32(b) or 0) ~= 0, kind = kind, kind_name = kind and O.kind_name(kind) or nil,
+             days = mem.read_i32(b + 8), slot = mem.read_i16(b + 12), customer = cust,
+             name = cust and cust >= 0 and cust < 50 and mem.read_cstr(0x6a5ea90 + cust * 0x2c670 + 4, 0x20) or nil,
+             qty = mem.read_i32(b + 16) }
+  end
+  function O.list()                -- the active orders, soonest first
+    local t = {}
+    for i = 0, 9 do local o = O.get(i) if o and o.active then t[#t + 1] = o end end
+    table.sort(t, function(a, b) if a.days ~= b.days then return a.days < b.days end return a.index < b.index end)
+    return t
+  end
+  function O.due(within)           -- active orders with days <= within (default 0: today or late)
+    local t = {}
+    for _, o in ipairs(O.list()) do if o.days <= (within or 0) then t[#t + 1] = o end end
+    return t
+  end
+  -- on_morning(fn(orders, day)): once per new day, right after retail's countdown 0x45e67e (its call sites, post),
+  -- with the active orders (soonest first).  A load is not a morning (ask list() from mod.store.on_load).
+  local fns, ok = {}, nil
+  local function morning()
+    local l, day = O.list(), bd(mem, 0xb0fb)
+    for i = 1, #fns do
+      local good, err = pcall(fns[i], l, day)
+      if not good then log_('[orders] on_morning handler: ' .. tostring(err)) end
+    end
+  end
+  function O.on_morning(fn)
+    assert(type(fn) == 'function', 'on_morning(fn)')
+    if ok == nil then
+      local n = 0
+      for _, s in ipairs(hook and hook.calls_to(0x45e67e) or {}) do
+        if hook.callsite(s, { post = morning }) then n = n + 1 end
+      end
+      ok = n > 0
+      log_(('[orders] on_morning: %d countdown call site(s)'):format(n))
+    end
+    if ok then fns[#fns + 1] = fn end
+    return ok
+  end
+  return O
+end
+
+-- ── time (API 1.13): the day's periods and what a town trip costs (openrecet town-map-RE.md "What a trip costs") ──
+-- period = bank dword 0xb0fc (0 morning .. 3 evening, 4 = the day ends).  It advances at: a shop session's end
+-- (0x462403), the walk home when a stop is owed (house tick 0x48670f: owed → +1), a dungeon departure (0x45c051: +1)
+-- and a dungeon exit (0x442cef / 0x48f931: +1, and the owed stop on top).  owed = bank dword 0xb382: set on entering
+-- the Market / Merchants' Guild (0x49174e) and on leaving the Pub / Chapel / Town Square scenes (0x45e053..), cleared
+-- when it is charged.  The Adventurers' Guild itself never sets it.
+function B.time(mem)
+  local T = {}
+  T.NAMES = { [0] = 'morning', 'midday', 'afternoon', 'evening', 'night' }
+  T.HOME, T.MARKET, T.MERCHANTS_GUILD, T.ADVENTURERS_GUILD = 0, 1, 3, 6
+  function T.period() return bd(mem, 0xb0fc) end
+  function T.owed() return (bd(mem, 0xb382) or 0) ~= 0 end
+  function T.on_map() return mem.read_i32(0x438b1c0) == 8 end
+  function T.cursor() return mem.read_i32(0x9643684) end      -- the destination under the map's cursor (0..6)
+  function T.dest(d)               -- the map's own state for a destination: 0 off, 1 open, 2 highlighted; closed = the red label
+    return mem.read_i32(0x9643588 + 4 * d), (mem.read_i32(0x964362c + 4 * d) or 0) ~= 0
+  end
+  -- what choosing `dest` on the map costs, in periods:
+  --   home: {now = what the walk home takes (0 / 1)}
+  --   the Adventurers' Guild: {now = 0, later = 0, dungeon = a run from there, exit included (2, or 3 with a stop owed)}
+  --   any other place: {now = 0, later = what it adds to the walk home (1, or 0 when a stop is already owed)}
+  function T.cost(dest)
+    local owed = T.owed() and 1 or 0
+    if dest == 0 then return { now = owed, later = 0 } end
+    if dest == 6 then return { now = 0, later = 0, dungeon = 2 + owed } end
+    return { now = 0, later = 1 - owed }
+  end
+  return T
 end
 
 -- ── dialog / event scripts (iv/iv%d_%d.ivt; openrecet scene1_dialogue*) ──

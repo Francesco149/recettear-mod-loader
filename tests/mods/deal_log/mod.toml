@@ -1,0 +1,9 @@
+[mod]
+id = "deal_log"
+name = "Deal log"
+version = "0.1.0"
+description = "Test: logs every mod.game.customers.on_deal event and every mod.game.orders.on_morning (rml.log \"[deal]\" / \"[morning]\" lines; DEALS, MORNINGS)."
+render_only = true
+
+[loader]
+api = "1.13"

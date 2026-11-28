@@ -59,7 +59,7 @@ static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
 static void inst_party(lua_State *L)  { build(L, "party"); }
 #define W(n) static void inst_##n(lua_State *L) { build(L, #n); }
-W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors)
+W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time)
 #undef W
 
 void recet_bindings_register(void) {
@@ -82,6 +82,8 @@ void recet_bindings_register(void) {
         { "calendar", "day / time / payments / score / merchant level + EXP", inst_calendar, 1 },
         { "dungeon", "dungeon id / floor / leader / exit / portal", inst_dungeon, 1 },
         { "actors", "dungeon actor table 0x76b970 (128 × 0xba4)", inst_actors, 1 },
+        { "orders", "order slots (bank + 173560, 10 × 20 bytes): kind / days / customer / quantity, a morning event", inst_orders, 1 },
+        { "time", "periods of the day (bank 0xb0fc), the owed town stop (0xb382), what a map destination costs", inst_time, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

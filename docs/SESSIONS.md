@@ -27,6 +27,7 @@ the showcase screenshots exist (S12).
 | S11 ✅ | Bindings breadth | [L] items, actors, customers/haggle, dialog/events, audio, guild, encyclopedia, news; dashboard mod; MOD-FORMAT complete | each binding has a test (`rml test`) on a probe save |
 | S12 | Launcher + release + showcase (then FIRST push) | [L] launcher (sotes' Rust/egui, registry), installer flow; [M] registry.json, releases, README showcase with screenshots | install → launch → every PoC mod on a clean cutestation copy; vanilla save round trip |
 | S13 ✅ | Rebalance + QoL: core API round 1 | [L] `mod.config` presets + generated Options page + per-save scope, `mod.store` (per-save data following retail's save / load / backup calls), pause-menu pages (one entry in retail's list), `mod.ui.native.on_draw`, customers `slot / reputation / budget / roster`; [M] **rebalance** 0.1.0: settings page with presets, 1.1 customer ledger, 1.6 buy / sell banner | `tests/lua/store.lua`, `tests/lua/rebalance.lua`; `rml det day2-shop --mods rebalance` |
+| S14 ✅ | Rebalance + QoL: core API round 2 (the rest of Classic+'s information rows) | [L] `mod.game.customers.on_deal` / `combo`, `mod.game.orders` (slots, `on_morning`), `mod.game.time` (period, owed stop, `cost(dest)`), `mod.ui.native.toast`, `on_draw(fn, "map")`; [M] **rebalance** 0.2.0: 1.2 deal history, 1.3 deal result line, 1.7 trip time on the town map, 1.8 order reminders | `tests/lua/world_deals.lua`, `world_orders.lua`, `world_time.lua`; `rml det` day2-shop / shop-session-week3 / town-rounds-week3 `--mods rebalance` |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -34,6 +35,38 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S14 result (2026-11-28) — rebalance + QoL, core API round 2
+
+Built (API 1.13; MOD-FORMAT rows, ENGINE-MAP "Deals, orders, time (S14)", openrecet
+`probes/mod-loader-s14-deals-orders-time.md`):
+- `mod.game.customers.on_deal(fn(e))` + `combo()`: one event per price decision in every machine with a dial (kinds
+  0 / 1 / 2 / 4), built from the state before / after each sim call (no hook inside the machines): outcome, reputation
+  points, grade, EXP rows, combo, gold. An accept fires when it is paid.
+- `mod.game.orders`: the 10 slots, `list / due`, `on_morning` (a post on the countdown's one call site).
+- `mod.game.time`: `period / owed / cursor / dest / cost(dest)`.
+- `mod.ui.native.toast` (painted lines that fade; replace by id, stack) and `on_draw(fn, "map")` (the town map).
+- [M] `mods/rebalance` 0.2.0 (not released): Deal History (ledger help line, `mod.store`), Deal Result Line, Trip Time
+  on the Map, Order Reminders (morning + on load + on the map).
+
+Retail facts found on the way (openrecet): the combo is a first-offer combo at any grade, ended by any answer but a
+paid deal; a request over budget costs no reputation, an order pickup over budget −1; a town stop before the
+Adventurers' Guild makes a dungeon run 3 periods (measured with the owed flag set by the test), the map's box says 2.
+
+Gates: `world_deals.lua` 20, `world_orders.lua` 6, `world_time.lua` 12, `rebalance.lua` 23, `rebalance_banner.lua` 5,
+`store.lua` 35, `ui.lua` 17; `det day2-shop --mods rebalance --end-at 4300` and `det town-rounds-week3 --mods rebalance
+--end-at 4000` IDENTICAL; `det shop-session-week3 --mods rebalance --modcfg rebalance.ledger=off --end-at 8900`
+IDENTICAL (12 deals, history written; with the ledger on the only difference is S13's pause list — the frame is
+inside the pause menu — RNG equal).
+
+Deviations / open:
+- 4.12 save protection not built. Leads (code only, openrecet probe file "Leads"): the ending's "save clear data" Yes
+  writes the working bank to SAVE SLOT `0x438b1e0` (= 0) whatever is there (`0x4905a8(v4)` in the credits function,
+  all_ida.c:19095); the pause Save cursor starts on `0x56e578c` = the bank the run was loaded from (NG+ / Survival: the
+  source save). Wants `mod.game.save` additions (current slot, first free, a cancellable save call) + `ending-week5-paid`.
+- The deal line's place (y 96) and the map line's (y 456) were picked on wine shots; the Windows faces are wider.
+- `on_deal` does not fire for the scripted tutorial machine `0x461c00` (its own states) or an order being placed (kind 3).
+- The reminder toast on a loaded save goes up at the load call; it shows once the house draws.
 
 ## S13.3 (2026-11-27) — owner: the counter menu's plates move, then snap, in widescreen; label fill too fat
 

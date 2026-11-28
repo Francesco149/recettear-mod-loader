@@ -220,3 +220,18 @@ scenario; [port] = ported / golden-checked in openrecet, read here without a ded
   picker), bank backups `0x47f172(i)` / `0x47f1a0(i)`, Clear Save Data `0x4902aa`; bank checksum = dword `0xb7f1`.
 - **Roster slots** [probe + port]: the closeness array (bank dword `0xb484 + slot`) is indexed by roster slot: active
   records 2..49 in order (`+0x514c` ≠ 0), three slots each for 13..17. Budget `0x45ecc0(id, slot)`.
+
+## Deals, orders, time (S14)
+
+Facts + measurements: openrecet `probes/mod-loader-s14-deals-orders-time.md`.
+
+- **Price decision** [probe, shop-session-week3 + three more]: state `0x730b534` 15 → 7 accept / 8 haggle-back / 9
+  walk-out / 40 over budget, inside one tick, in kinds 0 / 1 / 2 / 4; closeness word `Bd 0xb484 + slot` changes on that
+  tick; the accept is paid at 7 → 10 (`0x4606fc`: EXP rows `0x730b194` types / `0x6a5ea78` values, count `0x730b5bc`,
+  timeline `0x730b5c0`); combo `0x730b5c4`; level-up latch `0x730b53c`; tutorial flags bank bytes 179308 / 179310.
+  `on_deal` = a post on the loop's sim call `0x4536cb` comparing the tick's before / after.
+- **Orders** [probe, order-deadline-missed]: slots `bank + 173560 + 20·i` {active, kind, days, s16 slot, s16 customer,
+  qty}; kind name `0x6a5db98 + 76·kind + 32`; the morning countdown `0x45e67e` has one call site (post = on_morning).
+- **Time** [probe, town-rounds-week3, dungeon0-wipe]: period `Bd 0xb0fc`, owed stop `Bd 0xb382`; map cursor
+  `0x9643684`, destination states `0x9643588[7]`, closed flags `0x964362c[7]`; map render `0x49e3a3` (on_draw "map").
+

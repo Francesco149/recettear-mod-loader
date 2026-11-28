@@ -1,0 +1,12 @@
+[mod]
+id = "time_log"
+name = "Time log"
+version = "0.1.0"
+description = "Test: logs every change of the period / owed stop / scene (rml.log, \"[time]\" lines; TIMELOG). owe_at = F sets the owed flag at lockstep frame F (to measure a dungeon exit with a stop owed)."
+
+[loader]
+api = "1.13"
+
+[config.owe_at]
+type = "int"
+default = -1

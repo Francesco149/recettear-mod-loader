@@ -186,3 +186,21 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   3520'`, `tools/rml test R tests/lua/rebalance_banner.lua` — the banner on a customer request (5 checks).
 - `tools/win_steam.py lbl --mods label_shots --secs 25 --cfg width=1280 height=960` — painted label styles with the
   Windows faces (`out/label_shots.bmp`); wine substitutes the faces.
+
+## Commands (S14)
+
+- `tools/rml up R --movie shop-session-week3 --pace turbo --mods rebalance,deal_log …`, `tools/rml wait R
+  'mod.lockstep.frame() > 8950' --timeout 600`, `tools/rml test R tests/lua/world_deals.lua` — `customers.on_deal` over
+  a whole session (12 decisions), toasts, the mod's deal line + history (20 checks). `tests/mods/deal_log` = every deal
+  and every morning's orders in rml.log (`[deal]` / `[morning]`): the quickest look at any shop movie.
+- `tools/rml up R --movie order-deadline-missed --pace turbo --mods rebalance,deal_log …`, wait `> 10300`,
+  `tools/rml test R tests/lua/world_orders.lua` — order slots, the morning event at retail's countdown frames, reminder
+  lines (6 checks).
+- `tools/rml up R --movie town-rounds-week3 --cut 392 --pace turbo --mods rebalance …`, wait `> 450`,
+  `tools/rml test R tests/lua/world_time.lua` — `mod.game.time` on the map after one stop, the map draw pass, the mod's
+  trip line (12 checks; it pokes the owed flag / period / cursor and puts them back).
+- `tests/mods/time_log` — every change of period / owed stop / scene (`[time]` lines); `--modcfg time_log.owe_at=F`
+  sets the owed flag at frame F (a dungeon exit with a stop owed without playing one).
+- `rml down` takes ONE run name. In zsh an unquoted `$C` holding several `--cfg` words is one word: put the gate
+  commands in a bash script.
+

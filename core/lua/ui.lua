@@ -546,23 +546,62 @@ local function guard(name, f, ...)
 end
 
 -- ── HUD drawing (API 1.12): fn() after the house's 2D pass 0x40c962 (shop, counter, haggle; render only) ──
-local hud, hud_installed = {}, false
-function N.on_draw(fn)
-  hud[#hud + 1] = fn
-  if hud_installed then return end
-  hud_installed = true
+-- 1.13: on_draw(fn, "map") = after the town map's own render 0x49e3a3 (its markers, before the clock HUD).
+local SITES = { house = 0x40c962, map = 0x49e3a3 }
+local hud = {}
+function N.on_draw(fn, where)
+  where = where or 'house'
+  local target = assert(SITES[where], 'on_draw: where = "house" | "map"')
+  local list = hud[where]
+  if list then list[#list + 1] = fn return end
+  list = { fn }
+  hud[where] = list
   local n = 0
-  for _, s in ipairs(hook.calls_to(0x40c962)) do
+  for _, s in ipairs(hook.calls_to(target)) do
     n = n + 1
     hook.callsite(s, { post = function()
-      for i = 1, #hud do
-        local ok, err = pcall(hud[i])
-        if not ok then log('[ui] on_draw error (handler removed): ' .. tostring(err)); table.remove(hud, i); break end
+      for i = 1, #list do
+        local ok, err = pcall(list[i])
+        if not ok then log('[ui] on_draw error (handler removed): ' .. tostring(err)); table.remove(list, i); break end
       end
     end })
   end
-  log(('[ui] on_draw: %d house 2D site(s)'):format(n))
+  log(('[ui] on_draw: %d %s 2D site(s)'):format(n, where))
 end
+
+-- ── toasts (API 1.13): short lines over the house HUD that fade by themselves (a deal's result, a reminder) ──
+-- toast(text [, { ticks = 210, x = 320, y = 96, style = STYLE.toast, id }]) → the toast.  Painted labels, centred on
+-- x, newest at y and older ones pushed up by their height; a toast with the `id` of a live one replaces it.  Drawn
+-- in on_draw's passes (shop / counter / haggle, and the town map), one step per drawn game frame; render only.
+N.STYLE.toast = { face = 'Comic Sans MS', px = 16, weight = 900, top = 0xffffff, bottom = 0xc9d4ff, edge_rgb = 0x14151c, edge = 2, shadow = 2, fat = 1 }
+local toasts, toast_installed = {}, false
+local function toast_draw()
+  local y
+  for i = #toasts, 1, -1 do
+    local t = toasts[i]
+    t.age = t.age + 1
+    if t.age > t.ticks then table.remove(toasts, i)
+    else
+      local a = math.min(1, t.age / 8, (t.ticks - t.age) / 20)
+      local argb = bit.bor(bit.lshift(math.floor(a * 255 + 0.5), 24), 0xffffff)
+      local l = N.label(t.text, t.style)
+      y = y and y - (l and l.h or 20) or t.y
+      if l then N.draw_label(l, t.x, y, argb) else N.text(t.x, y - 8, t.text, 0xff7f7f7f, 1, 'c') end
+    end
+  end
+end
+function N.toast(text, o)
+  o = o or {}
+  local t = { text = tostring(text), ticks = o.ticks or 210, x = o.x or 320, y = o.y or 96, style = o.style or N.STYLE.toast,
+              id = o.id, age = 0 }
+  if t.id ~= nil then
+    for i = #toasts, 1, -1 do if toasts[i].id == t.id then table.remove(toasts, i) end end
+  end
+  toasts[#toasts + 1] = t
+  if not toast_installed then toast_installed = true; N.on_draw(toast_draw); N.on_draw(toast_draw, 'map') end
+  return t
+end
+function N.toasts() return toasts end
 
 -- ── hooks (installed on the first page) ──
 local installed = false
