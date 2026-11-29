@@ -30,6 +30,7 @@ the showcase screenshots exist (S12).
 | S14 ✅ | Rebalance + QoL: core API round 2 (the rest of Classic+'s information rows) | [L] `mod.game.customers.on_deal` / `combo`, `mod.game.orders` (slots, `on_morning`), `mod.game.time` (period, owed stop, `cost(dest)`), `mod.ui.native.toast`, `on_draw(fn, "map")`; [M] **rebalance** 0.2.0: 1.2 deal history, 1.3 deal result line, 1.7 trip time on the town map, 1.8 order reminders | `tests/lua/world_deals.lua`, `world_orders.lua`, `world_time.lua`; `rml det` day2-shop / shop-session-week3 / town-rounds-week3 `--mods rebalance` |
 | S15 ✅ | Rebalance + QoL: save protection (4.12) | [L] `mod.game.save` 1.14: the run (id kept beside each save in its mod.store file), `last_slot / free / cursor / set_cursor`, `on_picker` (pause Save page, ending picker), `on_overwrite` (retail's box: text + default); mod.store built at the first safepoint with no mod installed; [M] **rebalance**: Save Protection row | `tests/lua/save.lua` (newgame-plus), `save_ending.lua` (ending-week5-paid), `rebalance.lua`, `store.lua`; `rml det day2-shop --mods rebalance` |
 | S16 ✅ | Rebalance + QoL: the rest of Classic+'s information rows | [L] API 1.15: `customers.limit()` (retail's budget check on your price), `items.stats / stats_text / on_window` (gear stats as retail sums them; draw in the item box), `news.text` + `active()` text / rate / last_day, `on_draw(fn, "guild")`; [M] **rebalance** 0.3.0 (unreleased): 1.5 over-budget hint, 1.9 news on the map + Market menu, 1.10 stats in the item box | `tests/lua/classic_rest.lua`, `world_deals.lua`; `rml det day2-shop` / `market-buy-display --mods rebalance` |
+| S17 ✅ | Rebalance + QoL: the rest of Classic+ and Rebalanced's friction rows | [L] API 1.16: `assets.load / free`, `customers.portrait / on_combo_break`, `orders.late_pickups`, `mod.game.text` (tuto records), `mod.game.events` (seen / loop / fast_forward), `dungeon.drops / bosses / boss_floor`, `camera.project`, `party.set_alpha`, `on_draw(fn, "dungeon")`; [M] **rebalance**: Notebook faces, 1.4 honest tutorial + first-time tips, 2.1 combo, 2.2 late pickups, 3.3 scene skip, 4.1 companions, 4.2 drop labels, 4.3 boss bar | `tests/lua/combo_late.lua`, `text_events.lua`, `dungeon_hud.lua`, `rebalance.lua`; `rml det day2-shop --mods rebalance` (sim / text rows off) |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -37,6 +38,34 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S17 result (2026-11-29) — faces in the Notebook, the rest of Classic+, Rebalanced's friction rows
+
+- **Retail** (openrecet `probes/mod-loader-s17-combo-and-late-orders.md`, `-dungeon-hud.md`, `-text-and-scenes.md`):
+  the combo is zeroed by the opening, 8 / 40, pickup 17 and the master's state 11 (every tick of a visit without a
+  paid deal); refusing a NEW order never touched it (S14 said otherwise); a seller can only be turned down by an offer
+  they walk away from. A skipped order day comes back as queue kind 4 = a scolding visit (b5a8 5), no hand-over.
+  The "30 % over base" lesson is shop dialogue (tuto1 record 97, also Tear's Selling Lecture), not an event script.
+  Retail fast-forwards a seen script while Button 3 is held; loop count bank dword 0xb0f9. Drops = table
+  `0x6956cb0`; projection `0x490c78` (out[2] is an INT); party billboards `0x4564d4`; Tear comes into dungeons.
+- [L] API 1.16 (MOD-FORMAT rows, ENGINE-MAP "Portraits, combo, late orders, dungeon HUD, text, events (S17)").
+- [M] rebalance: ledger + Orders page show the customer's standee (head and shoulders, LRU of 4); Honest Tutorial
+  (tuto1 97–101 rewritten; tips for the first Just / Near / Combo / boom on a Tear card, kept in mod.store); Saying No
+  Keeps Combo (lowball / no_stock / no_goods); Late Order Pickups; Skip Seen Scenes (loop ≥ 1, Button 4 = watch);
+  Recette and Tear (Shown / Faded / Hidden); Drop Labels ("New!" = not in the book and not in the bag); Boss Health
+  Bar (top middle). Combo and late pickups change the sim: on in Rebalanced, off in Classic+.
+- Gates: combo_late — nothing / lowball / incomplete (kept at f5966 / f5036 / f7487), week3 (haggle f4162, over budget
+  f6110, haggle f7321 not kept), late 9 (pickup machine, line 18, retail bytes back); text_events lecture 8, loop 5
+  (2/6 on loop 2 in 43 ticks; retail with A ≈ 660); dungeon_hud 18 (drops, project, label "Bat Wing+2" + New!, companions hidden, Charme's bar after the intro); rebalance 36; `det day2-shop --mods rebalance --end-at 4300` with
+  combo_keep / late_orders / skip_seen / honest_tutorial off IDENTICAL (with Honest Tutorial on, the only diffs are
+  the lesson text it writes).
+- Found on the way: an FFI call into retail from inside a callsite hook corrupted the Lua stack when retail's inner
+  call went through another loader hook → `mem.project` is a C function; the API minor (`RML_API_MINOR`) has to move
+  with `RML_API_VERSION` (a mod declaring 1.16 was refused).
+- Open: a paid late pickup not seen (no recording has the goods with the due day skipped); line 18 for orderers other
+  than Louie is code-only; the Faded mode's overlap box is a guess (owner's eyes); several bosses at once show one bar
+  each (≤ 3); the tips card's place (left, y 300) not looked at in a live shop; mod.text inserts / event-script edits
+  (the `0x46de89` hook) not built — the honest tutorial only needed record rewrites.
 
 ## S16 result (2026-11-28) — the rest of Classic+'s information rows (1.5, 1.9, 1.10)
 

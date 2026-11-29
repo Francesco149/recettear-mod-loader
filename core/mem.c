@@ -253,6 +253,16 @@ static int l_scan(lua_State *L) {
 // VirtualProtect to RWX, memcpy, restore the old protection, flush the icache.  The general
 // code-patching primitive for RE that isn't yet a semantic loader op (mod.game.*).  Returns false if
 // the range isn't readable or the protect fails.
+// mem.project(x, y, z) -> sx, sy, vz (an int: retail stores out[2] as (int) view-space z): retail's world → 640×480 projection 0x490c78 (cdecl; out[2] < 0 = in front).
+// A Lua C function, not an FFI call: retail's inner call runs through loader hooks that may re-enter Lua, which is
+// safe across a C boundary and corrupts the stack under an FFI call (seen in the dungeon draw pass, S17).
+static int l_project(lua_State *L) {
+    float x = (float)luaL_checknumber(L, 1), y = (float)luaL_checknumber(L, 2), z = (float)luaL_checknumber(L, 3);
+    union { float f[3]; int32_t i[3]; } out = { { 0, 0, 0 } };
+    ((void (__cdecl *)(float, float, float, float *))0x490c78u)(x, y, z, out.f);
+    lua_pushnumber(L, out.f[0]); lua_pushnumber(L, out.f[1]); lua_pushnumber(L, out.i[2]);   // out[2] = (int) view z
+    return 3;
+}
 static int l_patch(lua_State *L) {
     uintptr_t a = (uintptr_t)lua_tonumber(L, 1);
     size_t n = 0; const char *s = luaL_checklstring(L, 2, &n);
@@ -281,7 +291,7 @@ void mem_install_lua(lua_State *L) {
 #undef TYPED
 #define FN(name, fn) do { lua_pushcfunction(L, fn); lua_setfield(L, -2, name); } while (0)
     FN("read_bytes", l_read_bytes); FN("read_cstr", l_read_cstr); FN("write_bytes", l_write_bytes);
-    FN("readable", l_readable); FN("writable", l_writable); FN("patch", l_patch);
+    FN("readable", l_readable); FN("writable", l_writable); FN("patch", l_patch); FN("project", l_project);
     FN("scan", l_scan); FN("module", l_module); FN("reloc", l_reloc); FN("base", l_base);
 #undef FN
     g_mem_ref = luaL_ref(L, LUA_REGISTRYINDEX);   // pops the table, keeps it alive

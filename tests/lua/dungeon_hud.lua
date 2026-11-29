@@ -12,8 +12,13 @@ local function frames(n) for _ = 1, n do coroutine.yield() end end
 local D, P, CAM, R = mod.game.dungeon, mod.game.party, mod.game.camera, rebalance
 local function frame() return mod.lockstep.frame() end
 local function wait_frame(f) for _ = 1, 400000 do if frame() >= f then return true end frames(1) end return false end
-local drawn = 0
-mod.ui.native.on_draw(function() drawn = drawn + 1 end, 'dungeon')
+local drawn, PJ, LABELS = 0, nil, {}
+mod.ui.native.on_draw(function()       -- projection + labels are render-time reads: taken in the dungeon pass
+  drawn = drawn + 1
+  local l = P.pos(0)
+  if l[1] then PJ = { CAM.project(l[1], l[2], l[3]) } end
+  LABELS = R.drop_labels()
+end, 'dungeon')
 
 local co = coroutine.create(function()
   check('reached f59600', wait_frame(59600))
@@ -23,11 +28,10 @@ local co = coroutine.create(function()
   for _, d in ipairs(D.drops()) do if d.id == 3110 then item = d end end
   check('drops(): item 3110 +2 lying at rest', item and item.plus == 2 and item.state == 1 and not item.unappraised and item.slot == 13,
         item and ('slot %d state %d plus %d'):format(item.slot, item.state, item.plus))
-  local l = P.pos(0)
-  local sx, sy, front = CAM.project(l[1], l[2], l[3])
+  local sx, sy, front = PJ and PJ[1], PJ and PJ[2], PJ and PJ[3]
   check('project(): the leader on screen, in front', front and sx > 100 and sx < 540 and sy > 100 and sy < 460, ('%.0f %.0f'):format(sx or -1, sy or -1))
   check('reached f59670', wait_frame(59670))
-  local labels = R.drop_labels()
+  local labels = LABELS
   local lab
   for _, x in ipairs(labels) do if x.text:find('+2', 1, true) then lab = x end end
   check('drop label for it, marked as the one A takes', lab and lab.reach, lab and lab.text)

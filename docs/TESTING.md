@@ -233,3 +233,18 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   Shell Chestpiece request) then `rml shot`; the map news on `town-rounds-week3 --cut 392`; the Market menu on
   `market-buy-display --cut 320` (f373); the stat line on `market-buy-display --cut 480`.
 
+
+## Commands (S17)
+
+- Combo + late pickups (no mods; the test registers its own handler): `tools/rml up R --movie MOVIE --pace turbo`,
+  `tools/rml lua R 'CASE = "C" return 1'`, `tools/rml test R tests/lua/combo_late.lua --timeout 1500` — MOVIE / C:
+  request-refused-nothing / nothing, buy-lowball-walkout / lowball, order-return-incomplete / incomplete,
+  shop-session-week3 / week3, order-late-pickup / late.
+- Text + events: `tools/rml up R --movie tear-menu-pages --pace turbo --mods rebalance --modcfg rebalance.combo_keep=false
+  rebalance.late_orders=false`, CASE "lecture" (`tests/lua/text_events.lua`); `--movie week5-gameover`, CASE "loop".
+- Dungeon: `tools/rml up R --movie dungeon1-charme --pace turbo --mods rebalance --modcfg rebalance.combo_keep=false
+  rebalance.late_orders=false`, `tools/rml test R tests/lua/dungeon_hud.lua --timeout 12000` (≈ 45 min under load;
+  pictures `<run>/dh_*.bmp`).
+- Movies recorded without the sim rows replay differently with them on: test / det other rows with
+  `--modcfg rebalance.combo_keep=false rebalance.late_orders=false` (+ `skip_seen=false honest_tutorial=false` for det).
+- Render-time reads (projection, labels) only make sense inside a draw pass: take them in `on_draw(fn, "dungeon")`.

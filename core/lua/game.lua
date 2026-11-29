@@ -447,11 +447,10 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set, gfx)
   -- project(x, y, z) (API 1.16): a world point → the 640×480 virtual screen through retail's own 0x490c78 (the HUD uses
   -- it for the bag-full notice and the enemy plate; the widescreen remap sits on its inner call): sx, sy, in_front.
   -- Call it while the frame renders (the view is rebuilt per frame).  openrecet probes/mod-loader-s17-dungeon-hud.md.
-  local PROJ = ffi.cast(ffi.typeof('void (__cdecl *)(float, float, float, float *)'), 0x490c78)
-  local pout = ffi.new('float[3]')
+  -- (a C function in mem: an FFI call here broke the Lua stack when retail's inner call re-entered Lua from a hook)
   function C.project(x, y, z)
-    PROJ(x, y, z, pout)
-    return pout[0], pout[1], pout[2] < 0
+    local sx, sy, vz = mem.project(x, y, z)
+    return sx, sy, vz < 0
   end
   return C
 end
