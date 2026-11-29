@@ -37,6 +37,8 @@ end
 local co = coroutine.create(function()
   local cfg = R.cfg
   local titles = table.concat(ui.pages(), '|')
+  local lf = io.open('rml.log', 'rb'); local ltxt = lf and lf:read('*a') or ''; if lf then lf:close() end
+  check('every call-site hook installed (no "table full")', not ltxt:find('table full', 1, true))
   check('settings page + ledger page registered', titles:find('Rebalance + QoL', 1, true) and titles:find('Customers', 1, true), titles)
   check('default preset = Rebalanced', cfg.preset() == 'rebalanced' and cfg.get('ledger') == 'hearts' and cfg.get('deal_banner') == true, cfg.preset())
   check('no banner at the title', R.banner() == nil)

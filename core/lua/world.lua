@@ -1287,7 +1287,7 @@ function B.calendar(mem)
 end
 
 -- ── dungeon (openrecet tools/drive/vars.json; bosses/combat-core.md) ──
-function B.dungeon(mem)
+function B.dungeon(mem, sym, hook, log)
   local G = {}
   function G.here() return (mem.read_i32(0x438b4dc) or 0) >= 4 and (mem.read_i32(0x438b1c0) or 0) == 1 end
   function G.id() return mem.read_i32(0x438b4c8) end
@@ -1337,6 +1337,92 @@ function B.dungeon(mem)
     return t
   end
   function G.hud_slide() return mem.read_f32(0x438b1dc) end   -- 1 = the HUD slid off (a boss intro), 0 = in play
+  -- on_drop(fn(e)) (API 1.17) — an enemy's drop roll (0x42e1a6(actor), every call site): retail draws r = rand()%1000
+  -- against five weights (floats 0x438bef4 + 4k, × 1000, cumulative): kinds 0 / 1 = fixed lists, 2 / 3 / 4 = the enemy's
+  -- own item at rarity 0 / 1 / 2 (0x43183e(type, rarity, variant): a table lookup, no rand), the rest = nothing.
+  -- (call sites 0x42ea2b, 0x431337.)  e = {actor, type, variant, items = {[0] = id, id, id}, weights = {[0] = w0 .. w4}}; a handler returns a new weights
+  -- table (any of [0..4]) or nil.  Written before the roll; after it each weight still holding the written value gets
+  -- retail's back (the roll's own refresh 0x435fbb may already have replaced them).  No rand is added; a different
+  -- outcome changes the draws after it (an item spawn draws 5).  openrecet probes/mod-loader-s18-drops.md.
+  local W0 = 0x438bef4
+  local LOOK = ffi.cast(FN_I_III, 0x43183e)
+  local drop_fns, drop_hooked, drop_saved = {}, false, nil
+  local done_fns, drop_e = {}, nil
+  local function drop_pre(ctx)
+    drop_saved, drop_e = nil, nil
+    if #done_fns > 0 then
+      local a = mem.read_u32(ctx.esp)
+      if a and a ~= 0 then
+        local ty, var = mem.read_i32(a + 0x424), mem.read_i32(a + 0xae4)
+        drop_e = { actor = a, type = ty, variant = var, x = mem.read_f32(a + 0x3e4), y = mem.read_f32(a + 0x3e8), z = mem.read_f32(a + 0x3ec) }
+      end
+    end
+    if #drop_fns == 0 then return end
+    local a = mem.read_u32(ctx.esp)
+    if not a or a == 0 then return end
+    local ty, var = mem.read_i32(a + 0x424), mem.read_i32(a + 0xae4)
+    local e = { actor = a, type = ty, variant = var, items = {}, weights = {} }
+    for r = 0, 2 do e.items[r] = LOOK(ty, r, var) end
+    for k = 0, 4 do e.weights[k] = mem.read_f32(W0 + 4 * k) end
+    local w
+    for i = 1, #drop_fns do
+      local ok, r = pcall(drop_fns[i], e)
+      if not ok then if log then log('[dungeon] on_drop: ' .. tostring(r)) end elseif type(r) == 'table' then w = r end
+    end
+    if not w then return end
+    drop_saved = {}
+    for k = 0, 4 do
+      if w[k] and w[k] ~= e.weights[k] then
+        mem.write_f32(W0 + 4 * k, w[k])
+        drop_saved[k] = { old = e.weights[k], new = mem.read_f32(W0 + 4 * k) }
+      end
+    end
+  end
+  local function drop_post()
+    if drop_e then
+      local e = drop_e
+      drop_e = nil
+      e.items = {}
+      for r = 0, 2 do e.items[r] = LOOK(e.type, r, e.variant) end
+      e.boss = G.is_boss(e.type)
+      for i = 1, #done_fns do local ok, r = pcall(done_fns[i], e) if not ok and log then log('[dungeon] on_drop_done: ' .. tostring(r)) end end
+    end
+    if not drop_saved then return end
+    for k, v in pairs(drop_saved) do if mem.read_f32(W0 + 4 * k) == v.new then mem.write_f32(W0 + 4 * k, v.old) end end
+    drop_saved = nil
+  end
+  function G.drop_weights() local t = {} for k = 0, 4 do t[k] = mem.read_f32(W0 + 4 * k) end return t end
+  function G.drop_items(ty, var) local t = {} for r = 0, 2 do t[r] = LOOK(ty, r, var) end return t end
+  -- is_boss(type) (0x431990: the boss classes, whose kills skip the fixed lists); spawn_drop(x, y, z, id [, unappraised])
+  -- = retail's own drop spawn 0x44b0f3(party, x, y, z, id + 7, 1, 0, unappraised, 0) (5 rand draws: age, +N, …);
+  -- on_drop_done(fn(e{actor, type, variant, x, y, z, items, boss})) after an enemy's roll (a place to add a drop).
+  local IS_BOSS = ffi.cast(FN_I_I, 0x431990)
+  local SPAWN = ffi.cast('int (__cdecl *)(int, float, float, float, int, int, float, int, int)', 0x44b0f3)
+  function G.is_boss(ty) return ty ~= nil and IS_BOSS(ty) ~= 0 end
+  function G.spawn_drop(x, y, z, id, unappraised)
+    if not id or id <= 0 then return false end
+    SPAWN(mem.read_i32(0x56da1b8) or 0, x, y, z, id + 7, 1, 0, unappraised and 1 or 0, 0)
+    return true
+  end
+  local RAND = ffi.cast(FN_I_V, 0x471084)
+  function G.rand() return RAND() end                -- retail's own rand (the CRT stream every roll draws from)
+  function G.on_drop_done(fn)
+    assert(type(fn) == 'function', 'on_drop_done(fn)')
+    if not drop_hooked then G.on_drop(function() end) end
+    if drop_hooked then done_fns[#done_fns + 1] = fn end
+    return drop_hooked
+  end
+  function G.on_drop(fn)
+    assert(type(fn) == 'function', 'on_drop(fn)')
+    if not drop_hooked then
+      local n = 0
+      for _, site in ipairs({ 0x42ea2b, 0x431337 }) do if hook and hook.callsite(site, { pre = drop_pre, post = drop_post }) then n = n + 1 end end
+      drop_hooked = n > 0
+      if log then log(('[dungeon] on_drop: %d call sites'):format(n)) end
+    end
+    if drop_hooked then drop_fns[#drop_fns + 1] = fn end
+    return drop_hooked
+  end
   return G
 end
 
