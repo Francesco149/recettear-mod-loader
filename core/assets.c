@@ -335,6 +335,98 @@ static int l_hash(lua_State *L) {
     lua_pushstring(L, buf);
     return 1;
 }
+// ---- mod.assets.load / free (API 1.16): a game picture loaded on demand into a loader-owned slot ----------------
+// Retail's own loader (0x47193c through load_detour: loose file, then the archives; recolour sets apply) into a slot
+// of group RML_GROUP, which retail never frees by group (its group frees are 1..17 and 0..29).  Retail's loader shows a
+// MessageBox for a missing file and for a full texture table (200 entries, 0x47183b): both are checked first.
+#define VA_TEX_REG   0x47183bu   // int __cdecl (int *slot): registers the slot in the table 0x73a97e8
+#define VA_STORAGE   0x4346bfu   // int __cdecl (const char *path, void *buf): archive read → bytes (0 = not there)
+#define TEX_TABLE    0x73a97e8u
+#define TEX_TABLE_N  200
+#define RML_GROUP    0x52
+#define NMODSLOT     32
+static int g_modslot[NMODSLOT][4];
+typedef int (__cdecl *storage_fn)(const char *, void *);
+static int table_free(void) {
+    int n = 0;
+    for (int i = 0; i < TEX_TABLE_N; i++) if (((volatile int *)TEX_TABLE)[i] == 0) n++;
+    return n;
+}
+static int file_exists(const char *path, int w, int h) {
+    FILE *f = fopen(path, "rb");
+    if (f) { fclose(f); return 1; }
+    void *buf = malloc((size_t)8 * w * h);      // retail's own buffer size for this read
+    if (!buf) return 0;
+    int n = ((storage_fn)VA_STORAGE)(path, buf);
+    free(buf);
+    return n > 0;
+}
+// the opaque rectangle of a 32-bit texture (alpha > 16), for framing a standee; 0 = not a format it reads
+static int tex_bbox(void *tex, int r[4]) {
+    void **vt = *(void ***)tex;
+    typedef HRESULT (WINAPI *desc_fn)(void *, UINT, DWORD *);
+    typedef HRESULT (WINAPI *lock_fn)(void *, UINT, void *, const RECT *, DWORD);
+    typedef HRESULT (WINAPI *unlock_fn)(void *, UINT);
+    DWORD d[8];
+    if (((desc_fn)vt[14])(tex, 0, d) != 0 || d[0] != 21 /* A8R8G8B8 */) return 0;
+    struct { INT pitch; void *bits; } lr;
+    if (((lock_fn)vt[16])(tex, 0, &lr, NULL, 0x10) != 0) return 0;
+    int x0 = (int)d[6], y0 = (int)d[7], x1 = -1, y1 = -1;
+    for (int y = 0; y < (int)d[7]; y++) {
+        const uint8_t *row = (const uint8_t *)lr.bits + (size_t)lr.pitch * y;
+        for (int x = 0; x < (int)d[6]; x++)
+            if (row[4 * x + 3] > 16) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                y1 = y;
+            }
+    }
+    ((unlock_fn)vt[17])(tex, 0);
+    if (x1 < 0) return 0;
+    r[0] = x0; r[1] = y0; r[2] = x1 + 1; r[3] = y1 + 1;
+    return 1;
+}
+// mod.assets.load(path, w, h) → slot, {x0, y0, x1, y1} (opaque rect, 32-bit pictures) | nil, err.  w / h = the picture's
+// size (retail passes them to D3DX).  Main thread only.  The same path again returns the slot it is already in.
+static int l_load(lua_State *L) {
+    const char *path = luaL_checkstring(L, 1);
+    int w = (int)luaL_checkinteger(L, 2), h = (int)luaL_checkinteger(L, 3);
+    if (!g_orig) { lua_pushnil(L); lua_pushliteral(L, "asset layer off"); return 2; }
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) { lua_pushnil(L); lua_pushliteral(L, "bad size"); return 2; }
+    if (!*(void **)0x73dfcbcu) { lua_pushnil(L); lua_pushliteral(L, "no device"); return 2; }
+    int *s = assets_slot(path);
+    if (!s) {
+        int k = -1;
+        for (int i = 0; i < NMODSLOT; i++) if (!g_modslot[i][0]) { k = i; break; }
+        if (k < 0) { lua_pushnil(L); lua_pushliteral(L, "all mod slots in use (free some)"); return 2; }
+        if (table_free() < 16) { lua_pushnil(L); lua_pushliteral(L, "retail's texture table is nearly full"); return 2; }
+        if (!file_exists(path, w, h)) { lua_pushnil(L); lua_pushliteral(L, "no such file"); return 2; }
+        s = g_modslot[k];
+        load_detour(RML_GROUP, s, path, w, h);
+        if (!s[0]) { lua_pushnil(L); lua_pushliteral(L, "retail's loader left the slot empty"); return 2; }
+    }
+    lua_pushnumber(L, (lua_Number)(uintptr_t)s);
+    int r[4];
+    if (tex_bbox((void *)(uintptr_t)s[0], r)) {
+        lua_createtable(L, 4, 0);
+        for (int i = 0; i < 4; i++) { lua_pushinteger(L, r[i]); lua_rawseti(L, -2, i + 1); }
+    } else lua_pushnil(L);
+    return 2;
+}
+// mod.assets.free(slot) → true: a slot load() gave (retail's own free: release + unregister)
+static int l_free(lua_State *L) {
+    int *s = (int *)(uintptr_t)(uint32_t)luaL_checknumber(L, 1);
+    for (int i = 0; i < NMODSLOT; i++)
+        if (s == g_modslot[i]) {
+            if (s[0]) ((free_fn)VA_TEX_FREE)((void *)(uintptr_t)s[0]);
+            s[0] = 0;
+            lua_pushboolean(L, 1);
+            return 1;
+        }
+    lua_pushboolean(L, 0);
+    return 1;
+}
 // mod.assets.stats() → {textures, transforms, transform_ms}
 static int l_stats(lua_State *L) {
     lua_newtable(L);
@@ -352,6 +444,8 @@ void assets_push_lua(lua_State *L) {
     lua_pushcfunction(L, l_reload);      lua_setfield(L, -2, "reload");
     lua_pushcfunction(L, l_stats);       lua_setfield(L, -2, "stats");
     lua_pushcfunction(L, l_hash);        lua_setfield(L, -2, "hash");
+    lua_pushcfunction(L, l_load);        lua_setfield(L, -2, "load");
+    lua_pushcfunction(L, l_free);        lua_setfield(L, -2, "free");
 }
 
 void assets_install(void) {

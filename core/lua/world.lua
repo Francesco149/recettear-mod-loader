@@ -232,6 +232,18 @@ function B.customers(mem, sym, hook, log)
              budget_lo = mem.read_i32(b + 0x51d0), budget_hi = mem.read_i32(b + 0x51d4),
              initial_pct = mem.read_i32(b + 0x51c8) }
   end
+  -- portrait(id, pose) (API 1.16): the customer's dialogue standee, "bmp/ivent/03lui_00.tga" (512 × 512, 32-bit) — the
+  -- record's grp names (+0x44, 20 × 0x100; count +0x5144), filled at startup from the customer's file: script
+  function C.portrait(id, pose)
+    if not id or id < 0 or id >= 50 then return nil end
+    local b = CREC + id * CSTRIDE
+    pose = pose or 0
+    local n = mem.read_i32(b + 0x5144) or 0
+    if pose < 0 or pose >= math.min(n, 20) then return nil end
+    local name = mem.read_cstr(b + 0x44 + 0x100 * pose, 0x100)
+    if not name or name == '' then return nil end
+    return 'bmp/' .. name
+  end
   function C.closeness(id)         -- bank dword 0xb484 + id: low i16 = closeness ×10, high = loyalty level 0..8
     local v = bd(mem, 0xb484 + id) or 0
     local lo = bit.band(v, 0xffff); if lo >= 0x8000 then lo = lo - 0x10000 end

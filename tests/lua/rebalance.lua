@@ -73,8 +73,23 @@ local co = coroutine.create(function()
   local met = 0
   for _, c in ipairs(roster) do if c.points > 0 or c.hearts > 0 then met = met + 1 end end
   check('one row per customer dealt with', #rows == met and met == 9 and rows[1].label == 'Louie', ('%d rows, %d met'):format(#rows, met))
+  -- the selected customer's portrait (API 1.16: customers.portrait + assets.load / free)
+  check('portrait path from the record', C.portrait(rows[1].customer) == 'bmp/ivent/03lui_00.tga', tostring(C.portrait(rows[1].customer)))
+  frames(3)
+  local pt = R.portrait(rows[1].customer)
+  check('portrait loaded, framed on the figure', pt and pt.v0 > 20 and pt.v0 < 120 and pt.side >= 150 and m.read_u32(pt.slot) ~= 0,
+        pt and ('v0 %d side %d u0 %d'):format(pt.v0, pt.side, pt.u0))
+  local s2, err = mod.assets.load('bmp/ivent/no_such_picture.tga', 512, 512)
+  check('a missing picture: nil, no MessageBox', s2 == nil and err == 'no such file', tostring(err))
+  while TEST_HOLD do frames(10) end            -- rml lua R 'TEST_HOLD = true' before the test: hold here for a shot
   check('row text', rows[1].value() == 'Lv 0  7/10' and rows[1].help[1] == '3 more points to Lv 1' and #rows[1].help == 1, rows[1].value() .. ' / ' .. tostring(rows[1].help[1]))
   for _ = 1, 7 do press(P.D) end
+  frames(5)
+  local n = 0
+  for _, id in ipairs({ 2, 3, 4, 11, 13, 20 }) do if R.portrait(id) then n = n + 1 end end
+  local live = 0
+  for i = 0, 199 do if m.read_i32(0x73a97e8 + 4 * i) ~= 0 then live = live + 1 end end
+  check('portraits: six loaded through the last four (LRU), retail\'s table not grown past it', n == 6 and live < 190, ('%d loaded, %d in the table'):format(n, live))
   check('the list scrolls (four rows shown)', ui.state().row == 7 and ui.state().top == 4, ('row %d top %d'):format(ui.state().row, ui.state().top))
   cfg.set('ledger', 'full')
   rows = R.ledger_rows()
