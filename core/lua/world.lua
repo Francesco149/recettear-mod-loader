@@ -1394,14 +1394,14 @@ function B.dungeon(mem, sym, hook, log)
   function G.drop_weights() local t = {} for k = 0, 4 do t[k] = mem.read_f32(W0 + 4 * k) end return t end
   function G.drop_items(ty, var) local t = {} for r = 0, 2 do t[r] = LOOK(ty, r, var) end return t end
   -- is_boss(type) (0x431990: the boss classes, whose kills skip the fixed lists); spawn_drop(x, y, z, id [, unappraised])
-  -- = retail's own drop spawn 0x44b0f3(party, x, y, z, id + 7, 1, 0, unappraised, 0) (5 rand draws: age, +N, …);
+  -- = retail's own drop spawn 0x44b0f3(&leader 0x56da1b8, x, y, z, id + 7, 1, 0, unappraised, 0) (5 rand draws: age, +N, …);
   -- on_drop_done(fn(e{actor, type, variant, x, y, z, items, boss})) after an enemy's roll (a place to add a drop).
   local IS_BOSS = ffi.cast(FN_I_I, 0x431990)
   local SPAWN = ffi.cast('int (__cdecl *)(int, float, float, float, int, int, float, int, int)', 0x44b0f3)
   function G.is_boss(ty) return ty ~= nil and IS_BOSS(ty) ~= 0 end
   function G.spawn_drop(x, y, z, id, unappraised)
     if not id or id <= 0 then return false end
-    SPAWN(mem.read_i32(0x56da1b8) or 0, x, y, z, id + 7, 1, 0, unappraised and 1 or 0, 0)
+    SPAWN(0x56da1b8, x, y, z, id + 7, 1, 0, unappraised and 1 or 0, 0)          -- the leader record itself
     return true
   end
   local RAND = ffi.cast(FN_I_V, 0x471084)
@@ -1411,6 +1411,51 @@ function B.dungeon(mem, sym, hook, log)
     if not drop_hooked then G.on_drop(function() end) end
     if drop_hooked then done_fns[#done_fns + 1] = fn end
     return drop_hooked
+  end
+  -- ── quick use (API 1.17; openrecet probes/mod-loader-s18-drops.md "Item use") ──
+  -- heal_state() → {hp, sp, max_hp, max_sp, can} — can = the pause menu's own Use would be allowed now on the field:
+  -- control not locked (0x438b8b0 == −1), no floor end (0x438be98), no portal prompt (0x438be9c), skill timers 0
+  -- (0x56dae9c / 0x56daea4), alive.  heals(h) → HP, SP retail's food would give (0x4848c4 / 0x484948; 0 = none).
+  -- use_item(h) — the bag's item h used as the menu's Use does: food 0x4849a6(h, &dHP, &dSP) (1–2 rand draws), else
+  -- medicine 0x484bcb(h); off the bag (compacted, −1 at the end); the gain popped over the leader (0x44b1c0, kind 1 HP /
+  -- 6 SP).  → dHP, dSP or nil.  Changes the sim.
+  local HP_OF = ffi.cast(FN_I_I, 0x4848c4)
+  local SP_OF = ffi.cast(FN_I_I, 0x484948)
+  local EAT = ffi.cast('int (__cdecl *)(int, int *, int *)', 0x4849a6)
+  local MEDS = ffi.cast(FN_I_I, 0x484bcb)
+  local IS_KIND = ffi.cast('int (__cdecl *)(int, const char *)', 0x49ef78)
+  local POP = ffi.cast('void (__cdecl *)(float, float, float, int, int)', 0x44b1c0)
+  local outs = ffi.new('int[2]')
+  local function chara() return bank(mem) + 0x2ceb0 + 0x6c * (mem.read_i32(0x438b7d8) or 0) end
+  function G.heal_state()
+    local c = chara()
+    local t = { hp = mem.read_f32(0x56db0bc), sp = mem.read_f32(0x56db0c0),
+                max_hp = (mem.read_i16(c + 0x3c) or 0) + (mem.read_i16(c + 0x3e) or 0),
+                max_sp = (mem.read_i16(c + 0x40) or 0) + (mem.read_i16(c + 0x42) or 0) }
+    t.can = G.here() and mem.read_i32(0x438b8b0) == -1 and (mem.read_i32(0x438be98) or 1) == 0 and (mem.read_i32(0x438be9c) or 1) == 0
+            and (mem.read_i32(0x56dae9c) or 1) == 0 and (mem.read_i32(0x56daea4) or 1) == 0 and (t.hp or 0) > 0
+    return t
+  end
+  function G.heals(h) if not h or h < 0 then return 0, 0 end return HP_OF(h), SP_OF(h) end
+  function G.is_food(h) return h and h >= 0 and IS_KIND(h, 'Food') ~= 0 end
+  function G.use_item(h)
+    local n, at = mem.read_i32(0x5c5a98) or 0, nil
+    for i = 0, n - 1 do if mem.read_i32(0x438b5ec + 4 * i) == h then at = i break end end
+    if not at then return nil end
+    local dhp, dsp = 0, 0
+    if IS_KIND(h, 'Food') ~= 0 then
+      outs[0], outs[1] = 0, 0
+      local r = EAT(h, outs, outs + 1)
+      if r == 1 or r == 3 then dhp = outs[0] end
+      if r == 2 or r == 3 then dsp = outs[1] end
+    elseif IS_KIND(h, 'Medicines') ~= 0 then MEDS(h)
+    else return nil end
+    for i = at, n - 2 do mem.write_i32(0x438b5ec + 4 * i, mem.read_i32(0x438b5ec + 4 * (i + 1)) or -1) end
+    mem.write_i32(0x438b5ec + 4 * (n - 1), -1)
+    local x, y, z = mem.read_f32(0x56da1b8 + 0x3e4), mem.read_f32(0x56da1b8 + 0x3e8), mem.read_f32(0x56da1b8 + 0x3ec)
+    if dhp > 0 then POP(x, y, z, dhp, 1) end
+    if dsp > 0 then POP(x, y + 0.6, z, dsp, 6) end
+    return dhp, dsp
   end
   function G.on_drop(fn)
     assert(type(fn) == 'function', 'on_drop(fn)')

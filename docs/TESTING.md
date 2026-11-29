@@ -265,4 +265,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Fusion: `tools/rml up R --movie guild-fusion-confirm --pace turbo --mods rebalance --modcfg rebalance.fusion=best|plain
   …`, `tools/rml lua R "POLICY = 'retail'|'plain'"`, `tools/rml test R tests/lua/fusion.lua` (adds a Slime Liver+0 beside
   the movie's +2: retail takes the +2, plain the +0; consumed = the plan). The box is up at f701 (`--cut 690` to look).
+- Drops / heal: `tools/rml up R --movie dungeon1-run --pace turbo --mods rebalance --modcfg rebalance.completion=x3 …`
+  + `tests/lua/drops.lua`; `… rebalance.quick_heal=true` + `tests/lua/quick_heal.lua`; boss drops: `--movie
+  dungeon2-25f-crown-kill … rebalance.boss_drops=true`, `rebalance.last_boss_drop` / rml.log `[boss]` at the end.
 - Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.
