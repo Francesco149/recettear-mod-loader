@@ -1053,7 +1053,7 @@ end
 -- ── Merchants' Guild / Market (scene 6; openrecet merchant-guild-RE.md) ──
 -- no mode 3 (never set: probe guild-sell-expansion); Buy and Sell share list 0 → quantity 8
 local GMODES = { [0] = 'list', [1] = 'main', [2] = 'talk', [4] = 'expansion', [5] = 'fusion_confirm', [6] = 'result', [8] = 'quantity' }
-function B.guild(mem)
+function B.guild(mem, sym, hook, log)
   local G = {}
   G.MODES = GMODES
   function G.here() return (mem.read_i32(0x438b1c0) or 0) == 6 end
@@ -1075,6 +1075,111 @@ function B.guild(mem)
     local t = {}
     for i = 0, math.min(mem.read_i32(0x5cfab4) or 0, 16) - 1 do t[#t + 1] = mem.read_i32(0x9640624 + 4 * i) end
     return t
+  end
+  -- ── fusion (API 1.17; openrecet probes/mod-loader-s18-shop-tables.md "Fusion") ──
+  -- recipe r = 0x9640650 + 48·r: +0 output record index, +8..+0x10 ingredient record indices (−1 none), +0x1c..+0x24
+  -- counts; item id = record +0x34.  Yes on "Fusing %s.<BR>Continue?" (box 0x434def at 0x49302f) runs the copy picker
+  -- 0x469155(id, qty, plus) per ingredient (call 0x492ea4) with a +N budget from 15: per copy, the exact +N left, else the
+  -- smallest above it, else the largest below — so the first copy taken is the best one; output +N = 15 − what is
+  -- left = min(15, the copies' +N summed).  Copies come from storage only (shelves untouched).
+  local function rid(idx) return idx and idx >= 0 and mem.read_i32(0x95d3804 + 0x2cc * idx) or nil end
+  function G.recipe(r)
+    r = r or mem.read_i32(0x9642c30)
+    if not r or r < 0 or r >= (mem.read_i32(0x9642bf4) or 0) then return nil end
+    local b = 0x9640650 + 48 * r
+    local t = { index = r, output = rid(mem.read_i32(b)), parts = {} }
+    for k = 0, 2 do
+      local idx = mem.read_i32(b + 8 + 4 * k)
+      if idx and idx ~= -1 then t.parts[#t.parts + 1] = { id = rid(idx), qty = mem.read_i32(b + 0x1c + 4 * k) } end
+    end
+    return t
+  end
+  local function storage()
+    local t, n = {}, bd(mem, 0xaec6) or 0
+    for i = 0, math.min(n, 20000) - 1 do t[#t + 1] = bd(mem, 6 + i) end
+    return t
+  end
+  -- pick(list, id, plus, policy) → index in list (or nil): "retail" = 0x469155's rule; "plain" = the lowest +N copy
+  local function pick(list, id, plus, policy)
+    local exact, above, above_q, below, below_q, low, low_q
+    for i, h in ipairs(list) do
+      if h ~= -1 and bit.rshift(h, 6) == id then
+        local q = bit.band(h, 0xf)
+        if not low or q < low_q then low, low_q = i, q end
+        if q == plus then exact = exact or i
+        elseif q > plus then if not above or q < above_q then above, above_q = i, q end
+        else if not below or q > below_q then below, below_q = i, q end end
+      end
+    end
+    if policy == 'plain' then return low end
+    return exact or above or below
+  end
+  -- plan(policy [, recipe]) → {uses = {handles…}, plus (the output's +N), short (a copy missing)} — what Yes would do
+  function G.fusion_plan(policy, r)
+    local rec = type(r) == 'table' and r or G.recipe(r)
+    if not rec then return nil end
+    local list, left, uses, short = storage(), 15, {}, false
+    for _, p in ipairs(rec.parts) do
+      for _ = 1, p.qty or 0 do
+        local i = pick(list, p.id, left, policy)
+        if not i then short = true break end
+        local h = table.remove(list, i)
+        uses[#uses + 1] = h
+        left = math.max(0, left - bit.band(h, 0xf))
+      end
+    end
+    return { uses = uses, plus = 15 - left, short = short, output = rec.output }
+  end
+  -- fusion_policy(p): "retail" (nil) or "plain" — the copies Yes consumes (the call 0x492ea4 to 0x469155 replaced: our
+  -- pick, retail's own one-handle removal 0x469241, the budget returned as retail would).  Changes the sim.
+  local REMOVE = ffi.cast(FN_I_I, 0x469241)
+  local fpolicy, fhooked = nil, false
+  local function fusion_pre(ctx)
+    if not fpolicy or fpolicy == 'retail' then return end
+    local id, qty, plus = mem.read_i32(ctx.esp), mem.read_i32(ctx.esp + 4), mem.read_i32(ctx.esp + 8)
+    if not id or id == -1 or not qty or qty == 0 then return end
+    for _ = 1, qty do
+      local list = storage()
+      local i = pick(list, id, plus, fpolicy)
+      if not i then break end
+      local h = list[i]
+      if REMOVE(h) == 0 then break end
+      plus = math.max(0, plus - bit.band(h, 0xf))
+    end
+    ctx.eax = plus
+    ctx.skip = true
+  end
+  function G.fusion_policy(p)
+    if p and p ~= 'retail' and not fhooked then
+      fhooked = hook and hook.callsite(0x492ea4, { pre = fusion_pre }) and true or false
+      if not fhooked then return false end
+    end
+    fpolicy = p
+    return true
+  end
+  function G.fusion_policy_now() return fpolicy or 'retail' end
+  -- on_fusion_box(fn(e)) → text: the "Fusing %s.<BR>Continue?" box (0x434def at 0x49302f); e = {recipe, text}; a
+  -- handler returns the box's text (\n or <BR> between rows; ≤ 250 bytes) or nil.  Retail copies the text at the call.
+  local FTEXT = ffi.new('char[256]')
+  local box_fns, box_hooked = {}, false
+  function G.on_fusion_box(fn)
+    assert(type(fn) == 'function', 'on_fusion_box(fn)')
+    if not box_hooked then
+      box_hooked = hook and hook.callsite(0x49302f, { pre = function(ctx)
+        local e = { recipe = G.recipe(), text = mem.read_cstr(mem.read_u32(ctx.esp) or 0, 250) }
+        for i = 1, #box_fns do
+          local ok, r = pcall(box_fns[i], e)
+          if not ok then if log then log('[guild] on_fusion_box: ' .. tostring(r)) end
+          elseif type(r) == 'string' and r ~= '' then
+            ffi.copy(FTEXT, (r:gsub('\n', '<BR>')):sub(1, 250))
+            mem.write_u32(ctx.esp, tonumber(ffi.cast('uintptr_t', FTEXT)))
+            return
+          end
+        end
+      end }) and true or false
+    end
+    if box_hooked then box_fns[#box_fns + 1] = fn end
+    return box_hooked
   end
   return G
 end

@@ -262,4 +262,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Window table: no played save reaches tier 2 — `tools/rml up W --save 64d43650865f`, continue into the house
   (`tools/rml tap W ".*60 A .*90 A"`), `tools/craft_tier.py W 2 OUT.dat` (retail's own re-layout `0x4864fd`, written
   into slot 19); then `tools/rml up R --save OUT.dat --mods rebalance`, `tools/rml test R tests/lua/window_table.lua`.
+- Fusion: `tools/rml up R --movie guild-fusion-confirm --pace turbo --mods rebalance --modcfg rebalance.fusion=best|plain
+  …`, `tools/rml lua R "POLICY = 'retail'|'plain'"`, `tools/rml test R tests/lua/fusion.lua` (adds a Slime Liver+0 beside
+  the movie's +2: retail takes the +2, plain the +0; consumed = the plan). The box is up at f701 (`--cut 690` to look).
 - Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.

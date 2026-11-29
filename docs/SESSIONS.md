@@ -61,14 +61,17 @@ is research-heavy and last among the graphics items because nothing else depends
   Steep 150 %, fixed per game at New Game / NG+ / Survival; older saves Standard), Autosave (4.8, Rebalanced; File 100
   each morning, only over an empty file or an autosave; Continue unchanged), Short Expeditions (4.11, off), Tear's
   Extension (3.2, off: once a loop, weeks 1–4, ≥ 75 % in hand → the countdown takes it all, the rest × 1.25 is added to
-  every amount until the next full payment; `debt.on_short` clears short / broke before the verdict).
+  every amount until the next full payment; `debt.on_short` clears short / broke before the verdict), Fusion Uses
+  (2.6: the box's second row lists the copies Yes takes, +N first — "Fusing Helm. Continue?" / "Uses Warrior's Helm,
+  …" (retail's own first row kept: an unknown result stays hidden); Plain Copies takes the lowest +N copies, Rebalanced
+  default Best = the game's choice).
 - Gates: gear 4 (mirror = retail on 400 crafted sales; the mod never wears worse, refuses no upgrade, retail wore 37
   downgrades on the same states), debt_trips debt 9 (22,500 collected on payday-week2-paid) / trips 5 (0 → 0 → 1),
-  discard 7, window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
+  discard 7, fusion 6 + 6 (best / plain: consumed = the plan, +2 vs +0 Slime Liver), window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
   week-2 night: forgiven, 6,250 carried, next amount 86,250, no game over), rebalance 36, world_deals 24, world_orders 14, ui 17, wide 6; `det
   market-buy-display` 640×480 vs 854×480 fill IDENTICAL; on_want refusing everything over shop-session-week3: only
   request customers, no errors; gear_log over 5 shop movies: 6 adventurer sales, mirror MATCH on each.
-- Open: 2.6 fusion choice (RE done: copy picker `0x469155`, no UI yet), 4.4–4.7, 4.9, 4.10; the upgrade box (`0x46602e`) still offers a downgrade the mod
+- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4–4.7, 4.9, 4.10; the upgrade box (`0x46602e`) still offers a downgrade the mod
   will refuse to wear; the map's "2 periods" box is art (Short Expeditions: the 1.7 trip line says 1); autosave only in
   the morning (the town map is not a retail save point); Throw Away's "Use" buzzes at home as retail's does.
 
