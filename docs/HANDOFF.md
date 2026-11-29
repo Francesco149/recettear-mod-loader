@@ -60,7 +60,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   result" .. "S16 result"). Next, in the draft's build order:
   1. Classic+ and Rebalanced's built rows are all in (S17, S18); rebalance 0.3.0 waits for the owner's play check and
      release call (owner checks: S18 "Open" + the S18 rows).
-  2. Next in the draft: 4.4 boss retry, 4.5 insurance (RE done: SESSIONS S18 "Open"), chests for 4.10; 2.4 / 2.5 / 2.9 / 3.4 / 3.5 / 4.7 (opinion-split rows) last.
+  2. Next in the draft: 4.4 boss retry, 4.5 insurance (RE done: SESSIONS S18 "Open"); 2.4 / 2.5 / 2.9 / 3.4 / 3.5 / 4.7 (opinion-split rows) last.
   3. Lua hooks never run off the engine thread (the day summary, loading): a hook there needs native code
      (`mem.thunk`, as `debt.scale`).
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]

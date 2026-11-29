@@ -65,8 +65,9 @@ is research-heavy and last among the graphics items because nothing else depends
   (2.6: the box's second row lists the copies Yes takes, +N first — "Fusing Helm. Continue?" / "Uses Warrior's Helm,
   …" (retail's own first row kept: an unknown result stays hidden); Plain Copies takes the lowest +N copies, Rebalanced
   default Best = the game's choice), Completion Odds (4.10, off: the enemy's own unfound items ×2 / ×3 for its roll,
-  taken from "nothing", never past 100 %), Bosses Drop More (4.6, off: one more of the boss's own items, 30 / 10 / 5
-  proportions from retail's rand), Quick Heal (4.9, off: Button 4 — unread by retail on a dungeon floor — eats the bag's
+  taken from "nothing", never past 100 %; a chest keeps the game's tier and redraws within it with unfound items
+  weighted ×N, from the CRT seed read but not advanced), Bosses Drop More (4.6, off: one more of the boss's own items, 30 / 10 / 5
+  proportions from retail's rand; dungeon2-25f-crown-kill: an extra Slime Liver at the kill), Quick Heal (4.9, off: Button 4 — unread by retail on a dungeon floor — eats the bag's
   food that best covers the missing HP, gated as the menu's Use).
 - **Found late: the call-site table was full.** `core/callsite.c` held 64 sites; with S18's hooks the rebalance mod
   needed 69, and the last ones (the dungeon draw pass, Skip Seen Scenes' fast_forward, one drop site) failed with only a
@@ -77,7 +78,7 @@ is research-heavy and last among the graphics items because nothing else depends
   week-2 night: forgiven, 6,250 carried, next amount 86,250, no game over), rebalance 36, world_deals 24, world_orders 14, ui 17, wide 6; `det
   market-buy-display` 640×480 vs 854×480 fill IDENTICAL; on_want refusing everything over shop-session-week3: only
   request customers, no errors; gear_log over 5 shop movies: 6 adventurer sales, mirror MATCH on each.
-- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4 (retry recipe in openrecet probes: snapshot at 0x436f97, reload 0x452f16), 4.5 (kept count at 0x48fb7a / 0x46bc42), 4.7: chests for Completion Odds (the tier pick `0x4385ea`; RE done); the upgrade box (`0x46602e`) still offers a downgrade the mod
+- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4 (retry recipe in openrecet probes: snapshot at 0x436f97, reload 0x452f16), 4.5 (kept count at 0x48fb7a / 0x46bc42), 4.7; the upgrade box (`0x46602e`) still offers a downgrade the mod
   will refuse to wear; the map's "2 periods" box is art (Short Expeditions: the 1.7 trip line says 1); autosave only in
   the morning (the town map is not a retail save point); Throw Away's "Use" buzzes at home as retail's does.
 

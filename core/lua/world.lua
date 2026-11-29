@@ -1457,6 +1457,52 @@ function B.dungeon(mem, sym, hook, log)
     if dsp > 0 then POP(x, y + 0.6, z, dsp, 6) end
     return dhp, dsp
   end
+  -- on_chest(fn(e)) (API 1.17) — a chest's item (0x43824b's tier pick, spawn call 0x4385ea → 0x44aef0(&leader, x, y,
+  -- z, id + 7)): e = {tier (0x6a46f90, 0-based), id (retail's pick), x, y, z, candidates = {{id, w}…} (the tier's items
+  -- with retail's weights: item bytes +0x44..0x46, v ≥ 10 → tier v/10 weight 11 − v%10, else tier v weight 1)}; a
+  -- handler returns another id (or nil).  Not offered when retail's pick is not in that tier's list (d5's rest-floor
+  -- lists use the same call).  rng_state() = the CRT seed 0x6023a0 (read, never advanced: a mod's own draw).
+  local chest_fns, chest_hooked = {}, false
+  local function tier_list(t1)
+    local list, n = {}, mem.read_i32(0x5c80ac) or 0
+    for slot = 0, n - 1 do
+      local b = 0x95d37d0 + slot * 0x2cc
+      if mem.read_i32(b) == 1 and (mem.read_i32(b + 4) or 0) > 0 then
+        local w = 0
+        for k = 0, 2 do
+          local v = mem.read_i8(b + 0x44 + k) or 0
+          local wt = 1
+          if v >= 10 then wt = 11 - v % 10; v = math.floor(v / 10) end
+          if v == t1 then w = w + wt end
+        end
+        if w > 0 then list[#list + 1] = { id = mem.read_i32(b + 0x34), w = w } end
+      end
+    end
+    return list
+  end
+  G.chest_tier_list = tier_list
+  function G.rng_state() return mem.read_u32(0x6023a0) end
+  function G.on_chest(fn)
+    assert(type(fn) == 'function', 'on_chest(fn)')
+    if not chest_hooked then
+      chest_hooked = hook and hook.callsite(0x4385ea, { pre = function(ctx)
+        local id = (mem.read_i32(ctx.esp + 16) or 7) - 7
+        local tier = mem.read_i32(0x6a46f90) or 0
+        local list = tier_list(tier + 1)
+        local inlist = false
+        for _, c in ipairs(list) do if c.id == id then inlist = true break end end
+        if not inlist then return end
+        local e = { tier = tier, id = id, x = mem.read_f32(ctx.esp + 4), y = mem.read_f32(ctx.esp + 8), z = mem.read_f32(ctx.esp + 12), candidates = list }
+        for i = 1, #chest_fns do
+          local ok, r = pcall(chest_fns[i], e)
+          if not ok then if log then log('[dungeon] on_chest: ' .. tostring(r)) end
+          elseif type(r) == 'number' and r > 0 then mem.write_i32(ctx.esp + 16, r + 7); return end
+        end
+      end }) and true or false
+    end
+    if chest_hooked then chest_fns[#chest_fns + 1] = fn end
+    return chest_hooked
+  end
   function G.on_drop(fn)
     assert(type(fn) == 'function', 'on_drop(fn)')
     if not drop_hooked then
