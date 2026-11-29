@@ -21,9 +21,14 @@ check('list() / due(): nothing active', #O.list() == 0 and #O.due() == 0)
 check('get() out of range', O.get(10) == nil and O.get(-1) == nil)
 local l = R.reminders({ { days = 0, name = 'Louie', qty = 2, kind_name = 'scarves' }, { days = 1, name = 'Woman', qty = 1, kind_name = 'bracelets' },
                         { days = 3, name = 'Man', qty = 1, kind_name = 'hats' }, { days = -1, name = 'Prime', qty = 3, kind_name = 'rings' } })
-check('reminder lines: today, tomorrow, overdue; nothing for later ones',
-      #l == 3 and l[1] == 'Order due today: Louie, 2 scarves' and l[2] == 'Order due tomorrow: Woman, 1 bracelets' and l[3] == 'Order overdue: Prime, 3 rings',
-      table.concat(l, ' / '))
+check('reminder lines: today (overdue included), tomorrow; nothing for later ones',
+      #l == 2 and l[1] == '2 orders due today: Louie, Prime' and l[2] == 'Order due tomorrow: Woman, 1 bracelets', table.concat(l, ' / '))
+local five = {}
+for i = 1, 5 do five[i] = { days = 0, name = 'C' .. i, qty = 1, kind_name = 'rings' } end
+l = R.reminders(five)
+check('five due today: one line, three names', #l == 1 and l[1] == '5 orders due today: C1, C2, C3, +2', table.concat(l, ' / '))
+l = R.reminders({ { days = -1, name = 'Prime', qty = 3, kind_name = 'rings' } })
+check('one overdue', #l == 1 and l[1] == 'Order overdue: Prime, 3 rings', table.concat(l, ' / '))
 -- the tracker (indicator text + pause page rows)
 check('no active order: no indicator, the page says so', #R.tracker_lines() == 0 and R.order_rows()[1].label == 'No orders')
 local b = 0x44e3798 + (mod.mem.read_i32(0x438b1e0) or 0) * 0x2dfc8 + 173560

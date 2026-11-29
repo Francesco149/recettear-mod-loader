@@ -44,7 +44,10 @@ local function colorop(op) local d = dev(); if d then vt(d, 63, SETTSS)(d, 0, CO
 local function settex(t) local d = dev(); if d then vt(d, 61, SETTEX)(d, 0, ffi.cast(PVOID, t)) end end
 local fdst, fsrc = ffi.new('float[4]'), ffi.new('float[4]')
 
--- one textured quad from a retail slot {tex, w, h}: dst x, y, w, h (virtual 640×480), src l, t, r, b (texels)
+-- one textured quad from a retail slot {tex, w, h}: dst x, y, w, h (virtual 640×480), src l, t, r, b (texels).
+-- A mod's quad is centred in widescreen like a fill (outside anchored()): retail's HUD table keys on the texture, and
+-- a mod drawing a retail picture somewhere else (a standee as a face in a menu) must not take that picture's rule.
+local anchor_side = nil
 function N.quad(slot, x, y, w, h, l, t, r, b, argb)
   if not slot then return false end
   local s = ffi.cast(PINT, slot)
@@ -52,8 +55,10 @@ function N.quad(slot, x, y, w, h, l, t, r, b, argb)
   settex(s[0])
   fdst[0], fdst[1], fdst[2], fdst[3] = x, y, w, h
   fsrc[0], fsrc[1], fsrc[2], fsrc[3] = l, t, r, b
+  if not anchor_side then assets.anchor('C') end
   QUAD(fdst, fsrc, s, bit.tobit(argb or 0xffffffff))
   FLUSH()
+  if not anchor_side then assets.anchor(nil) end
   return true
 end
 -- a solid rectangle (no texture: the diffuse colour)
@@ -584,9 +589,12 @@ end
 -- widescreen, as retail's own HUD pieces are (virtual coordinates stay 640×480: x 630 is 10 px from the right edge at
 -- any aspect).  The side is put back whatever fn does.
 function N.anchored(side, fn, ...)
+  local prev = anchor_side
+  anchor_side = side
   assets.anchor(side)
   local ok, err = pcall(fn, ...)
-  assets.anchor(nil)
+  anchor_side = prev
+  assets.anchor(prev)
   if not ok then error(err, 0) end
 end
 
