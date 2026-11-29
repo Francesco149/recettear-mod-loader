@@ -64,14 +64,19 @@ is research-heavy and last among the graphics items because nothing else depends
   every amount until the next full payment; `debt.on_short` clears short / broke before the verdict), Fusion Uses
   (2.6: the box's second row lists the copies Yes takes, +N first — "Fusing Helm. Continue?" / "Uses Warrior's Helm,
   …" (retail's own first row kept: an unknown result stays hidden); Plain Copies takes the lowest +N copies, Rebalanced
-  default Best = the game's choice).
+  default Best = the game's choice), Completion Odds (4.10, off: the enemy's own unfound items ×2 / ×3 for its roll,
+  taken from "nothing", never past 100 %), Bosses Drop More (4.6, off: one more of the boss's own items, 30 / 10 / 5
+  proportions from retail's rand).
+- **Found late: the call-site table was full.** `core/callsite.c` held 64 sites; with S18's hooks the rebalance mod
+  needed 69, and the last ones (the dungeon draw pass, Skip Seen Scenes' fast_forward, one drop site) failed with only a
+  log line — the build installed on cutestation at 07:55 had it. 256 now; `rebalance.lua` fails on "table full".
 - Gates: gear 4 (mirror = retail on 400 crafted sales; the mod never wears worse, refuses no upgrade, retail wore 37
   downgrades on the same states), debt_trips debt 9 (22,500 collected on payday-week2-paid) / trips 5 (0 → 0 → 1),
-  discard 7, fusion 6 + 6 (best / plain: consumed = the plan, +2 vs +0 Slime Liver), window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
+  discard 7, drops 4 (dungeon1-run ×3: 6 rolls, 4 raised), fusion 6 + 6 (best / plain: consumed = the plan, +2 vs +0 Slime Liver), window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
   week-2 night: forgiven, 6,250 carried, next amount 86,250, no game over), rebalance 36, world_deals 24, world_orders 14, ui 17, wide 6; `det
   market-buy-display` 640×480 vs 854×480 fill IDENTICAL; on_want refusing everything over shop-session-week3: only
   request customers, no errors; gear_log over 5 shop movies: 6 adventurer sales, mirror MATCH on each.
-- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4–4.7, 4.9, 4.10; the upgrade box (`0x46602e`) still offers a downgrade the mod
+- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4, 4.5, 4.7, 4.9; chests for Completion Odds (the tier pick `0x4385ea`; RE done); the upgrade box (`0x46602e`) still offers a downgrade the mod
   will refuse to wear; the map's "2 periods" box is art (Short Expeditions: the 1.7 trip line says 1); autosave only in
   the morning (the town map is not a retail save point); Throw Away's "Use" buzzes at home as retail's does.
 
