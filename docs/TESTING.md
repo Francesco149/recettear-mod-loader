@@ -256,7 +256,8 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   the mirror. `tests/mods/gear_log` = every want / equip of a movie in rml.log (observe only).
 - Debt: `tools/rml up R --movie payday-week2-paid --pace turbo --mods rebalance --modcfg rebalance.combo_keep=false
   rebalance.late_orders=false rebalance.gear_upgrades=false rebalance.skip_seen=false`, CASE "debt"
-  (`tests/lua/debt_trips.lua`); trips: `--movie dungeon1-run` + `rebalance.short_trips=true`, CASE "trips" (≈ 45 min).
+  (`tests/lua/debt_trips.lua`); extension: `--movie gameover-loop-dungeon0` (+ `rebalance.autosave=false`), CASE
+  "extension" (gold set to 25,000 when the week-2 summary starts); trips: `--movie dungeon1-run` + `rebalance.short_trips=true`, CASE "trips" (≈ 45 min).
 - Discard: `tools/rml up R --save 64d43650865f --mods rebalance`, `tools/rml test R tests/lua/discard.lua`.
 - Window table: no played save reaches tier 2 — `tools/rml up W --save 64d43650865f`, continue into the house
   (`tools/rml tap W ".*60 A .*90 A"`), `tools/craft_tier.py W 2 OUT.dat` (retail's own re-layout `0x4864fd`, written
