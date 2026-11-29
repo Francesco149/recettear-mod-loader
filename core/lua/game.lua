@@ -81,6 +81,18 @@ function B.save(mem, sym, hook, log, cfg_get, cfg_set, extras)
   function S.run() return store and store.run() or nil end
   function S.slot_run(i) return store and store.slot_run(i) or nil end       -- the run id kept beside slot i
   function S.same_run(i) return store and store.same_run(i) or false end     -- slot i holds this game
+  -- write(slot [, {tag}]) (API 1.17): save this game into `slot` now — retail's own write 0x4905a8 (the working bank
+  -- copied in, its checksum, save.dat written), then the mod data beside it (mod.store; `tag` kept in it: tag(slot)).
+  -- The header (the pickers' last slot, 0x56e578c) is left alone: Continue still starts from the player's own file.
+  -- Engine thread, outside a scene change; a free-roam frame in the house is what retail's own Save page uses.
+  local SAVE_WRITE = require('ffi').cast('void (__cdecl *)(int)', 0x4905a8)
+  function S.write(slot, opts)
+    if type(slot) ~= 'number' or slot < 0 or slot > 99 or not store then return false end
+    SAVE_WRITE(slot)
+    store.write_slot(slot, opts and opts.tag)
+    return true
+  end
+  function S.tag(i) return store and store.slot_tag and store.slot_tag(i) or nil end
   function S.cursor()               -- the save picker's cursor (pause Save page / the ending's picker)
     return mem.read_i32(CUR + 4 * (mem.read_i32(PAGE) or 0))
   end

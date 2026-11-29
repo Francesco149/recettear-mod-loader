@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-29, S17 done)
+## Where we are (2026-11-29, S18 done)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -36,7 +36,10 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `mod.game.text`, `mod.game.events`, `dungeon.drops / bosses / boss_floor`, `camera.project`, `party.set_alpha`,
   `on_draw(fn, "dungeon")`; [M] `rebalance` 0.3.0 (unreleased) + Notebook faces, 1.4, 2.1, 2.2, 3.3, 4.1, 4.2, 4.3.
   Tests: TESTING "Commands (S17)".
-- Mod API 1.16 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
+- Rebalanced shop rows + first options (S18, API 1.17): `customers.gear / on_want / on_equip`, `debt.scale` (native),
+  `time.short_trips`, `inventory.discard_at_home`, `shop.fix_window_table`, `save.write / tag`, `mem.thunk`; [M]
+  `rebalance` 2.3, 2.7, 2.8, 3.1, 4.8, 4.11. Tests: TESTING "Commands (S18)".
+- Mod API 1.17 (MOD-FORMAT.md ✅ rows); camera modes may add `late(p)` = their view per display refresh (S10.1). Tools: TESTING.md "Commands (S3–S8)"; `rml up --cut F`, `--keep-modcfg`.
 - Gates after touching graphics / UI: `rml test R tests/lua/{gfx,wide,hooks,ui}.lua` (ui.lua: `--mods ui_demo`, @fresh),
   `rml det market-buy-display --end-at 1640 --cfg-a width=640 height=480 --cfg-b width=854 height=480 aspect=fill`,
   camera: `rml test R tests/lua/camera.lua` (on `up R --movie market-buy-display --end-at 1640 --mods free-camera`),
@@ -55,10 +58,12 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - **Rebalance + QoL** ([M] `docs/mods/rebalance.md`, progress table in [M] `mods/rebalance/README.md`; owner rule: what
   it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 + 4.12 + S16 done (SESSIONS "S13
   result" .. "S16 result"). Next, in the draft's build order:
-  1. Classic+ and Rebalanced's built rows are all in (S17); rebalance 0.3.0 waits for the owner's play check and
-     release call (owner checks: S17 "Open").
-  2. Next in the draft: 2.3 adventurers' gear (RE first: how they pick / equip), 2.6 fusion choice, 2.7 discard, 2.8
-     window shelf fix; then section 3 options (debt, extension) and 4.4–4.11.
+  1. Classic+ and Rebalanced's built rows are all in (S17, S18); rebalance 0.3.0 waits for the owner's play check and
+     release call (owner checks: S18 "Open" + the S18 rows).
+  2. Next in the draft: 2.6 fusion choice (RE done, UI to design), 3.2 extension, 4.10 completion odds, 4.9 quick
+     heal, 4.4 boss retry, 4.5 insurance, 4.6 boss drops; 2.4 / 2.5 / 2.9 / 3.4 / 3.5 / 4.7 (opinion-split rows) last.
+  3. Lua hooks never run off the engine thread (the day summary, loading): a hook there needs native code
+     (`mem.thunk`, as `debt.scale`).
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]
   address of freed bmp/item_win.tga / data_win.tga … reused` on Windows — the cause was the stale texture → path map).
 - Released 2026-11-28 (owner): loader `v0.2.0` (API 1.14; GitHub release with the zip) + `rebalance-0.2.0` in the registry.

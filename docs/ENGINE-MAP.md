@@ -288,3 +288,18 @@ Facts + measurements: openrecet `probes/mod-loader-s17-combo-and-late-orders.md`
 - **Text / events**: tuto records `0x5d1fc8 + 0xe740·lesson + 0x128·i`; line pointer `0x730b270`; script walk
   `0x46c320` (callers in the tick `0x4536cb` and the scene-5 runner); held pad byte `0x73dddd0` (0x40 = Button 3 =
   fast-forward on a seen script); seen bank `+0x2d3a0 + 60·g + s`; loop `Bd 0xb0f9`.
+
+## Adventurers' gear, debt, trips, discard, window table (S18)
+
+Facts: openrecet `probes/mod-loader-s18-adventurer-gear.md`, `-debt-and-trips.md`, `-shop-tables.md`.
+
+- **Gear**: bank + 183768 + 108·customer (customers 2..9 = adventurers 0..7): +0 level, +4 worn ×5, +0x18 kept ×5.
+  Shelf pick `0x461303` (budget call `0x46169c`, handle `[ebx]`); sale `0x460b93` (calls `0x465c50` / `0x4651ea` /
+  `0x464850`; return unused); upgrade-box hint `0x5c6c34` (written `0x466759`); order pick `0x5c6bc8`.
+- **Debt**: amounts `0x48d997` (exit `0x48da6c` = `8b c7 5f 5e c3`); cache `0x74b2f4c`, paid `0x74b2f48`, short
+  `0x74b2f10`, broke `0x74b2f54`. The day summary (`0x48da71`) runs off the engine thread: no Lua hooks there.
+- **Trips**: departure `0x45c31b` (6-byte `inc`), exits `0x44330b` / `0x48f9b0`, map guild gate `0x49df0d..0x49df21`.
+- **Discard**: pause Items `0x47ff40` (choice flag `0x74b28a4`, cursor `0x74b28ac`), render `0x48196b`; stage kind
+  `*0x68dd2f0` (0 house); drop queue `0x438b550` / `0x438b554[20]` (read `0x48b844`, cleared `0x47f2f6`, `0x436623`).
+- **Tables**: origins `Bd 0xb384 + 2t`, types `0x438bfcc`, count `0x438bfb4`, tier `Bd 0xb378`, defaults `0x5cf864`,
+  cell map `0x74b28e8` (20 × 15, built by `0x48960d`); load into the working bank `0x490259`.

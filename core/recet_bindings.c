@@ -60,7 +60,7 @@ static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
 static void inst_party(lua_State *L)  { build(L, "party"); }
 #define W(n) static void inst_##n(lua_State *L) { build(L, #n); }
-W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events)
+W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events) W(debt)
 #undef W
 
 void recet_bindings_register(void) {
@@ -87,6 +87,7 @@ void recet_bindings_register(void) {
         { "time", "periods of the day (bank 0xb0fc), the owed town stop (0xb382), what a map destination costs", inst_time, 1 },
         { "text", "Tear's lessons (tuto records 0x5d1fc8): read / replace a line", inst_text, 1 },
         { "events", "event scripts: seen flags (bank +0x2d3a0), loop count 0xb0f9, fast-forward (0x46c320)", inst_events, 1 },
+        { "debt", "payments: the amount 0x48d997 (scale), the night's cache 0x74b2f4c, paid 0x74b2f48", inst_debt, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);
 }

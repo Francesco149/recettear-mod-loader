@@ -1,0 +1,9 @@
+[mod]
+id = "gear_log"
+name = "Gear log"
+version = "0.1.0"
+description = "Test: logs every customers.on_want / on_equip (observe only: answers nil) with what retail really wore (\"[want]\" / \"[equip]\"; WANTS, EQUIPS)."
+render_only = true
+
+[loader]
+api = "1.17"

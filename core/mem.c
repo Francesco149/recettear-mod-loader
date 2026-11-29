@@ -276,6 +276,25 @@ static int l_patch(lua_State *L) {
     return 1;
 }
 
+// mod.mem.thunk(bytes) -> va.  A copy of `bytes` in executable memory the loader owns (RWX, never freed; one page per
+// call is rounded up inside a shared arena): for small native detours that must run where Lua can't — off the engine
+// thread (the day summary, loading).  Data words inside it stay writable with mem.write_*.  nil if out of arena.
+static uint8_t *g_thunk_arena, *g_thunk_next;
+static int l_thunk(lua_State *L) {
+    size_t n = 0; const char *s = luaL_checklstring(L, 1, &n);
+    if (!g_thunk_arena) {
+        g_thunk_arena = (uint8_t *)VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        g_thunk_next = g_thunk_arena;
+    }
+    if (!g_thunk_arena || n == 0 || g_thunk_next + ((n + 15) & ~(size_t)15) > g_thunk_arena + 0x10000) { lua_pushnil(L); return 1; }
+    uint8_t *p = g_thunk_next;
+    memcpy(p, s, n);
+    g_thunk_next += (n + 15) & ~(size_t)15;
+    FlushInstructionCache(GetCurrentProcess(), p, n);
+    lua_pushnumber(L, (double)(uintptr_t)p);
+    return 1;
+}
+
 // ── build + share the `mem` table ────────────────────────────────────────────
 static int g_mem_ref = LUA_NOREF;
 
@@ -292,7 +311,7 @@ void mem_install_lua(lua_State *L) {
 #define FN(name, fn) do { lua_pushcfunction(L, fn); lua_setfield(L, -2, name); } while (0)
     FN("read_bytes", l_read_bytes); FN("read_cstr", l_read_cstr); FN("write_bytes", l_write_bytes);
     FN("readable", l_readable); FN("writable", l_writable); FN("patch", l_patch); FN("project", l_project);
-    FN("scan", l_scan); FN("module", l_module); FN("reloc", l_reloc); FN("base", l_base);
+    FN("scan", l_scan); FN("module", l_module); FN("reloc", l_reloc); FN("base", l_base); FN("thunk", l_thunk);
 #undef FN
     g_mem_ref = luaL_ref(L, LUA_REGISTRYINDEX);   // pops the table, keeps it alive
 }

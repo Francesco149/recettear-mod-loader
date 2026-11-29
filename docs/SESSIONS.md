@@ -31,6 +31,7 @@ the showcase screenshots exist (S12).
 | S15 ✅ | Rebalance + QoL: save protection (4.12) | [L] `mod.game.save` 1.14: the run (id kept beside each save in its mod.store file), `last_slot / free / cursor / set_cursor`, `on_picker` (pause Save page, ending picker), `on_overwrite` (retail's box: text + default); mod.store built at the first safepoint with no mod installed; [M] **rebalance**: Save Protection row | `tests/lua/save.lua` (newgame-plus), `save_ending.lua` (ending-week5-paid), `rebalance.lua`, `store.lua`; `rml det day2-shop --mods rebalance` |
 | S16 ✅ | Rebalance + QoL: the rest of Classic+'s information rows | [L] API 1.15: `customers.limit()` (retail's budget check on your price), `items.stats / stats_text / on_window` (gear stats as retail sums them; draw in the item box), `news.text` + `active()` text / rate / last_day, `on_draw(fn, "guild")`; [M] **rebalance** 0.3.0 (unreleased): 1.5 over-budget hint, 1.9 news on the map + Market menu, 1.10 stats in the item box | `tests/lua/classic_rest.lua`, `world_deals.lua`; `rml det day2-shop` / `market-buy-display --mods rebalance` |
 | S17 ✅ | Rebalance + QoL: the rest of Classic+ and Rebalanced's friction rows | [L] API 1.16: `assets.load / free`, `customers.portrait / on_combo_break`, `orders.late_pickups`, `mod.game.text` (tuto records), `mod.game.events` (seen / loop / fast_forward), `dungeon.drops / bosses / boss_floor`, `camera.project`, `party.set_alpha`, `on_draw(fn, "dungeon")`; [M] **rebalance**: Notebook faces, 1.4 honest tutorial + first-time tips, 2.1 combo, 2.2 late pickups, 3.3 scene skip, 4.1 companions, 4.2 drop labels, 4.3 boss bar | `tests/lua/combo_late.lua`, `text_events.lua`, `dungeon_hud.lua`, `rebalance.lua`; `rml det day2-shop --mods rebalance` (sim / text rows off) |
+| S18 ✅ | Rebalance + QoL: Rebalanced's selling / shop rows + the first options | [L] API 1.17: `customers.gear / can_wear / retail_equip / on_want / on_equip`, `debt.scale` (native, `mem.thunk`), `time.short_trips`, `inventory.discard_at_home`, `shop.fix_window_table`, `save.write / tag`; `ui.quad` centred outside `anchored()`; [M] **rebalance**: 2.3 no downgrades, 2.7 discard at home, 2.8 window table fix, 3.1 debt size, 4.8 autosave, 4.11 short expeditions; S17 owner fixes (Notebook face place, tip card, grouped reminders) | `tests/lua/gear.lua`, `debt_trips.lua`, `discard.lua`, `window_table.lua`, `autosave.lua`, `rebalance.lua`, `world_deals.lua`, `world_orders.lua`; `rml det day2-shop --mods rebalance` (sim rows off) |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -38,6 +39,36 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S18 result (2026-11-29) — the owner's S17 notes, then Rebalanced's shop rows and the first options
+
+- **Owner's S17 look** (cutestation): faces sat left of their frame — the face is a `bmp/ivent/*` standee and the
+  widescreen table's standee rule P moved it; [L] `ui.quad` is now centred outside `anchored()` (a mod drawing a retail
+  picture elsewhere must not take that picture's HUD rule). Five orders due ran the pink reminders off the screen → at
+  most two lines ("3 orders due today: Louie, Woman, Man"). Tear's tip card: the plate faded before the text and the
+  text sat off-centre in spare space → sized to its text, centred, one alpha for every piece, anchored left; looked at
+  4:3 / 16:9 / 21:9 (wine). Owner confirmed: saying no keeps the combo, late pickups + the overdue line, tutorial.
+- **Retail** (openrecet `probes/mod-loader-s18-adventurer-gear.md`, `-debt-and-trips.md`, `-shop-tables.md`): retail
+  wears downgrades (one stat higher and sum·1.5 > old, or the upgrade box's hint with no test); every payment amount
+  comes from `0x48d997` and the day summary that caches the night's amount runs OFF the engine thread (a Lua hook there
+  never runs — found when the first debt test still paid 30,000: hence `debt.scale` as a native thunk); the tier 2 / 3
+  window table's corner cell is unreachable (cell map, crafted tier-2 save, `tools/craft_tier.py`); Throw Away exists
+  in retail, dungeon-only, and its drop queue would carry a house discard to the next floor (cleared by the loader).
+- [L] API 1.17 (MOD-FORMAT rows, ENGINE-MAP "Adventurers' gear, debt, trips, discard, window table (S18)").
+- [M] rebalance rows: No Downgrades (2.3, Rebalanced; better = a higher ATK+DEF+MAG+MDEF total, +N included: shelf
+  picks skipped, sales not worn), Discard at Home (2.7, Rebalanced), Window Table Fix (2.8, Classic+; t5 → (10, 0),
+  looked at against t3 one row down — that one ends behind the tall cabinet), Debt Size (3.1, Relaxed 75 % / Standard /
+  Steep 150 %, fixed per game at New Game / NG+ / Survival; older saves Standard), Autosave (4.8, Rebalanced; File 100
+  each morning, only over an empty file or an autosave; Continue unchanged), Short Expeditions (4.11, off).
+- Gates: gear 4 (mirror = retail on 400 crafted sales; the mod never wears worse, refuses no upgrade, retail wore 37
+  downgrades on the same states), debt_trips debt 9 (22,500 collected on payday-week2-paid) / trips 5 (0 → 0 → 1),
+  discard 7, window_table 5, autosave 8, rebalance 36, world_deals 24, world_orders 14, ui 17, wide 6; `det
+  market-buy-display` 640×480 vs 854×480 fill IDENTICAL; on_want refusing everything over shop-session-week3: only
+  request customers, no errors; gear_log over 5 shop movies: 6 adventurer sales, mirror MATCH on each.
+- Open: 2.6 fusion choice (RE done: copy picker `0x469155`, no UI yet), 3.2 extension (pay-night dwords known; the
+  final week needs more than them), 4.4–4.7, 4.9, 4.10; the upgrade box (`0x46602e`) still offers a downgrade the mod
+  will refuse to wear; the map's "2 periods" box is art (Short Expeditions: the 1.7 trip line says 1); autosave only in
+  the morning (the town map is not a retail save point); Throw Away's "Use" buzzes at home as retail's does.
 
 ## S17 result (2026-11-29) — faces in the Notebook, the rest of Classic+, Rebalanced's friction rows
 

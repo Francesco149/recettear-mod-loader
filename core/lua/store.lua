@@ -154,9 +154,9 @@ local function all_empty()
   return true
 end
 
-local function write(slot)
+local function write(slot, tag)
   local f0 = io.open(path(slot), 'rb')
-  if all_empty() and not f0 and not run then return end   -- nothing to say and no older file to replace
+  if all_empty() and not f0 and not run and not tag then return end   -- nothing to say and no older file to replace
   if f0 then f0:close() end
   mkdir(DIR)
   local mods = {}
@@ -164,7 +164,7 @@ local function write(slot)
   local f, err = io.open(path(slot), 'wb')
   if not f then log('[store] cannot write ' .. path(slot) .. ': ' .. tostring(err)); return end
   f:write('-- Recettear Mod Loader: mod data for save slot ', tostring(slot), ' (kept beside save.dat; the save itself is vanilla)\n')
-  f:write(S.encode({ format = 1, slot = slot, checksum = bank_sum(slot), run = run and run.id, mods = mods }), '\n')
+  f:write(S.encode({ format = 1, slot = slot, checksum = bank_sum(slot), run = run and run.id, tag = tag, mods = mods }), '\n')
   f:close()
   info.slot, info.stale, info.saves = slot, false, info.saves + 1
   peek[slot] = nil
@@ -201,22 +201,31 @@ local function run_copy()
   return { id = run.id, start = run.start, slot = run.slot, slots = sl }
 end
 function S.run() return run_copy() end
--- the run id kept beside save slot `slot` (nil: no file, unreadable, or the bank was saved over without it)
-function S.slot_run(slot)
+-- the run id kept beside save slot `slot` (nil: no file, unreadable, or the bank was saved over without it), and
+-- the tag a mod wrote it with (save.write(slot, {tag}): "autosave")
+local function peek_slot(slot)
   if type(slot) ~= 'number' or slot < 0 or slot >= 100 then return nil end
   local sum = bank_sum(slot)
   local c = peek[slot]
-  if c and c.sum == sum then return c.run end
-  local id
+  if c and c.sum == sum then return c end
+  local id, tag
   local f = io.open(path(slot), 'rb')
   if f then
     local t = S.decode((f:read('*a'):gsub('^%-%-[^\n]*\n', '')))
     f:close()
-    if type(t) == 'table' and t.checksum == sum and type(t.run) == 'string' then id = t.run end
+    if type(t) == 'table' and t.checksum == sum then
+      if type(t.run) == 'string' then id = t.run end
+      if type(t.tag) == 'string' then tag = t.tag end
+    end
   end
-  peek[slot] = { sum = sum, run = id }
-  return id
+  c = { sum = sum, run = id, tag = tag }
+  peek[slot] = c
+  return c
 end
+function S.slot_run(slot) local c = peek_slot(slot) return c and c.run end
+function S.slot_tag(slot) local c = peek_slot(slot) return c and c.tag end
+-- the mod data for `slot` written now (after retail wrote the bank there outside its own save call: save.write)
+function S.write_slot(slot, tag) write(slot, tag) end
 -- slot `slot` holds this game: this session loaded it or saved into it, or its file names this run
 function S.same_run(slot)
   if not run then return false end

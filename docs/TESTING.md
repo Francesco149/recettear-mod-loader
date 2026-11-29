@@ -248,3 +248,17 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Movies recorded without the sim rows replay differently with them on: test / det other rows with
   `--modcfg rebalance.combo_keep=false rebalance.late_orders=false` (+ `skip_seen=false honest_tutorial=false` for det).
 - Render-time reads (projection, labels) only make sense inside a draw pass: take them in `on_draw(fn, "dungeon")`.
+
+## Commands (S18)
+
+- Gear (any house save; with `--mods rebalance` it also checks the mod's policy): `tools/rml up R --save 64d43650865f
+  [--mods rebalance]`, `tools/rml test R tests/lua/gear.lua --timeout 900` — retail's `0x460b93` on 400 crafted states vs
+  the mirror. `tests/mods/gear_log` = every want / equip of a movie in rml.log (observe only).
+- Debt: `tools/rml up R --movie payday-week2-paid --pace turbo --mods rebalance --modcfg rebalance.combo_keep=false
+  rebalance.late_orders=false rebalance.gear_upgrades=false rebalance.skip_seen=false`, CASE "debt"
+  (`tests/lua/debt_trips.lua`); trips: `--movie dungeon1-run` + `rebalance.short_trips=true`, CASE "trips" (≈ 45 min).
+- Discard: `tools/rml up R --save 64d43650865f --mods rebalance`, `tools/rml test R tests/lua/discard.lua`.
+- Window table: no played save reaches tier 2 — `tools/rml up W --save 64d43650865f`, continue into the house
+  (`tools/rml tap W ".*60 A .*90 A"`), `tools/craft_tier.py W 2 OUT.dat` (retail's own re-layout `0x4864fd`, written
+  into slot 19); then `tools/rml up R --save OUT.dat --mods rebalance`, `tools/rml test R tests/lua/window_table.lua`.
+- Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.

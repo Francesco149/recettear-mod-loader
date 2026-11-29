@@ -150,7 +150,7 @@ local function hlist(mem, t)       -- handles → {handle, id, plus, name}
 end
 
 -- ── inventory: storage (bank dwords 6..), the dungeon bag (0x438b5ec) ──
-function B.inventory(mem)
+function B.inventory(mem, sym, hook, log)
   local V = {}
   function V.count() return bd(mem, 0xaec6) end                 -- storage: first empty slot (recomputed on load)
   function V.raw(i) return bd(mem, 6 + i) end
@@ -176,11 +176,44 @@ function B.inventory(mem)
     end
     return n
   end
+  -- discard_at_home(on) (API 1.17): the pause Items page's own "Use / Throw Away" choice (0x47ff40; labels 0x5ccaec)
+  -- opens in the house too.  Retail offers it only on a dungeon floor: the open (0x47ffbe) and its render (0x4819a5,
+  -- 0x4819db) test the stage kind *0x68dd2f0 ≥ 1 after the world scene (0x6a499a8 == 1, kept).  Throw Away then runs
+  -- retail's branch: an adventurer's gear refused, the item off the list (0x468fd0 → storage 0x469241), "Discarded
+  -- %s."; its drop at your feet is queued (0x438b554) and cleared here at home (below).  "Use" at home buzzes as retail's does for a non-dungeon stage.  Off = retail's bytes.
+  local DISCARD = { { 0x47ffbe, '\15\140\6\3\0\0', '\144\144\144\144\144\144' }, { 0x4819a5, '\124\45', '\144\144' },
+                    { 0x4819db, '\15\140\18\1\0\0', '\144\144\144\144\144\144' } }
+  local discard_on, discard_hooked = false, false
+  -- the queue is read by the dungeon tick (0x48b844: stage kind ≠ 0 → drop each queued item at the leader's feet) and
+  -- cleared only by a pause opening (0x47f2f6) or the day start: a house discard left there would fall out on the
+  -- next floor.  Cleared after every sim tick in the house while this is on.
+  local function discard_tick()
+    if discard_on and (mem.read_i32(0x438b550) or 0) ~= 0 then
+      local st = mem.read_u32(0x68dd2f0)
+      if st and st ~= 0 and (mem.read_i32(st) or 1) == 0 then
+        mem.write_i32(0x438b550, 0)
+        for i = 0, 19 do mem.write_i32(0x438b554 + 4 * i, -1) end
+      end
+    end
+  end
+  function V.discard_at_home(on)
+    on = on and true or false
+    if on and not discard_hooked then
+      local s = hook and hook.calls_to(0x4536cb)[1]
+      discard_hooked = s ~= nil and hook.callsite(s, { post = discard_tick }) and true or false
+      if not discard_hooked then return false end
+    end
+    if on == discard_on then return true end
+    for _, p in ipairs(DISCARD) do if not mem.patch(p[1], on and p[3] or p[2]) then return false end end
+    discard_on = on
+    return true
+  end
+  function V.discard_at_home_on() return discard_on end
   return V
 end
 
 -- ── shop: display grid, tables, vending, today's sales ──
-function B.shop(mem)
+function B.shop(mem, sym, hook, log)
   local S = {}
   S.ROWS, S.COLS = 15, 20
   function S.grid()                -- items on the tables: {cell, row, col, handle, id, plus, name}
@@ -212,6 +245,49 @@ function B.shop(mem)
     return t
   end
   function S.open() return (mem.read_i32(0x438cc08) or 0) == 4 end
+  -- tables: origin (col, row) per table (bank dwords 0xb384 + 2t / + 1), the count (0x438bfb4), the shop tier 0xb378
+  function S.tier() return bd(mem, 0xb378) end
+  function S.table(t) return bd(mem, 0xb384 + 2 * t), bd(mem, 0xb385 + 2 * t) end
+  -- fix_window_table(on) (API 1.17): the second (and third) expansion's window table holds 3 items, not 4 (openrecet
+  -- probes/mod-loader-s18-shop-tables.md).  Tier 2 / 3 default origins (0x5cf864 + 80·tier + 8t): t5, the 1×4 table
+  -- under the back window, at (11, 0) covers cells 11..14 of row 0; t3, the 4×1 one against the right wall, at (14, 1)
+  -- covers rows 1..4 of col 14 — the window table's corner cell (14, 0) has the wall on its right and t3 under it:
+  -- nobody can face it (0x48619f), no customer can stand by it (0x46fbee).  Moving either table frees it; retail sets
+  -- the defaults only at an expansion (0x48ffd9).  Fix: t5 one cell left, (10, 0) — the defaults patched for future
+  -- expansions, and a save still on the bad pair (t5 (11, 0) with t3 (14, 1)) moved before the house stage builds its
+  -- tables: after the load into the working bank (0x490259), a backup put back (0x47f1a0) or before a stage init
+  -- (0x436f97, the day-close path).  Its items stay (the grid is per table).  Off = retail's defaults back (a save
+  -- already moved keeps its place: any table position is a legal one).
+  local WIN = { 0x5cf864 + 80 * 2 + 8 * 5, 0x5cf864 + 80 * 3 + 8 * 5 }
+  local win_on, win_hooked = false, false
+  S.window_fixes = 0
+  local function win_pre()
+    if not win_on or (bd(mem, 0xb378) or 0) < 2 then return end
+    local c5, r5 = S.table(5)
+    local c3, r3 = S.table(3)
+    if c5 == 11 and r5 == 0 and c3 == 14 and r3 == 1 then
+      mem.write_i32(bank(mem) + 4 * (0xb384 + 10), 10)
+      S.window_fixes = S.window_fixes + 1
+      if log then log('[shop] window table moved to (10, 0): its fourth place could not be reached') end
+    end
+  end
+  function S.fix_window_table(on)
+    on = on and true or false
+    if on and not win_hooked then
+      local n = 0
+      for _, t in ipairs({ 0x490259, 0x47f1a0, 0x436f97 }) do      -- after a save's load / a bank backup put back; a stage init
+        for _, site in ipairs(hook and hook.calls_to(t) or {}) do
+          if hook.callsite(site, t == 0x436f97 and { pre = win_pre } or { post = win_pre }) then n = n + 1 end
+        end
+      end
+      win_hooked = n > 0
+      if not win_hooked then return false end
+    end
+    for _, a in ipairs(WIN) do mem.patch(a, on and '\10\0\0\0' or '\11\0\0\0') end
+    win_on = on
+    return true
+  end
+  function S.fix_window_table_on() return win_on end
   return S
 end
 
@@ -501,6 +577,132 @@ function B.customers(mem, sym, hook, log)
     if watch() then combo_fns[#combo_fns + 1] = fn end
     return watch_ok
   end
+
+  -- ── adventurers as customers (API 1.17): their gear, what they take off the shelves, what they wear after paying ──
+  -- openrecet probes/mod-loader-s18-adventurer-gear.md.  Customers 2..9 are the adventurers 0..7 (Louie, Charme,
+  -- Caillou, Tielle, Elan, Nagi, Griff, Arma).  Gear record = bank + 183768 + 108·customer: +0 level, +4 + 4k the five
+  -- slots worn (0 = weapon), +0x18 + 4k the same five kept to go back to after a dungeon run (equal in the shop).
+  local GEAR = 183768
+  local function gear_base(adv) return bank(mem) + GEAR + 108 * (adv + 2) end
+  function C.gear(adv)               -- adventurer 0..7 → {level, slots = {h × 5}, keep = {h × 5}}  (−1 = empty)
+    if not adv or adv < 0 or adv > 7 then return nil end
+    local b = gear_base(adv)
+    local t = { level = mem.read_i32(b), slots = {}, keep = {} }
+    for k = 0, 4 do t.slots[k + 1] = mem.read_i32(b + 4 + 4 * k); t.keep[k + 1] = mem.read_i32(b + 0x18 + 4 * k) end
+    return t
+  end
+  local CAN_WEAR = ffi.cast(FN_I_III, 0x468ddc)     -- (adv, slot | −1, h): the wearer mask, class list, one per family
+  local OTHER_FAMILY = ffi.cast(FN_I_II, 0x49ed12)  -- (class, class) ≠ 0: different families ({13,14} {9..12} {15,16})
+  local SLOT_OF = ffi.cast(FN_I_I, 0x4681f6)
+  local function class_of(h) local s = SLOT_OF(bit.rshift(h, 6)) return s >= 0 and mem.read_i32(IREC + s * ISTRIDE + 0x2c) or nil end
+  local sbuf = ffi.new('int[4]')
+  local function stats4(h)
+    for k = 0, 3 do sbuf[k] = 0 end
+    if h and h >= 0 then ffi.cast(FN_V_IP, 0x48093f)(h, sbuf) end
+    return { sbuf[0], sbuf[1], sbuf[2], sbuf[3] }
+  end
+  C.stats4 = stats4
+  function C.can_wear(adv, slot, h) return CAN_WEAR(adv, slot or -1, h) ~= 0 end
+  function C.same_family(h1, h2)
+    local a, b = class_of(h1), class_of(h2)
+    return a ~= nil and b ~= nil and OTHER_FAMILY(a, b) == 0
+  end
+  -- retail_equip(adv, h, hint): the slot retail's sale (0x460b93) puts h in, or nil — slot by slot: a worn slot h can
+  -- go in, same family, one stat higher than the kept item's and (float)sum·1.5 > its sum; after each slot a shop hint
+  -- (0x5c6c34, the upgrade box's slot) wins without a test.  → k (0..4), why ('stats' | 'hint')
+  function C.retail_equip(adv, h, hint)
+    local g = C.gear(adv)
+    if not g or not h or h < 0 then return nil end
+    for k = 0, 4 do
+      local live = g.slots[k + 1]
+      if live >= 0 and C.can_wear(adv, k, h) and C.same_family(live, h) then
+        local n, o = stats4(h), stats4(g.keep[k + 1])
+        if n[1] > o[1] or n[2] > o[2] or n[3] > o[3] or n[4] > o[4] then
+          local ns, os = n[1] + n[2] + n[3] + n[4], o[1] + o[2] + o[3] + o[4]
+          if ns * 1.5 > os then return k, 'stats' end
+        end
+      end
+      if hint and hint ~= -1 then return hint, 'hint' end
+    end
+    return nil
+  end
+
+  -- on_want(fn(e)) — a shelf item an adventurer (or any customer) is about to take: the pick (0x461303) has said yes
+  -- and asks the budget (call 0x46169c).  e = {customer, adventurer (0..7 or nil), handle, row, col}; a handler
+  -- returning false makes them pass it over (budget 0: the scan goes on to the next shelf cell, no RNG drawn).
+  local want_fns, want_hooked = {}, nil
+  function C.on_want(fn)
+    assert(type(fn) == 'function', 'on_want(fn)')
+    if want_hooked == nil then
+      want_hooked = hook and hook.callsite(0x46169c, { pre = function(ctx)
+        local cust = mem.read_i32(0x730b56c) or -1
+        local e = { customer = cust, adventurer = (cust >= 2 and cust <= 9) and cust - 2 or nil,
+                    handle = mem.read_i32(ctx.ebx), row = ctx.esi }
+        for i = 1, #want_fns do
+          local ok, r = pcall(want_fns[i], e)
+          if not ok then log_('[customers] on_want handler: ' .. tostring(r))
+          elseif r == false then ctx.eax = 0; ctx.skip = true; return end
+        end
+      end }) and true or false
+      log_(want_hooked and '[customers] on_want: shelf pick 0x46169c' or '[customers] on_want: call site not found')
+    end
+    if want_hooked then want_fns[#want_fns + 1] = fn end
+    return want_hooked
+  end
+
+  -- on_equip(fn(e)) — an adventurer paid for an item: retail decides (0x460b93, called by the walk-in sale 0x465c50,
+  -- a request 0x4651ea, an order's pickup 0x464850) whether they wear it.  e = {customer, adventurer, handle, gear,
+  -- hint (the upgrade box's slot or nil), retail (the slot retail picks, or nil), why}.  A handler returns nil = retail
+  -- decides; false = not worn (the gold is paid, the item is gone, as retail when nothing fits); k (0..4) = worn in
+  -- slot k (both copies, the item marked as theirs: h | 0x20).  The first non-nil answer wins.
+  local equip_fns, equip_hooked = {}, nil
+  local EQUIP_SITES = { [0x465c50] = 'shelf', [0x4651ea] = 'request', [0x464850] = 'order' }
+  C.last_equip = nil
+  local function equip_pre(ctx)
+    local cust = mem.read_i32(0x730b56c) or -1
+    if cust < 2 or cust > 9 then return end
+    local h = mem.read_i32(0x5c6bc8) or -1
+    if h == -1 then h = mem.read_i32(0x730b5a4) or -1 end
+    if h == -1 then return end
+    local adv = cust - 2
+    local hint = mem.read_i32(0x5c6c34) or -1
+    local e = { customer = cust, adventurer = adv, handle = h, gear = C.gear(adv), hint = hint ~= -1 and hint or nil,
+                path = EQUIP_SITES[ctx.site] }
+    e.retail, e.why = C.retail_equip(adv, h, hint)
+    local ans
+    for i = 1, #equip_fns do
+      local ok, r = pcall(equip_fns[i], e)
+      if not ok then log_('[customers] on_equip handler: ' .. tostring(r))
+      elseif r ~= nil then ans = r break end
+    end
+    e.answer = ans
+    C.last_equip = e
+    if ans == nil then return end
+    ctx.skip = true
+    if type(ans) == 'number' and ans >= 0 and ans <= 4 then
+      local b, v = gear_base(adv), bit.bor(h, 0x20)
+      mem.write_i32(b + 4 + 4 * ans, v); mem.write_i32(b + 0x18 + 4 * ans, v)
+    end
+  end
+  local function equip_post()        -- retail ran: which slot it really wrote (e.actual), against the mirror (tests)
+    local e = C.last_equip
+    if not e or e.answer ~= nil or e.actual ~= nil then return end
+    local g = C.gear(e.adventurer)
+    e.actual = false
+    for k = 1, 5 do if g.slots[k] ~= e.gear.slots[k] then e.actual = k - 1 end end
+    if (e.actual or nil) ~= e.retail then log_(('[customers] on_equip: retail wore %s, mirror said %s (h 0x%x)'):format(tostring(e.actual), tostring(e.retail), e.handle)) end
+  end
+  function C.on_equip(fn)
+    assert(type(fn) == 'function', 'on_equip(fn)')
+    if equip_hooked == nil then
+      local n = 0
+      for site in pairs(EQUIP_SITES) do if hook and hook.callsite(site, { pre = equip_pre, post = equip_post }) then n = n + 1 end end
+      equip_hooked = n == 3
+      log_(('[customers] on_equip: %d of 3 sale call sites'):format(n))
+    end
+    if equip_hooked then equip_fns[#equip_fns + 1] = fn end
+    return equip_hooked
+  end
   return C
 end
 
@@ -680,10 +882,108 @@ function B.time(mem)
   function T.cost(dest)
     local owed = T.owed() and 1 or 0
     if dest == 0 then return { now = owed, later = 0 } end
-    if dest == 6 then return { now = 0, later = 0, dungeon = 2 + owed } end
+    if dest == 6 then return { now = 0, later = 0, dungeon = (T.short_trips_on() and 1 or 2) + owed } end
     return { now = 0, later = 1 - owed }
   end
+  -- short_trips(on) (API 1.17): a dungeon run costs 1 period instead of 2 (openrecet probes/mod-loader-s18-debt-
+  -- and-trips.md).  Retail adds one period at the departure (0x45c31b, the guild's depart commit) and one at the exit
+  -- (portal 0x44330b / result screen 0x48f9b0, + the owed stop); the departure's is skipped.  The map's guild gate
+  -- (0x49df0d: off when period ≥ 3, or ≥ 2 with a stop owed = when the run would end past the day) moves with it: off
+  -- only at period 3 with a stop owed.  Changes the simulation; off = retail's bytes.  The map's own box still says 2.
+  local SHORT = { { 0x45c31b, '\255\131\240\195\2\0', '\144\144\144\144\144\144' }, { 0x49df15, '\125\29', '\144\144' },
+                  { 0x49df18, '\195', '\193' } }
+  local short_on = false
+  function T.short_trips(on)
+    on = on and true or false
+    if on == short_on then return true end
+    for _, p in ipairs(SHORT) do if not mem.patch(p[1], on and p[3] or p[2]) then return false end end
+    short_on = on
+    return true
+  end
+  function T.short_trips_on() return short_on end
   return T
+end
+
+-- ── debt (API 1.17): the payments (openrecet probes/mod-loader-s18-debt-and-trips.md) ──
+-- Every amount comes from one function, 0x48d997 (story: 10,000 / 30,000 / 80,000 / 200,000 / 500,000 by the week's
+-- payment day; Survival: 20,000 … by day / 7; ÷ 100 with bank byte 0x2bc56), called fresh by the day summary (which
+-- caches the night's amount at 0x74b2f4c: the collection form, the countdown, the short check), the pause calendar
+-- ("N pix Payment Due!") and the daily rating's divisor.  Nothing about it is saved: an amount changed here is the
+-- amount everywhere.
+function B.debt(mem, sym, hook, log)
+  local D = {}
+  local log_ = log or function() end
+  function D.due() return mem.read_i32(0x74b2f4c) end       -- the amount of the payment being collected (cached)
+  function D.paid() return mem.read_i32(0x74b2f48) end      -- paid so far on the collection form
+  function D.mode() return bd(mem, 0xb759) end              -- 0 story, 2 Survival, 3 Endless (no payments)
+  -- scale(num, den) / add(extra) — every payment amount becomes amount × num / den + extra (integer, rounded down),
+  -- natively at 0x48d997's single exit (0x48da6c: `mov eax,edi / pop edi / pop esi / ret`, 5 bytes → a jmp to a loader
+  -- thunk): the day summary that caches the night's amount runs off the engine thread, where Lua hooks do not run.
+  -- scale(1, 1) with add(0) = retail's bytes back.
+  local thunk, num_, den_, extra_ = nil, 1, 1, 0
+  local EXIT, EXIT_BYTES = 0x48da6c, '\139\199\95\94\195'
+  local function le32(v) v = v % 4294967296 return string.char(v % 256, math.floor(v / 256) % 256, math.floor(v / 65536) % 256, math.floor(v / 16777216) % 256) end
+  local function apply()
+    if num_ == den_ and extra_ == 0 then
+      if thunk then mem.patch(EXIT, EXIT_BYTES) end
+      return true
+    end
+    if not thunk then
+      -- mov eax,edi; imul dword [num]; idiv dword [den]; add eax,[extra]; pop edi; pop esi; ret — data at +0x20 / 24 / 28
+      local code = '\139\199' .. '\247\45\0\0\0\0' .. '\247\61\0\0\0\0' .. '\3\5\0\0\0\0' .. '\95\94\195'
+      code = code .. string.rep('\204', 0x20 - #code) .. le32(1) .. le32(1) .. le32(0)
+      thunk = mem.thunk(code)
+      if not thunk then return false end
+      mem.write_u32(thunk + 4, thunk + 0x20); mem.write_u32(thunk + 10, thunk + 0x24); mem.write_u32(thunk + 16, thunk + 0x28)
+    end
+    mem.write_i32(thunk + 0x20, num_); mem.write_i32(thunk + 0x24, den_); mem.write_i32(thunk + 0x28, extra_)
+    return mem.patch(EXIT, '\233' .. le32(thunk - (EXIT + 5)))
+  end
+  function D.scale(num, den)
+    num, den = math.floor(num or 1), math.floor(den or 1)
+    if den <= 0 or num < 0 then return false end
+    if num == den then num, den = 1, 1 end
+    num_, den_ = num, den
+    return apply()
+  end
+  function D.add(extra) extra_ = math.floor(extra or 0) return apply() end
+  function D.scale_now() return num_, den_, extra_ end
+
+  -- on_short(fn(e)) — a payment night that came up short (API 1.17): after the countdown took every coin (broke
+  -- 0x74b2f54), before the verdict (the A press at 0x48e029 reads it).  e = {due, paid, gold_before (at the Z press),
+  -- day, mode}.  A handler returning true forgives it: short 0x74b2f10 and broke cleared, so the night ends as a paid
+  -- one (PAID stamp, Tear's verdict 0/4, the next morning); the shortfall is the mod's to carry (add()).  Not offered
+  -- on day 36 (retail plays the ending or game over there from other flags).  Engine thread: the night's update runs
+  -- in the loop's sim call.
+  local short_fns, short_hooked, short_seen, short_gold, short_done = {}, false, false, nil, false
+  local function short_tick()
+    local short = (mem.read_i32(0x74b2f10) or 0) ~= 0
+    if not short then short_seen, short_gold, short_done = false, nil, false return end
+    if not short_seen then short_seen = true; short_gold = bd(mem, 3) end
+    if short_done or (mem.read_i32(0x74b2f54) or 0) == 0 then return end
+    short_done = true
+    local e = { due = D.due(), paid = D.paid(), gold_before = short_gold, day = bd(mem, 0xb0fb), mode = D.mode() }
+    if e.day == 36 then return end
+    local forgive = false
+    for i = 1, #short_fns do
+      local ok, r = pcall(short_fns[i], e)
+      if not ok then log_('[debt] on_short handler: ' .. tostring(r)) elseif r == true then forgive = true end
+    end
+    if forgive then
+      mem.write_i32(0x74b2f54, 0); mem.write_i32(0x74b2f10, 0)
+      log_(('[debt] short night forgiven: %d of %d paid'):format(e.paid or 0, e.due or 0))
+    end
+  end
+  function D.on_short(fn)
+    assert(type(fn) == 'function', 'on_short(fn)')
+    if not short_hooked then
+      local s = hook and hook.calls_to(0x4536cb)[1]
+      short_hooked = s ~= nil and hook.callsite(s, { post = short_tick }) and true or false
+    end
+    if short_hooked then short_fns[#short_fns + 1] = fn end
+    return short_hooked
+  end
+  return D
 end
 
 -- ── dialog / event scripts (iv/iv%d_%d.ivt; openrecet scene1_dialogue*) ──
