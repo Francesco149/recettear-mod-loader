@@ -552,24 +552,30 @@ end
 -- 1.13: on_draw(fn, "map") = after the town map's own render 0x49e3a3 (its markers, before the clock HUD).
 -- 1.15: on_draw(fn, "guild") = after the Market / Merchants' Guild scene render 0x494a73 (scene 6: backdrop, menus
 -- 0x49404b, item window, bubble, HUD).
-local SITES = { house = 0x40c962, map = 0x49e3a3, guild = 0x494a73 }
+-- 1.16: on_draw(fn, "dungeon") = before the dungeon HUD (a pre on 0x40a765's call of 0x407cac at 0x40a9e0: the 3D scene
+-- done, 2D states set, minimap / enemy plate / chain counter not drawn yet).
+local SITES = { house = 0x40c962, map = 0x49e3a3, guild = 0x494a73, dungeon = { 0x407cac, 0x40a9e0 } }
 local hud = {}
 function N.on_draw(fn, where)
   where = where or 'house'
-  local target = assert(SITES[where], 'on_draw: where = "house" | "map" | "guild"')
+  local target = assert(SITES[where], 'on_draw: where = "house" | "map" | "guild" | "dungeon"')
+  local only, phase = nil, 'post'
+  if type(target) == 'table' then only, phase, target = target[2], 'pre', target[1] end
   local list = hud[where]
   if list then list[#list + 1] = fn return end
   list = { fn }
   hud[where] = list
   local n = 0
   for _, s in ipairs(hook.calls_to(target)) do
+    if only and s ~= only then goto next end
     n = n + 1
-    hook.callsite(s, { post = function()
+    hook.callsite(s, { [phase] = function()
       for i = 1, #list do
         local ok, err = pcall(list[i])
         if not ok then log('[ui] on_draw error (handler removed): ' .. tostring(err)); table.remove(list, i); break end
       end
     end })
+    ::next::
   end
   log(('[ui] on_draw: %d %s 2D site(s)'):format(n, where))
 end

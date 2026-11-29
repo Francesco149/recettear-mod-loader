@@ -434,15 +434,72 @@ function B.customers(mem, sym, hook, log)
       deal_fire(e)
     end
   end
+  -- ── on_combo_break (API 1.16): the Just Combo going to 0, with why; a handler returning true keeps it ──
+  -- Writes of 0x730b5c4 (openrecet probes/mod-loader-s17-combo-and-late-orders.md): the opening (0x45edaa), 8 / 40's
+  -- first tick, pickup 17 (0x46443e), the master's state 11 (0x463716, every tick of a visit that ends without a paid
+  -- deal), an accept on a later offer (0x4606fc).  Read from outside, like on_deal: a break = the streak non-zero before
+  -- the tick and 0 after.  e = { reason, combo (the streak lost), kind, customer, cancellable }; reasons:
+  --   haggle (8), over_budget (40), no_goods (pickup without the goods: 17, or 18 → 11), no_stock (a request answered
+  --   "Nothing": 18 → 11), wrong_item (16 → 11), lowball (they sold to you, your offer sent them away: 9 → 11, kind 0),
+  --   overpriced (9 → 11, kinds 1 / 2 / 4), late (the late visit: 7 → 11, kind 5), patience (8 / 40 → 11),
+  --   later_offer (an accept after a haggle), session (a new opening: not cancellable), other.
+  -- Kept: the streak is written back after every tick until the visit is over (state 11 zeroes it each tick); the
+  -- visit's lines, reputation and returned items are untouched.  Only 0x4606fc reads the streak.
+  local combo_fns, combo_prev, combo_keep, vis_cur, vis_before = {}, 0, nil, 0, 0
+  local function combo_reason(st, kind)
+    if st == 8 then return 'haggle' elseif st == 40 then return 'over_budget'
+    elseif st == 17 and kind == 4 then return 'no_goods'
+    elseif st == 11 then
+      local b = vis_before
+      if b == 18 then return kind == 1 and 'no_stock' or 'no_goods'
+      elseif b == 16 then return 'wrong_item'
+      elseif b == 9 then return kind == 0 and 'lowball' or 'overpriced'
+      elseif b == 7 and kind == 5 then return 'late'
+      elseif b == 8 or b == 40 then return 'patience' end
+      return 'other'
+    elseif st == 10 or st == 7 then return 'later_offer'
+    elseif st == 0 then return 'session' end
+    return 'other'
+  end
+  local function combo_tick()
+    local st = mem.read_i32(0x730b534) or 0
+    if st ~= vis_cur then vis_before, vis_cur = vis_cur, st end
+    local combo = mem.read_i32(0x730b5c4) or 0
+    if combo_keep then
+      if combo == 0 and st ~= 0 then mem.write_i32(0x730b5c4, combo_keep); combo = combo_keep
+      elseif st == 0 then combo_keep = nil end   -- the visit is over (11 → 13 → 0: restored through 13)
+    elseif combo_prev ~= 0 and combo == 0 and #combo_fns > 0 then
+      local kind = mem.read_i32(0x730b5a8)
+      local e = { reason = combo_reason(st, kind), combo = combo_prev, kind = kind, customer = mem.read_i32(0x730b56c), state = st }
+      e.cancellable = e.reason ~= 'session' and st ~= 0
+      local keep = false
+      for i = 1, #combo_fns do
+        local ok, r = pcall(combo_fns[i], e)
+        if not ok then log_('[customers] on_combo_break handler: ' .. tostring(r)) elseif r == true then keep = true end
+      end
+      if keep and e.cancellable then combo_keep = combo_prev; mem.write_i32(0x730b5c4, combo_keep); combo = combo_keep end
+    end
+    combo_prev = combo
+  end
+  local watch_ok
+  local function watch()
+    if watch_ok == nil then
+      local s = hook and hook.calls_to(0x4536cb)[1]                -- the loop's sim_a call
+      watch_ok = s ~= nil and hook.callsite(s, { post = function() deal_tick() combo_tick() end }) and true or false
+      log_(watch_ok and ('[customers] watching the sim call 0x%x (deals, combo)'):format(s) or '[customers] sim call not found')
+    end
+    return watch_ok
+  end
   function C.on_deal(fn)
     assert(type(fn) == 'function', 'on_deal(fn)')
-    if deal_ok == nil then
-      local s = hook and hook.calls_to(0x4536cb)[1]                -- the loop's sim_a call
-      deal_ok = s ~= nil and hook.callsite(s, { post = deal_tick }) and true or false
-      log_(deal_ok and ('[customers] on_deal: watching the sim call 0x%x'):format(s) or '[customers] on_deal: sim call not found')
-    end
+    deal_ok = watch()
     if deal_ok then deal_fns[#deal_fns + 1] = fn end
     return deal_ok
+  end
+  function C.on_combo_break(fn)
+    assert(type(fn) == 'function', 'on_combo_break(fn)')
+    if watch() then combo_fns[#combo_fns + 1] = fn end
+    return watch_ok
   end
   return C
 end
@@ -523,6 +580,79 @@ function B.orders(mem, sym, hook, log)
     if ok then fns[#fns + 1] = fn end
     return ok
   end
+  -- ── late_pickups(on, opts) (API 1.16): a missed order is picked up late instead of lost ──
+  -- Retail (openrecet probes/mod-loader-s17-combo-and-late-orders.md): an order whose day passed with the store shut
+  -- comes back at the next opening as queue kind 4, a visit (b5a8 5, 0x464a26) that only scolds ("I had an order,
+  -- remember?") and ends it; an on-time pickup answered without the goods (17) or with the wrong item (16) ends it too.
+  -- On: kind 4 runs the pickup machine (b5a8 4: imm 0x46331a 05 → 04) with the customer's late line (18 instead of 16:
+  -- imm 0x463daf) and no reputation for the deal (the closeness add 0x46467b skipped); gold and EXP are paid as usual.
+  -- opts.rearm (default true): an on-time pickup that ends unpaid puts the order back in a slot, overdue (days −1), so
+  -- the next opening brings the customer once more, late.  A late visit is the last one.  Off: retail's bytes back.
+  -- Changes the simulation (a balance row): the bytes are retail's whenever it is off.
+  local LATE = { route = { 0x46331a, '\5', '\4' }, line = { 0x463daf, '\16', '\18' }, rep = { 0x46467b, '\102\1\24', '\144\144\144' } }
+  local late_on, late_rearm, late_hooked, late_cur, late_vis = false, true, false, {}, nil
+  local function late_set(k, on)
+    local t = LATE[k]
+    if late_cur[k] == on then return end
+    if mem.patch(t[1], on and t[3] or t[2]) then late_cur[k] = on end
+  end
+  local function qrec(i)
+    local b = 0x730aca0 + 24 * i
+    return { customer = mem.read_i32(b), slot = mem.read_i32(b + 4), kind = mem.read_i32(b + 8), order_kind = mem.read_i32(b + 12),
+             qty = mem.read_i32(b + 16), days = mem.read_i32(b + 20) }
+  end
+  local function late_pre()
+    if not late_on then return end
+    local late = mem.read_i32(0x730b5a8) == 4 and qrec(mem.read_i32(0x730ac94) or 0).kind == 4   -- the visit assigned last
+    late_set('line', late); late_set('rep', late)
+  end
+  local function late_post()
+    if not late_on then late_vis = nil return end
+    local st = mem.read_i32(0x730b534) or 0
+    if st ~= 0 and not late_vis then
+      if mem.read_i32(0x730b5a8) == 4 then late_vis = { q = qrec(mem.read_i32(0x730ac94) or 0), paid = false } else late_vis = false end
+    end
+    if late_vis and (st == 7 or st == 10) then late_vis.paid = true end
+    if st == 0 and late_vis ~= nil then
+      local v = late_vis
+      late_vis = nil
+      if v and late_rearm and not v.paid and v.q.kind == 3 then         -- one late chance for a missed on-time pickup
+        local b = bank(mem) + O.OFFSET
+        local free, same
+        for i = 0, O.SLOTS - 1 do
+          local a = b + O.STRIDE * i
+          if (mem.read_i32(a) or 1) == 0 then
+            free = free or i
+            if not same and mem.read_i32(a + 4) == v.q.order_kind and mem.read_i16(a + 12) == v.q.slot and mem.read_i32(a + 16) == v.q.qty then same = i end
+          end
+        end
+        local i = same or free
+        if i then
+          local a = b + O.STRIDE * i
+          local cust = same and mem.read_i16(a + 14) or v.q.customer
+          mem.write_i32(a + 4, v.q.order_kind); mem.write_i32(a + 8, -1); mem.write_i16(a + 12, v.q.slot)
+          mem.write_i16(a + 14, cust); mem.write_i32(a + 16, v.q.qty); mem.write_i32(a, 1)
+          log_(('[orders] late pickup: order %d (customer %d, kind %d x%d) back in slot %d, overdue'):format(i, cust, v.q.order_kind, v.q.qty, i))
+        else
+          log_('[orders] late pickup: no free slot, the order is lost')
+        end
+      end
+    end
+  end
+  function O.late_pickups(on, opts)
+    on = on and true or false
+    late_rearm = not (opts and opts.rearm == false)
+    if on and not late_hooked then
+      local s = hook and hook.calls_to(0x4536cb)[1]
+      late_hooked = s ~= nil and hook.callsite(s, { pre = late_pre, post = late_post }) and true or false
+      if not late_hooked then log_('[orders] late_pickups: sim call not found') return false end
+    end
+    late_on = on
+    late_set('route', on)
+    if not on then late_set('line', false); late_set('rep', false) end
+    return true
+  end
+  function O.late_pickups_on() return late_on end
   return O
 end
 
@@ -762,6 +892,46 @@ function B.dungeon(mem)
   function G.exit_cell() return mem.read_i32(0x438b43c), mem.read_i32(0x438b440) end
   function G.portal() return mem.read_i32(0x438be9c), mem.read_i32(0x438bea8) == 1 end   -- prompt up, a return portal
   function G.control() return mem.read_i32(0x438b8b0) == -1 end
+  -- 1.16 (openrecet probes/mod-loader-s17-dungeon-hud.md): drops = items lying on the floor (record table C 0x6956cb0,
+  -- 200 × 0x94; type ≥ 7 = item id type − 7; state 0 falling, 1 at rest, 2 rising into the bag by itself (a chest's)).
+  -- → { {slot, id, plus, unappraised, handle (the bag handle it becomes), state, x, y, z, reach (the item A takes now)} }
+  function G.drops()
+    local t = {}
+    local reach = mem.read_i32(0x56dae40) or -1
+    for i = 0, 199 do
+      local b = 0x6956cb0 + i * 0x94
+      local ty = mem.read_i32(b + 0x28)
+      if ty and ty >= 7 then
+        local id, un, plus = ty - 7, (mem.read_i32(b + 0x38) or 0) ~= 0, mem.read_i32(b + 0x3c) or 0
+        t[#t + 1] = { slot = i, id = id, plus = plus, unappraised = un, handle = id * 64 + (un and 16 or 0) + plus,
+                      state = mem.read_i32(b + 0x40), x = mem.read_f32(b), y = mem.read_f32(b + 4), z = mem.read_f32(b + 8),
+                      reach = reach == i }
+      end
+    end
+    return t
+  end
+  -- boss_floor() (retail's 0x4319d6, pure); bosses() = boss-class actors (0x431990(type), pure) in use and alive:
+  -- {index, type, hp, max_hp, bar (the displayed, easing value), level, ai (8 = the intro)}
+  local BOSS_FLOOR = ffi.cast(ffi.typeof('int (__cdecl *)(void)'), 0x4319d6)
+  local BOSS_TYPE = ffi.cast(ffi.typeof('int (__cdecl *)(int)'), 0x431990)
+  function G.boss_floor() return G.here() and BOSS_FLOOR() ~= 0 end
+  function G.bosses()
+    local t = {}
+    for i = 0, 127 do
+      local b = 0x76b970 + i * 0xba4
+      local use = mem.read_i32(b + 0x428) or 0
+      local ty = mem.read_i32(b + 0x424)
+      if use ~= 0 and use ~= 2 and ty and ty >= 0 and BOSS_TYPE(ty) ~= 0 then
+        local hp = mem.read_f32(b + 0x42c) or 0
+        if hp > 0 then
+          t[#t + 1] = { index = i, type = ty, hp = hp, max_hp = mem.read_f32(b + 0x434), bar = mem.read_f32(b + 0x430),
+                        level = mem.read_i32(b + 0xae0), ai = mem.read_i32(b + 0xa54) }
+        end
+      end
+    end
+    return t
+  end
+  function G.hud_slide() return mem.read_f32(0x438b1dc) end   -- 1 = the HUD slid off (a boss intro), 0 = in play
   return G
 end
 
@@ -784,6 +954,94 @@ function B.actors(mem)
     return t
   end
   return A
+end
+
+-- ── text (API 1.16): Tear's lessons (data/tuto1..3.txt, loaded once at boot by 0x475270) — openrecet
+-- probes/mod-loader-s17-text-and-scenes.md.  Record (lesson 0 sell / 1 buy / 2 recommend, i) = 0x5d1fc8 + 0xe740·lesson
+-- + 0x128·i: +0 id (GOTO label), +4 opcode (0 Recette speaks, 1 Tear, −1 end), +8 text[256] (<BR> rows, <C> pages),
+-- +0x124 face.  i = the i-th line of the file that is not a comment.  Rows: about 26 characters, 3 rows a box; no wrap.
+function B.text(mem)
+  local T = {}
+  local BASE, LSTRIDE, RSTRIDE = 0x5d1fc8, 0xe740, 0x128
+  local orig = {}
+  local function rec(lesson, i) return BASE + LSTRIDE * lesson + RSTRIDE * i end
+  function T.tuto(lesson, i)
+    if lesson < 0 or lesson > 2 or i < 0 or i >= 200 then return nil end
+    local b = rec(lesson, i)
+    return { id = mem.read_i32(b), op = mem.read_i32(b + 4), text = mem.read_cstr(b + 8, 256), face = mem.read_i32(b + 0x124) }
+  end
+  -- tuto_set(lesson, i, text, expect) → ok: the record's text (≤ 255 bytes), the first time only if its current text
+  -- starts with `expect` (the shipped line: another edition, or the table not loaded yet → false, nothing written).
+  -- text = nil puts the shipped line back.  Don't change the line on screen (0x730b270 points into the record).
+  function T.tuto_set(lesson, i, text, expect)
+    local r = T.tuto(lesson, i)
+    if not r then return false end
+    local key = lesson * 1000 + i
+    if text == nil then
+      if orig[key] then mem.write_bytes(rec(lesson, i) + 8, orig[key] .. '\0'); orig[key] = nil end
+      return true
+    end
+    if not orig[key] then
+      if expect and r.text:sub(1, #expect) ~= expect then return false end
+      orig[key] = r.text
+    end
+    text = text:sub(1, 255)
+    return mem.write_bytes(rec(lesson, i) + 8, text .. '\0') and true or false
+  end
+  function T.tuto_shown() return mem.read_u32(0x730b270) end   -- the line on screen (a pointer into a record, or a page copy)
+  T.tuto_addr = function(lesson, i) return rec(lesson, i) + 8 end
+  return T
+end
+
+-- ── events (API 1.16): event scripts iv/iv<g>_<s>.ivt — seen flags, the loop, retail's fast-forward ──
+-- Seen = bank byte +0x2d3a0 + 60·g + s (set when a script reaches its end:, in this game), and the header copy
+-- 0x56e5790 (any game on this save.dat).  Loop = bank dword 0xb0f9 (0 the first playthrough, +1 per game over / New
+-- Game + / Survival), mode 0xb759 (1 NG+, 2 Survival).  fast_forward(fn): before each step of the script walk 0x46c320
+-- fn(e{group, sub, seen, loop}) → true = this step runs as if Button 3 were held (retail: 80 steps a tick, voices off,
+-- every command run, the seen mark set at the end) — only where retail allows it (a seen script, or Options →
+-- "Unread Text Skip").  The held mask is put back after the call: nothing else sees the button.
+function B.events(mem, sym, hook, log)
+  local E = {}
+  local log_ = log or function() end
+  function E.current()
+    if (mem.read_i32(0x438b1c8) or 0) == 0 then return nil end
+    return { group = mem.read_i32(0x5c7a2c), sub = mem.read_i32(0x5c7a30), state = mem.read_i32(0x438b1c8) }
+  end
+  function E.seen(g, s) return (mem.read_u8(bank(mem) + 0x2d3a0 + 60 * g + s) or 0) ~= 0 end
+  function E.seen_any(g, s) return (mem.read_u8(0x56e5790 + 60 * g + s) or 0) ~= 0 end
+  function E.loop() return bd(mem, 0xb0f9) end
+  function E.mode() return bd(mem, 0xb759) end
+  function E.held() return mem.read_u8(0x73dddd0) or 0 end      -- the pad bits held this tick (0x20 B, 0x40 C, 0x80 D)
+  local ff_fns, ff_ok, saved = {}, nil, nil
+  local function pre()
+    if #ff_fns == 0 or (mem.read_i32(0x438b1c8) or 0) ~= 1 then return end
+    local g, s = mem.read_i32(0x5c7a2c), mem.read_i32(0x5c7a30)
+    local e = { group = g, sub = s, seen = E.seen(g, s), loop = E.loop() }
+    local on = false
+    for i = 1, #ff_fns do
+      local ok, r = pcall(ff_fns[i], e)
+      if not ok then log_('[events] fast_forward handler: ' .. tostring(r)) elseif r then on = true end
+    end
+    if on then
+      local h = mem.read_u8(0x73dddd0) or 0
+      if bit.band(h, 0x40) == 0 then saved = h; mem.write_u8(0x73dddd0, bit.bor(h, 0x40)) end
+    end
+  end
+  local function post() if saved then mem.write_u8(0x73dddd0, saved); saved = nil end end
+  function E.fast_forward(fn)
+    assert(type(fn) == 'function', 'fast_forward(fn)')
+    if ff_ok == nil then
+      local n = 0
+      for _, s in ipairs(hook and hook.calls_to(0x46c320) or {}) do
+        if hook.callsite(s, { pre = pre, post = post }) then n = n + 1 end
+      end
+      ff_ok = n > 0
+      log_(('[events] fast_forward: %d call site(s) of the script walk 0x46c320'):format(n))
+    end
+    if ff_ok then ff_fns[#ff_fns + 1] = fn end
+    return ff_ok
+  end
+  return E
 end
 
 return B

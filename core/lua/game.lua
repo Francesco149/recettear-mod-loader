@@ -444,6 +444,15 @@ function B.camera(mem, sym, hook, log, cfg_get, cfg_set, gfx)
     log_('[camera] mode added: ' .. m.name .. ' (#' .. at .. ' of ' .. #modes .. ')')
     return true
   end
+  -- project(x, y, z) (API 1.16): a world point → the 640×480 virtual screen through retail's own 0x490c78 (the HUD uses
+  -- it for the bag-full notice and the enemy plate; the widescreen remap sits on its inner call): sx, sy, in_front.
+  -- Call it while the frame renders (the view is rebuilt per frame).  openrecet probes/mod-loader-s17-dungeon-hud.md.
+  local PROJ = ffi.cast(ffi.typeof('void (__cdecl *)(float, float, float, float *)'), 0x490c78)
+  local pout = ffi.new('float[3]')
+  function C.project(x, y, z)
+    PROJ(x, y, z, pout)
+    return pout[0], pout[1], pout[2] < 0
+  end
   return C
 end
 
@@ -469,6 +478,17 @@ function B.party(mem, sym, hook, log)
     return (mem.read_i32(0x438cedc + 0x5058 * idx) or 0) * ((mem.read_i32(0x438ced8 + 0x5058 * idx) or 100) / 100) * 0.03
   end
   local hidden, installed, ok = false, false, false
+  local alpha = { [0] = 255, 255, 255 }      -- per party slot (API 1.16 set_alpha); 0 = not drawn
+  local SETRS = ffi.typeof('long (__stdcall *)(void *, unsigned, unsigned)')    -- IDirect3DDevice8 vtable 50
+  local PPV, PPPV = ffi.typeof('void **'), ffi.typeof('void ***')
+  local function zwrite(on)
+    local d = ffi.cast(PPV, 0x73dfcbc)[0]
+    if d == nil then return end
+    ffi.cast(SETRS, ffi.cast(PPPV, d)[0][50])(d, 14, on and 1 or 0)        -- D3DRS_ZWRITEENABLE
+  end
+  local function slot_of(rec) local k = (rec - REC0) / 0x2c return (k >= 0 and k <= 2 and k == math.floor(k)) and k or nil end
+  local function eff(k) if k == 0 and hidden then return 0 end return alpha[k] or 255 end
+  local zoff = false
   local function install()
     if installed then return ok end
     installed = true
@@ -476,19 +496,50 @@ function B.party(mem, sym, hook, log)
       for _, s in ipairs(hook.calls_to(target)) do if s >= lo and s < hi then return s end end
     end
     local s_leaf = one(0x45a56f, 0x4564d4, 0x4564d5)
+    local s_glow = one(0x45a56f, 0x4571c7, 0x4571c8)
     local s_shad = one(0x40d11b, 0x45ae17, 0x45ae18)
-    if not (s_leaf and s_shad) then log_('[party] call sites not found — hide_self off'); return false end
+    if not (s_leaf and s_shad) then log_('[party] call sites not found — hide_self / set_alpha off'); return false end
+    -- the billboard: alpha into its colour (retail passes 255 for slots 1..2), depth writes off while translucent (a
+    -- faded companion in front of an enemy must not cut the enemy out: enemies are drawn after the party)
     hook.callsite(s_leaf, { pre = function(ctx)
-      if hidden and mem.read_u32(ctx.esp) == REC0 then ctx.skip = true end
-    end })
-    hook.callsite(s_shad, { post = function(ctx)
-      if hidden and ctx.ebx == 0 then
+      local k = slot_of(mem.read_u32(ctx.esp) or 0)
+      if not k then return end
+      local a = eff(k)
+      if a >= 255 then return end
+      if a <= 0 then ctx.skip = true return end
+      local c = mem.read_u32(ctx.esp + 0x10) or 0xffffffff
+      local ca = bit.rshift(c, 24)
+      mem.write_u32(ctx.esp + 0x10, bit.bor(bit.lshift(math.floor(ca * a / 255), 24), bit.band(c, 0xffffff)))
+      zwrite(false); zoff = true
+    end, post = function() if zoff then zwrite(true); zoff = false end end })
+    if s_glow then      -- Tear's glow (additive ONE / ONE): fade = scale the RGB
+      hook.callsite(s_glow, { pre = function(ctx)
+        local a = eff(2)
+        if a >= 255 then return end
+        if a <= 0 then ctx.skip = true return end
+        local c = mem.read_u32(ctx.esp + 0x10) or 0
+        local r, g, b = bit.band(bit.rshift(c, 16), 255), bit.band(bit.rshift(c, 8), 255), bit.band(c, 255)
+        local f = a / 255
+        mem.write_u32(ctx.esp + 0x10, bit.bor(bit.band(c, 0xff000000), bit.lshift(math.floor(r * f), 16), bit.lshift(math.floor(g * f), 8), math.floor(b * f)))
+        zwrite(false); zoff = true
+      end, post = function() if zoff then zwrite(true); zoff = false end end })
+    end
+    -- the floor shadow (dest × src colour: gray 255 = none): fade = lerp the gray toward 255; hidden = a degenerate strip
+    hook.callsite(s_shad, { pre = function(ctx)
+      local a = eff(ctx.ebx)
+      if a >= 255 or a <= 0 then return end
+      local c = mem.read_u32(ctx.esp + 4) or 0
+      local g = bit.band(c, 255)
+      g = math.floor(g + (255 - g) * (1 - a / 255))
+      mem.write_u32(ctx.esp + 4, bit.bor(bit.band(c, 0xff000000), g * 0x10101))
+    end, post = function(ctx)
+      if eff(ctx.ebx) <= 0 then
         local b = ctx.edi
         for i = 0, 3 do for k = 0, 2 do mem.write_f32(b + 24 * i + 4 * k, 0) end end   -- a degenerate strip
       end
     end })
     ok = true
-    log_(('[party] hide_self sites: leaf 0x%x, shadow 0x%x'):format(s_leaf, s_shad))
+    log_(('[party] billboard sites: leaf 0x%x, glow %s, shadow 0x%x'):format(s_leaf, s_glow and ('0x%x'):format(s_glow) or 'none', s_shad))
     return true
   end
   -- render only: her billboard + floor shadow are skipped while on (what she does in the sim is untouched)
@@ -497,6 +548,16 @@ function B.party(mem, sym, hook, log)
     hidden = on and true or false
     return true
   end
+  -- set_alpha(slot, a) (API 1.16): party slot 0..2 drawn at alpha a (0..255; 0 = not drawn, 255 = as retail), with its
+  -- shadow (and Tear's glow) faded alike; render only.  In a dungeon slot 0 = the adventurer, 1 = Recette, 2 = Tear.
+  function C.set_alpha(slot, a)
+    if slot < 0 or slot > 2 then return false end
+    a = math.max(0, math.min(255, math.floor(a or 255)))
+    if a < 255 and not install() then return false end
+    alpha[slot] = a
+    return true
+  end
+  function C.alpha(slot) return alpha[slot] end
   function C.hidden() return hidden end
   return C
 end

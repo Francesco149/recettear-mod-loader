@@ -268,3 +268,23 @@ Facts + measurements: openrecet `probes/mod-loader-s16-classic-rest.md`.
 - **News text** [live]: `active()` bodies keep `<` + 2 bytes; `news.text` splices the target's plural like the
   generator.
 
+
+## Portraits, combo, late orders, dungeon HUD, text, events (S17)
+
+Facts + measurements: openrecet `probes/mod-loader-s17-combo-and-late-orders.md`, `mod-loader-s17-dungeon-hud.md`,
+`mod-loader-s17-text-and-scenes.md`.
+
+- **Portraits**: customer record +0x44 = grp names (20 × 0x100, count +0x5144), e.g. `ivent/03lui_00.tga` (512²);
+  `assets.load` = retail's loader into a slot of group 0x52 (retail frees groups 1..17 / 0..29 only), after an existence
+  check (`fopen`, then the archive read `0x4346bf`) and a free-entry check of the 200-entry table (`0x47183b` and a
+  missing file both MessageBox).
+- **Combo** `0x730b5c4`: zeroed by the opening `0x45edaa`, 8 / 40's first tick, pickup 17 `0x46443e`, master state 11
+  `0x463716` (every tick), a later-offer accept `0x4606fc`; read only by `0x4606fc`. on_combo_break = tick post.
+- **Late orders**: queue kind 4 → `b5a8` 5 at `0x463314` (imm `0x46331a`); pickup line 16 `push` at `0x463dae`
+  (imm `0x463daf`); accept's closeness add `0x46467b` (3 bytes); current queue record `0x730ac94`.
+- **Dungeon**: drops `0x6956cb0` (200 × 0x94), reach `0x56dae40`; project `0x490c78`; HUD pass `0x40a765` → `0x407cac`
+  at `0x40a9e0`; boss floor `0x4319d6`, boss type `0x431990`; party billboard `0x4564d4` (colour `[esp+0x10]`), Tear's
+  glow `0x4571c7`, shadow `0x45ae17`.
+- **Text / events**: tuto records `0x5d1fc8 + 0xe740·lesson + 0x128·i`; line pointer `0x730b270`; script walk
+  `0x46c320` (callers in the tick `0x4536cb` and the scene-5 runner); held pad byte `0x73dddd0` (0x40 = Button 3 =
+  fast-forward on a seen script); seen bank `+0x2d3a0 + 60·g + s`; loop `Bd 0xb0f9`.
