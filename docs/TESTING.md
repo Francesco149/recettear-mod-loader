@@ -268,4 +268,6 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
 - Drops / heal: `tools/rml up R --movie dungeon1-run --pace turbo --mods rebalance --modcfg rebalance.completion=x3 …`
   + `tests/lua/drops.lua`; `… rebalance.quick_heal=true` + `tests/lua/quick_heal.lua`; boss drops: `--movie
   dungeon2-25f-crown-kill … rebalance.boss_drops=true`, `rebalance.last_boss_drop` / rml.log `[boss]` at the end.
+- Insurance: `--movie dungeon1-run … rebalance.insurance=true`, `tests/lua/insurance.lua` (forces a defeat on the first
+  floor: no recording has one).
 - Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.

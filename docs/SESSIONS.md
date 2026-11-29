@@ -66,19 +66,21 @@ is research-heavy and last among the graphics items because nothing else depends
   …" (retail's own first row kept: an unknown result stays hidden); Plain Copies takes the lowest +N copies, Rebalanced
   default Best = the game's choice), Completion Odds (4.10, off: the enemy's own unfound items ×2 / ×3 for its roll,
   taken from "nothing", never past 100 %; a chest keeps the game's tier and redraws within it with unfound items
-  weighted ×N, from the CRT seed read but not advanced), Bosses Drop More (4.6, off: one more of the boss's own items, 30 / 10 / 5
+  weighted ×N, from the CRT seed read but not advanced — the re-pick's odds checked (×3 ≈ 74 %), the hook live on no
+  chest: no recording opens a tier-pick chest; dungeon1-charme's is d1 14F's fixed 3020 through the other spawn call), Bosses Drop More (4.6, off: one more of the boss's own items, 30 / 10 / 5
   proportions from retail's rand; dungeon2-25f-crown-kill: an extra Slime Liver at the kill), Quick Heal (4.9, off: Button 4 — unread by retail on a dungeon floor — eats the bag's
-  food that best covers the missing HP, gated as the menu's Use).
+  food that best covers the missing HP, gated as the menu's Use), Dungeon Insurance (4.5, off: a fee by dungeon at the departure from the Adventurers'
+  Guild; after a defeat's own pick the 3 most valuable other bag items are kept through retail's per-item path).
 - **Found late: the call-site table was full.** `core/callsite.c` held 64 sites; with S18's hooks the rebalance mod
   needed 69, and the last ones (the dungeon draw pass, Skip Seen Scenes' fast_forward, one drop site) failed with only a
   log line — the build installed on cutestation at 07:55 had it. 256 now; `rebalance.lua` fails on "table full".
 - Gates: gear 4 (mirror = retail on 400 crafted sales; the mod never wears worse, refuses no upgrade, retail wore 37
   downgrades on the same states), debt_trips debt 9 (22,500 collected on payday-week2-paid) / trips 5 (0 → 0 → 1),
-  discard 7, quick_heal 5 (dungeon1-run: HP 5 → 22, the Apple gone), drops 4 (dungeon1-run ×3: 6 rolls, 4 raised), fusion 6 + 6 (best / plain: consumed = the plan, +2 vs +0 Slime Liver), window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
+  discard 7, insurance 4 (dungeon1-run with a defeat forced on 1F: fee once, 3 Apples kept), quick_heal 5 (dungeon1-run: HP 5 → 22, the Apple gone), drops 4 (dungeon1-run ×3: 6 rolls, 4 raised), fusion 6 + 6 (best / plain: consumed = the plan, +2 vs +0 Slime Liver), window_table 5, autosave 8, debt_trips extension 6 (gameover-loop-dungeon0 with 25,000 before the
   week-2 night: forgiven, 6,250 carried, next amount 86,250, no game over), rebalance 36, world_deals 24, world_orders 14, ui 17, wide 6; `det
   market-buy-display` 640×480 vs 854×480 fill IDENTICAL; on_want refusing everything over shop-session-week3: only
   request customers, no errors; gear_log over 5 shop movies: 6 adventurer sales, mirror MATCH on each.
-- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4 (retry recipe in openrecet probes: snapshot at 0x436f97, reload 0x452f16), 4.5 (kept count at 0x48fb7a / 0x46bc42), 4.7; the upgrade box (`0x46602e`) still offers a downgrade the mod
+- Open: picking each copy by hand in the fusion box (the row is a policy), 4.4 (retry recipe in openrecet probes: snapshot at 0x436f97, reload 0x452f16), 4.7; the upgrade box (`0x46602e`) still offers a downgrade the mod
   will refuse to wear; the map's "2 periods" box is art (Short Expeditions: the 1.7 trip line says 1); autosave only in
   the morning (the town map is not a retail save point); Throw Away's "Use" buzzes at home as retail's does.
 

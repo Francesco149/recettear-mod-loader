@@ -1503,6 +1503,40 @@ function B.dungeon(mem, sym, hook, log)
     if chest_hooked then chest_fns[#chest_fns + 1] = fn end
     return chest_hooked
   end
+  -- on_leave(fn(e)) (API 1.17) — the result screen's leave (0x48f931, before its teardown call 0x48f9da and the kept-items
+  -- loop): e = {kind (0x74b2f64: 1 defeat, 2 / 3 a return), keep_all (0x74b2f5c: a return keeps the whole bag), kept
+  -- {handles the player picked, 0x438b71c..24}, bag {handles 0x438b5ec}}.  keep(h) runs retail's per-item keep for one
+  -- more item (brought list 0x438b684 cleared or the find logged 0x460083(h, 2); the 0x10 bit off; storage 0x468d22;
+  -- score 0x48f8bb) — call it from on_leave on a defeat.  Changes the sim.
+  local LOGF = ffi.cast(FN_I_II, 0x460083)
+  local STORE = ffi.cast(FN_I_I, 0x468d22)
+  local SCORE = ffi.cast(FN_I_I, 0x48f8bb)
+  local leave_fns, leave_hooked = {}, false
+  function G.keep(h)
+    if not h or h < 0 then return false end
+    local brought = false
+    for i = 0, 37 do
+      local a = 0x438b684 + 4 * i
+      if mem.read_i32(a) == h then mem.write_i32(a, -1); brought = true break end
+    end
+    h = bit.band(h, bit.bnot(0x10))
+    if not brought then LOGF(h, 2) end
+    STORE(h); SCORE(h)
+    return true
+  end
+  function G.on_leave(fn)
+    assert(type(fn) == 'function', 'on_leave(fn)')
+    if not leave_hooked then
+      leave_hooked = hook and hook.callsite(0x48f9da, { pre = function()
+        local e = { kind = mem.read_i32(0x74b2f64), keep_all = (mem.read_i32(0x74b2f5c) or 0) ~= 0, kept = {}, bag = {} }
+        for i = 0, 2 do local h = mem.read_i32(0x438b71c + 4 * i) if h and h ~= -1 then e.kept[#e.kept + 1] = h end end
+        for i = 0, (mem.read_i32(0x5c5a98) or 0) - 1 do local h = mem.read_i32(0x438b5ec + 4 * i) if not h or h == -1 then break end e.bag[#e.bag + 1] = h end
+        for i = 1, #leave_fns do local ok, r = pcall(leave_fns[i], e) if not ok and log then log('[dungeon] on_leave: ' .. tostring(r)) end end
+      end }) and true or false
+    end
+    if leave_hooked then leave_fns[#leave_fns + 1] = fn end
+    return leave_hooked
+  end
   function G.on_drop(fn)
     assert(type(fn) == 'function', 'on_drop(fn)')
     if not drop_hooked then
