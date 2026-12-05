@@ -35,6 +35,16 @@ it in the launcher's *Installed* tab; to remove everything, *Launch* tab → **U
 **Showcase video:** [watch](https://www.youtube.com/watch?v=Cw2M7eUKftc)
 (1 minute: every mod above in the real game).
 
+## Steam Deck / Linux
+
+The launcher is a Windows program; on a Steam Deck (or any Linux Steam + Proton) use the release's
+**`install-steamdeck.py`**: Desktop Mode → Konsole, game closed, the game started once, then
+`python3 install-steamdeck.py` (or `curl -L https://raw.githubusercontent.com/Francesco149/recettear-mod-loader/master/steamdeck/install.py | python3 -`).
+It installs the loader + the display mod (16:10 widescreen on the Deck's 1280×800) with no launch options;
+`--mods a,b` / `--all` / `status` / `uninstall`. On the Deck the loader also keeps the game at full speed when the
+screen runs below 60 Hz or under Steam's frame limiter (the unmodded game slows down to the refresh rate:
+⅔ speed at 40 Hz). Details, measurements and recommended settings: [`docs/STEAMDECK.md`](docs/STEAMDECK.md).
+
 ## What the loader is
 
 A stability-first native **mod loader + mod API**. It ships as a drop-in **`d3d8.dll`** beside the game exe (the exe

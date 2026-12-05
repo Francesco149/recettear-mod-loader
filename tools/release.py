@@ -3,7 +3,8 @@
 
   tools/release.py [--no-build]
 
-Contents: recettear-launcher.exe (launcher/, 64-bit), d3d8.dll (core/, the loader), README.txt, LICENSES/.  No game
+Contents: recettear-launcher.exe (launcher/, 64-bit), d3d8.dll (core/, the loader), install-steamdeck.py
+(steamdeck/install.py: Steam Deck / Linux), README.txt, LICENSES/.  No game
 files, no mods (the launcher installs those from the registry).  Version = RML_ML_VERSION (core/loader_internal.h).
 Builds both parts first (nix devshells) unless --no-build.
 """
@@ -23,6 +24,11 @@ Install
   3. Browse -> install the mods you want.
   4. Launch -> "Launch game".  The launcher puts the loader (d3d8.dll) beside the game exe; nothing else in
      the game folder is changed, and recettear.exe itself is never modified.
+
+Steam Deck / Linux (Steam + Proton)
+  The launcher is a Windows program; on the Deck use install-steamdeck.py instead (Desktop Mode -> Konsole, game
+  closed, the game started once before):  python3 install-steamdeck.py   (--mods a,b | --all; uninstall; status).
+  It installs this folder's d3d8.dll + the display mod, Deck settings, and the Proton DLL override.  No launch options.
 
 In game
   - Options (title or pause) has the mods' pages: Up from the first row, then Left / Right.
@@ -63,6 +69,7 @@ def main():
     shutil.rmtree(out, ignore_errors=True); os.makedirs(os.path.join(out, "LICENSES"))
     shutil.copy(EXE, out)
     shutil.copy(os.path.join(ROOT, "build", "d3d8.dll"), out)
+    shutil.copy(os.path.join(ROOT, "steamdeck", "install.py"), os.path.join(out, "install-steamdeck.py"))
     open(os.path.join(out, "README.txt"), "w", newline="\r\n").write(README.format(ver=ver))
     lic = {"recettear-mod-loader.txt": os.path.join(ROOT, "LICENSE"),
            "MinHook.txt": os.path.join(ROOT, "core", "minhook", "LICENSE.txt"),
