@@ -116,3 +116,17 @@ type        = "bool"
 default     = false
 label       = "Keep running in the background"
 description = "The game normally pauses when its window loses focus."
+
+[config.pace]
+type        = "string"
+default     = "auto"
+values      = ["auto", "off", "30", "40", "45", "50"]
+label       = "Low-refresh pacing"
+description = "The game's speed is tied to its frame rate: on a display slower than 60 Hz (Steam Deck at 40 Hz, Steam's frame limiter) it runs slow. auto = measure the display and show fewer frames while the game keeps its speed; N = always N frames a second; off = the game's own behaviour."
+
+[config.powersave]
+type        = "string"
+default     = "auto"
+values      = ["auto", "on", "off"]
+label       = "Power saver"
+description = "The game busy-waits the last few ms of every frame. on = sleep instead (less CPU, same speed). auto = on under Proton / Wine (Steam Deck, Linux), off on Windows."

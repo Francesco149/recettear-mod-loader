@@ -13,6 +13,7 @@
 #include "overlay.h"
 #include "loader_internal.h"
 #include "interp.h"
+#include "pace.h"
 
 typedef struct WrapD3D9 { const IDirect3D9Vtbl *lpVtbl; IDirect3D9 *real; } WrapD3D9;
 
@@ -179,6 +180,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D9_CreateDevice(IDirect3D9 *This, UI
     g_dev9 = d;
     if (g_gfx.overlay) overlay_attach(real, d->hwnd);
     interp_device(real);
+    pace_device(1);
     ml_log("[d3d9] shim device: game target %dx%d + depth %d, %d downsample step(s)", g_gfx.game_w, g_gfx.game_h,
            (int)dfmt, d->nstep);
     *out = (IDirect3DDevice9 *)d;
@@ -292,7 +294,13 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_Present(IDirect3DDevice9 *T
     if (!d->game) return IDirect3DDevice9_Present(d->real, src, dst, wnd, dirty);
     if (interp_device_lost()) return D3DERR_DEVICELOST;   // a replay's Present saw the loss first
     if (interp_game_present()) return D3D_OK;             // frame k recorded: replays present it (core/interp.h)
-    return present_out(d, wnd, dirty);
+    if (pace_skip_present()) return D3D_OK;               // capped below 60: this tick isn't shown (core/pace.h)
+    LARGE_INTEGER f, c0, c1;
+    QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c0);
+    HRESULT hr = present_out(d, wnd, dirty);
+    QueryPerformanceCounter(&c1);
+    pace_present_done((double)(c1.QuadPart - c0.QuadPart) * 1000.0 / (double)f.QuadPart);
+    return hr;
 }
 
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice9_TestCooperativeLevel(IDirect3DDevice9 *This) {

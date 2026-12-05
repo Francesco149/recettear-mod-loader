@@ -19,7 +19,7 @@ LJ_HOSTCC ?= $(LUAJIT_HOST_CC)
 
 CSRC    := loader.c d3d8_wrap.c edition.c lua_host.c mem.c game_bindings.c executor.c config.c hooks.c \
            native_bridge.c crashlog.c devserver.c callsite.c input.c lockstep.c sym.c gen/recet_syms.c recet_bindings.c \
-           gfx.c d3d9_shim.c wide.c assets.c imgfile.c recolor.c interp.c label.c
+           gfx.c d3d9_shim.c wide.c assets.c imgfile.c recolor.c interp.c pace.c label.c
 # backend=d3d9: vendored d3d8to9 (d3d8to9/PATCHES.md) + the ImGui dev overlay (DX9 + Win32 backends)
 D89SRC  := $(wildcard d3d8to9/*.cpp)
 IMGUI   ?= $(IMGUI_DIR)
@@ -75,6 +75,7 @@ $(OBJ)/ui_imgui.o: ui_imgui.cpp ui_imgui.h overlay.h lua_host.h
 # interp.c keeps QPC-ms doubles (~1e8): x87 math would run at the 24-bit precision D3D leaves after CreateDevice /
 # Reset without FPU_PRESERVE (openrecet quirk §138) — 16–32 ms steps, measured (S10.2).  SSE2 math ignores the x87 CW.
 $(OBJ)/interp.o: CFLAGS += -msse2 -mfpmath=sse
+$(OBJ)/pace.o: CFLAGS += -msse2 -mfpmath=sse
 # the overlay's timers too: D3D's Reset leaves x87 at 24 bits, and QPC-ms doubles then round to 16-32 ms
 $(OBJ)/overlay.o: CXXFLAGS += -msse2 -mfpmath=sse
 

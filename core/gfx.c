@@ -9,6 +9,7 @@
 
 #include "gfx.h"
 #include "interp.h"
+#include "pace.h"
 #include "config.h"
 #include "loader_internal.h"
 #include "wide.h"
@@ -177,7 +178,7 @@ void gfx_bringup(int backend9) {
     g_gfx.menubar = config_get_bool("menubar", 0);
     g_gfx.overlay = backend9 && config_get_bool("overlay", 1);
     resolve(h, touched);
-    if (backend9) interp_bringup();
+    if (backend9) { interp_bringup(); pace_bringup(); }
 }
 
 // ── live apply (mod.gfx.apply) ──
