@@ -9,7 +9,9 @@ install, the showcase video, every feature with pictures.
 > **Early days.** Everything here is tested in scripted runs of the real game and short play sessions, not yet through
 > a full playthrough. Reports and opinions are welcome: [issues](https://github.com/Francesco149/recettear-mod-loader/issues).
 
-https://github.com/user-attachments/assets/5d1c3e6e-edb2-4ef7-877e-cc173274b356
+**Showcase video:** [watch in HQ](https://youtu.be/oPV54cz8YSQ)
+
+https://github.com/user-attachments/assets/9f562947-7665-4b36-99c7-37868a4da214
 
 ![The shop at 1920×1080 widescreen and 144 Hz, Recette recoloured by the wardrobe mod, the developer overlay and a mod's dashboard window open](docs/img/overlay-wardrobe-144hz.jpg)
 
