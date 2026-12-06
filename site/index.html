@@ -15,7 +15,7 @@
   mod, and the Steam Deck &mdash; for the Steam release of <i>Recettear: An Item Shop's Tale</i> (English, 1.108).
   Free and open source. Your game files and your saves are never modified.</p>
   <div class="meta">
-    <b>Loader</b> 0.4.1 &middot; <b>mods</b>: display, free-camera 0.2.0, first-person 0.3.0, wardrobe, unlock-menu, rebalance 0.3.0
+    <b>Loader</b> 0.5.0 &middot; <b>mods</b>: display, free-camera 0.2.0, first-person 0.3.0, wardrobe, unlock-menu, rebalance 0.4.0
     &middot; <b>updated</b> 2026-12-06 &middot;
     <a href="https://github.com/Francesco149/recettear-mod-loader">loader source</a> &middot;
     <a href="https://github.com/Francesco149/recettear-mods">mods source</a> &middot; MIT
@@ -53,7 +53,7 @@
   <div class="box">
     <h3>Downloads</h3>
     <p><a class="dl" href="https://github.com/Francesco149/recettear-mod-loader/releases/latest">Latest release</a></p>
-    <p>Windows: <code>recettear-mod-loader-0.4.1.zip</code><br>
+    <p>Windows: <code>recettear-mod-loader-0.5.0.zip</code><br>
     Deck / Linux: <code>RecettearModLauncher</code></p>
   </div>
   <div class="box">
@@ -80,7 +80,7 @@
 <div id="windows">
   <h3>Windows (Steam) &mdash; 2 minutes</h3>
   <ol>
-    <li>Download <b><code>recettear-mod-loader-0.4.1.zip</code></b> from the
+    <li>Download <b><code>recettear-mod-loader-0.5.0.zip</code></b> from the
       <a href="https://github.com/Francesco149/recettear-mod-loader/releases/latest">latest release</a>; unzip it
       anywhere <b>outside</b> the game folder.</li>
     <li>Run <b><code>recettear-launcher.exe</code></b>. It finds your Steam install (if not, point it at the folder
@@ -325,6 +325,15 @@ your encyclopedia yet.</p>
 <h4>Boss Health Bar</h4>
 <p>On boss floors a long bar with each boss's level and HP, kept up the whole fight. The game's own plate shows only the
 last enemy you hit, for three seconds.</p>
+<div class="clear"></div>
+
+<figure class="r"><a href="img/rb_retry.jpg"><img src="img/rb_retry.jpg" alt="Boss retry"></a>
+<figcaption>Boss Retry: the question before the result screen.</figcaption></figure>
+<h4>Boss Retry</h4>
+<p>An option (off unless you pick it). Defeated on a boss floor, the game asks &ldquo;Retry this floor from the
+start?&rdquo; before the result screen. <i>Yes</i>: the floor starts again, the boss and its intro too, with the bag,
+HP, SP, level and gear you came in with. <i>No</i>: the game's own defeat, with its usual keep rule. Needs loader 0.5.0.</p>
+<div class="clear"></div>
 <h4>Fusion Uses</h4>
 <p>The guild's fusion box says which copies it will take (&ldquo;Uses Slime Liver+2, Warrior's Helm&hellip;&rdquo;).
 The game takes your best +N copies first; <i>Plain Copies</i> keeps them and takes the lowest instead. The result's
@@ -351,6 +360,8 @@ name stays the game's surprise.</p>
   <dt><b>Dungeon Insurance</b></dt><dd>A fee on the way in (500&ndash;25,000 pix by dungeon); after a defeat your three most
     valuable other bag items come home too.</dd>
   <dt><b>Quick Heal</b></dt><dd>In a dungeon, Button 4 eats the food that best fits the HP you're missing.</dd>
+  <dt><b>Boss Retry</b></dt><dd>Defeated on a boss floor: retry it from the start, with the bag, HP and level you came in
+    with (see above).</dd>
 </dl>
 
 <h3 id="rb-table">Every row and its default</h3>
@@ -386,10 +397,11 @@ name stays the game's surprise.</p>
 <tr><td>Bosses Drop More</td><td>+1 boss item</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
 <tr><td>Dungeon Insurance</td><td>fee in, 3 items saved on defeat</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
 <tr><td>Quick Heal</td><td>Button 4 eats the best food</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Boss Retry</td><td>a boss floor again from its start</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
 </table>
 <p><b>What stays as it is:</b> free pricing and reading each customer; the loop and the cardboard box; booms and
 crashes; each adventurer's moveset; fusion surprises; Survival; the script and voices. Nothing shows you the accepted
-price before you make an offer. Not built yet: boss retry.</p>
+price before you make an offer.</p>
 
 <!-- ============================================================ -->
 <h2 id="deck"><span class="n">8.</span> Steam Deck</h2>
