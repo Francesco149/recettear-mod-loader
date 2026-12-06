@@ -9,7 +9,7 @@
 #include <windows.h>
 
 #define RML_ML_NAME    "Recettear Mod Loader"
-#define RML_ML_VERSION "0.4.0"           // loader host version (mod.loader_version)
+#define RML_ML_VERSION "0.4.1"           // loader host version (mod.loader_version)
 
 // The mod API version — the loader<->mod contract, MAJOR.MINOR, independent of the host version.
 // MAJOR bumps on a breaking change; MINOR on an additive one.  A mod declares what it needs in
