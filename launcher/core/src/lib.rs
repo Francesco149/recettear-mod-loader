@@ -22,4 +22,5 @@ pub mod install;
 pub mod launcher_cfg;
 pub mod modconfig;
 pub mod registry;
+pub mod steam;
 pub mod verify;

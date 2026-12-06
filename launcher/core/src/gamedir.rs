@@ -61,6 +61,10 @@ impl GameDir {
     pub fn d3d8_dll(&self) -> PathBuf {
         self.root.join("d3d8.dll")
     }
+    /// The loader parked by stock mode.
+    pub fn parked_dll(&self) -> PathBuf {
+        self.root.join("d3d8.dll.rml-off")
+    }
     /// Where a foreign `d3d8.dll` is kept while the loader is installed (`chain=d3d8_chain.dll` with
     /// `backend=d3d8` in `rml_loader.cfg` runs it under the loader).
     pub fn chain_dll(&self) -> PathBuf {
@@ -110,6 +114,9 @@ pub enum ProxyState {
     /// A `d3d8.dll` that isn't the loader (dgVoodoo, another wrapper) — install moves it to
     /// `d3d8_chain.dll`; uninstall puts it back.
     Foreign,
+    /// Stock mode: the loader is parked as `d3d8.dll.rml-off` (the game starts without it); `set_stock(false)`
+    /// puts it back.
+    Disabled,
 }
 
 /// Installs / refreshes / removes the loader proxy in a game dir.
@@ -141,8 +148,12 @@ impl ProxyInstaller {
 
     pub fn detect(&self, g: &GameDir) -> Result<ProxyState> {
         let d = g.d3d8_dll();
+        let parked = g.parked_dll().is_file();
         if !d.exists() {
-            return Ok(ProxyState::NotInstalled);
+            return Ok(if parked { ProxyState::Disabled } else { ProxyState::NotInstalled });
+        }
+        if parked && !Self::has_marker(&d)? {
+            return Ok(ProxyState::Disabled);
         }
         if self.loader_dll.is_file() && self.same_bytes(&d)? {
             return Ok(ProxyState::Installed);
@@ -159,6 +170,7 @@ impl ProxyInstaller {
             bail!("loader d3d8.dll not found: {}", self.loader_dll.display());
         }
         let d = g.d3d8_dll();
+        self.set_stock(g, false)?; // an install / refresh leaves stock mode
         if self.detect(g)? == ProxyState::Foreign {
             let c = g.chain_dll();
             if c.exists() {
@@ -174,6 +186,29 @@ impl ProxyInstaller {
         Ok(st)
     }
 
+    /// Stock mode on: park the loader as `d3d8.dll.rml-off` (and put a moved-aside foreign `d3d8.dll` back, so
+    /// the game is exactly as before the loader).  Off: the reverse.  Idempotent; mods and settings stay.
+    pub fn set_stock(&self, g: &GameDir, stock: bool) -> Result<()> {
+        let (d, p, c) = (g.d3d8_dll(), g.parked_dll(), g.chain_dll());
+        if stock {
+            if d.exists() && Self::has_marker(&d)? {
+                std::fs::rename(&d, &p).with_context(|| format!("parking {}", d.display()))?;
+            }
+            if c.exists() && !d.exists() {
+                std::fs::rename(&c, &d).with_context(|| format!("restoring {}", c.display()))?;
+            }
+        } else if p.exists() {
+            if d.exists() && !Self::has_marker(&d)? {
+                if c.exists() {
+                    bail!("a foreign d3d8.dll is present and {} already exists — remove one of them", c.display());
+                }
+                std::fs::rename(&d, &c).with_context(|| format!("moving {} aside", d.display()))?;
+            }
+            std::fs::rename(&p, &d).with_context(|| format!("restoring {}", p.display()))?;
+        }
+        Ok(())
+    }
+
     /// Remove the proxy: delete a loader `d3d8.dll` (any build) and put a moved-aside foreign one back.
     /// Idempotent; a foreign `d3d8.dll` is left untouched. Mods, cfg files and saves stay.
     pub fn uninstall(&self, g: &GameDir) -> Result<()> {
@@ -182,6 +217,7 @@ impl ProxyInstaller {
         if d.exists() && Self::has_marker(&d)? {
             std::fs::remove_file(&d).with_context(|| format!("removing {}", d.display()))?;
         }
+        let _ = std::fs::remove_file(g.parked_dll());
         if c.exists() && !d.exists() {
             std::fs::rename(&c, &d).with_context(|| format!("restoring {} -> {}", c.display(), d.display()))?;
         }
@@ -241,6 +277,34 @@ mod tests {
         let loader = tmp.path().join("loader_d3d8.dll");
         fs::write(&loader, LOADER).unwrap();
         (tmp, GameDir::new(game), ProxyInstaller::new(loader))
+    }
+
+    #[test]
+    fn stock_mode_parks_and_restores() {
+        let (_t, g, pi) = fixture();
+        pi.install(&g).unwrap();
+        pi.set_stock(&g, true).unwrap();
+        assert!(!g.d3d8_dll().exists());
+        assert_eq!(pi.detect(&g).unwrap(), ProxyState::Disabled);
+        pi.set_stock(&g, true).unwrap(); // idempotent
+        pi.set_stock(&g, false).unwrap();
+        assert_eq!(pi.detect(&g).unwrap(), ProxyState::Installed);
+        // with a foreign dll: stock = the foreign one back in place
+        fs::write(g.d3d8_dll(), FOREIGN).unwrap();
+        pi.install(&g).unwrap();
+        pi.set_stock(&g, true).unwrap();
+        assert_eq!(fs::read(g.d3d8_dll()).unwrap(), FOREIGN);
+        assert_eq!(pi.detect(&g).unwrap(), ProxyState::Disabled);
+        pi.set_stock(&g, false).unwrap();
+        assert_eq!(fs::read(g.chain_dll()).unwrap(), FOREIGN);
+        assert_eq!(pi.detect(&g).unwrap(), ProxyState::Installed);
+        // install leaves stock mode; uninstall clears the parked copy
+        pi.set_stock(&g, true).unwrap();
+        assert_eq!(pi.install(&g).unwrap(), ProxyState::Installed);
+        pi.set_stock(&g, true).unwrap();
+        pi.uninstall(&g).unwrap();
+        assert!(!g.parked_dll().exists());
+        assert_eq!(fs::read(g.d3d8_dll()).unwrap(), FOREIGN);
     }
 
     #[test]

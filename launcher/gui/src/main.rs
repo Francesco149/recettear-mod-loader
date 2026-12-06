@@ -16,6 +16,10 @@
 // Release builds are windowed (no console); debug keeps the console for panics/logs + `--smoke`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod gamemode;
+mod pad;
+mod platform;
+
 use eframe::egui;
 use rml_core::cfg::KvFile;
 use rml_core::gamedir::{GameDir, ProxyInstaller, ProxyState};
@@ -150,6 +154,8 @@ struct App {
     install_prompt: Option<InstallPrompt>,
 
     booted: bool,               // first-frame bootstrap ran (load config, autodetect, fetch)
+    gm: Option<gamemode::Gm>,   // the simple controller-first screen (Game Mode / first-run setup); None = full UI
+    pad_rx: Option<mpsc::Receiver<pad::Pad>>,
     smoke: Option<Smoke>,
     smoke_done: bool,
 }
@@ -170,7 +176,7 @@ impl Default for App {
                 .expect("bundled loader.toml is a valid schema (unit-tested in rml-core)"),
             loader_cfg: KvFile::new(),
             loader_cfg_dirty: false,
-            loader_dll: bundled_loader_dll(),
+            loader_dll: platform::loader_dll().map(|p| platform::path_str(&p)).unwrap_or_else(|| "d3d8.dll".to_owned()),
             game_exe: "recettear.exe".to_owned(),
             proxy: None,
             cfg: LauncherConfig::default(),
@@ -179,6 +185,8 @@ impl Default for App {
             fetch_rx: None,
             install_prompt: None,
             booted: false,
+            gm: None,
+            pad_rx: None,
             smoke: None,
             smoke_done: false,
         }
@@ -186,6 +194,10 @@ impl Default for App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.gm_pad_events(raw);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.booted {
             self.booted = true;
@@ -207,6 +219,10 @@ impl eframe::App for App {
         self.poll_fetch();
         if self.fetch_rx.is_some() {
             ctx.request_repaint();
+        }
+        if self.gm.is_some() {
+            self.render_gamemode(ctx);
+            return;
         }
 
         egui::TopBottomPanel::top("game").show(ctx, |ui| {
@@ -317,7 +333,7 @@ impl App {
         if !self.cfg.loader_dll.is_empty() && self.cfg.loader_dll != "d3d8.dll" {
             self.loader_dll = self.cfg.loader_dll.clone();
         }
-        if self.cfg.game_path.trim().is_empty() {
+        if self.cfg.game_path.trim().is_empty() || !std::path::Path::new(self.cfg.game_path.trim()).join(&self.game_exe).is_file() {
             self.autodetect_game_dir();
         } else {
             self.game_path = self.cfg.game_path.clone();
@@ -327,7 +343,8 @@ impl App {
     }
 
     fn autodetect_game_dir(&mut self) {
-        match GameDir::autodetect(GAME_EXES) {
+        let steam = platform::find_steam_game(GAME_EXES[0]).map(|d| (GameDir::new(d), GAME_EXES[0].to_owned()));
+        match steam.or_else(|| GameDir::autodetect(GAME_EXES)) {
             Some((g, exe)) => {
                 self.game_path = g.root.display().to_string();
                 self.game_exe = exe;
@@ -884,6 +901,7 @@ impl App {
             ProxyState::NotInstalled => ("proxy not installed", egui::Color32::GRAY),
             ProxyState::Outdated => ("another loader build is installed — Install refreshes it", egui::Color32::from_rgb(200, 140, 40)),
             ProxyState::Foreign => ("a foreign d3d8.dll is present — Install moves it to d3d8_chain.dll", egui::Color32::from_rgb(200, 140, 40)),
+            ProxyState::Disabled => ("stock mode: the loader is parked (d3d8.dll.rml-off) — the game starts without mods", egui::Color32::from_rgb(200, 140, 40)),
         };
         ui.label(egui::RichText::new(txt).color(col));
 
@@ -903,7 +921,36 @@ impl App {
             if ui.button("Refresh").clicked() {
                 self.proxy = self.detect_proxy();
             }
+            let stock = state == ProxyState::Disabled;
+            if ui.button(if stock { "Turn mods back on" } else { "Stock mode (loader off)" }).clicked() {
+                match self.proxy_installer().set_stock(&g, !stock) {
+                    Ok(()) => { self.proxy = self.detect_proxy(); self.status = if stock { "loader back on".into() } else { "stock mode: the loader is off".into() }; }
+                    Err(e) => self.status = format!("failed: {e:#}"),
+                }
+            }
         });
+        match platform::prefix_state(&g) {
+            platform::PrefixState::On => { ui.colored_label(OK_GREEN, "Proton: loads the game folder's d3d8.dll ✓"); }
+            platform::PrefixState::Off => { ui.colored_label(WARN_ORANGE, "Proton: DLL override not set yet — Launch sets it"); }
+            platform::PrefixState::NoPrefix => { ui.colored_label(WARN_ORANGE, "Proton: no prefix yet — start Recettear once from Steam (first start has no mods)"); }
+            platform::PrefixState::NotSteam => {}
+        }
+        if !cfg!(windows) {
+            ui.horizontal(|ui| {
+                if ui.button("Add “Recettear Mods” to Steam + menu").clicked() {
+                    let r = platform::self_install()
+                        .and_then(|_| platform::add_desktop_entry())
+                        .and_then(|_| platform::add_steam_shortcut());
+                    self.status = match r {
+                        Ok((_, id)) => format!("added to Steam (shortcut {id}) — it shows after Steam restarts"),
+                        Err(e) => format!("failed: {e:#}"),
+                    };
+                }
+                if platform::has_steam_shortcut() {
+                    ui.colored_label(OK_GREEN, "in Steam ✓");
+                }
+            });
+        }
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -924,40 +971,36 @@ impl App {
     }
 
     fn launch_game(&mut self, g: &GameDir) {
-        let exe = g.root.join(&self.game_exe);
-        if !exe.is_file() {
-            self.status = format!("game exe not found: {}", exe.display());
-            return;
-        }
-        // Best-effort proxy install — NEVER block the launch on it. The dir usually already has our
-        // d3d8.dll (from a prior install / stage), and a user without our bundled loader should
-        // still be able to launch. (This is why the button seemed dead before: the pre-launch install
-        // failed because the launcher has no reference loader dll, and that aborted the whole launch.)
-        let note = match self.proxy_installer().install(g) {
-            Ok(s) => {
-                self.proxy = Some(s);
-                "loader installed".to_owned()
-            }
-            Err(_) => {
-                self.proxy = self.detect_proxy();
-                match self.proxy {
-                    Some(ProxyState::Installed) | Some(ProxyState::Outdated) => "loader present".to_owned(),
-                    _ => "no loader — launching vanilla".to_owned(),
+        // Best-effort proxy install — NEVER block the launch on it (a user without our bundled loader can still
+        // play).  Stock mode is left alone: the user chose it in the Launch view.
+        let note = if self.proxy == Some(ProxyState::Disabled) {
+            "stock (loader off)".to_owned()
+        } else {
+            match self.proxy_installer().install(g) {
+                Ok(s) => {
+                    self.proxy = Some(s);
+                    "loader installed".to_owned()
+                }
+                Err(_) => {
+                    self.proxy = self.detect_proxy();
+                    match self.proxy {
+                        Some(ProxyState::Installed) | Some(ProxyState::Outdated) => "loader present".to_owned(),
+                        _ => "no loader — launching vanilla".to_owned(),
+                    }
                 }
             }
         };
+        // Linux / Proton: the prefix must load the game folder's d3d8.dll
+        let pfx = match platform::ensure_override(g) {
+            Ok(platform::PrefixState::NoPrefix) => " — first start under Proton: no mods this time, they load from the next start",
+            Err(_) => " — couldn't set Proton's DLL override (is the game running?)",
+            _ => "",
+        };
         self.cfg.game_exe = self.game_exe.clone();
         let _ = self.cfg.save();
-        // SteamAppId / SteamGameId: the Steam exe started directly is adopted by a running Steam client instead of
-        // relaunching itself through it (Recettear = app 70400); other exes ignore them.
-        match std::process::Command::new(&exe)
-            .current_dir(&g.root)
-            .env("SteamAppId", "70400")
-            .env("SteamGameId", "70400")
-            .spawn()
-        {
-            Ok(_child) => self.status = format!("launched {} — {note}", exe.display()),
-            Err(e) => self.status = format!("launch failed ({}): {e}", exe.display()),
+        match platform::launch(g, &self.game_exe) {
+            Ok(m) => self.status = format!("{m} — {note}{pfx}"),
+            Err(e) => self.status = format!("launch failed: {e:#}"),
         }
     }
 
@@ -1177,16 +1220,6 @@ fn render_field(ui: &mut egui::Ui, f: &ConfigField, mod_id: &str, kv: &mut KvFil
     }
 }
 
-/// The release layout: `d3d8.dll` sits beside the launcher exe (else the bare name: the working dir).
-fn bundled_loader_dll() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("d3d8.dll")))
-        .filter(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "d3d8.dll".to_owned())
-}
-
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let arg_after =
@@ -1207,10 +1240,16 @@ fn main() -> eframe::Result<()> {
         user_files,
     });
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([820.0, 600.0]),
-        ..Default::default()
-    };
+    // The simple screen: Game Mode (the Steam shortcut passes --gamemode; a gamescope session counts too), or the
+    // first-run setup when the downloaded copy starts.  --full forces the full launcher.
+    let full = args.iter().any(|a| a == "--full");
+    let game_mode = !full && smoke.is_none() && (args.iter().any(|a| a == "--gamemode") || platform::in_gamescope());
+    let setup = !full && smoke.is_none() && !game_mode && gamemode::needs_setup();
+    let mut vp = egui::ViewportBuilder::default().with_inner_size(if setup { [1000.0, 700.0] } else { [820.0, 600.0] });
+    if game_mode {
+        vp = vp.with_fullscreen(true);
+    }
+    let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
     eframe::run_native(
         "Recettear Mod Loader",
         options,
@@ -1218,6 +1257,12 @@ fn main() -> eframe::Result<()> {
             install_fonts(&cc.egui_ctx);
             let mut app = App::default();
             app.smoke = smoke;
+            if game_mode || setup {
+                let screen = if game_mode { gamemode::Screen::Home } else { gamemode::Screen::Setup };
+                app.gm = Some(gamemode::Gm::new(screen, game_mode));
+                let ctx = cc.egui_ctx.clone();
+                app.pad_rx = Some(pad::start(move || ctx.request_repaint()));
+            }
             Ok(Box::new(app))
         }),
     )

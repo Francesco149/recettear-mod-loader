@@ -15,7 +15,7 @@
         pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
         # Launcher (S12): Rust + egui, cross-built to one 64-bit Windows exe; mingw-w64 gcc links it, and rust's
         # windows-gnu std wants winpthreads (a separate output).  Its own shell: the default one stays as it was.
-        rustToolchain = pkgs.rust-bin.stable.latest.default.override { targets = [ "x86_64-pc-windows-gnu" ]; };
+        rustToolchain = pkgs.rust-bin.stable.latest.default.override { targets = [ "x86_64-pc-windows-gnu" "x86_64-unknown-linux-gnu" ]; };
         mingwW64 = pkgs.pkgsCross.mingwW64.buildPackages;
         mingwPthreads = pkgs.pkgsCross.mingwW64.windows.pthreads;
         # The game is a 32-bit Win32 PE: the proxy d3d8.dll and every native mod target i686.
@@ -39,9 +39,11 @@
         };
         # nix develop .#launcher --command cargo test --manifest-path launcher/Cargo.toml
         # nix develop .#launcher --command cargo build --manifest-path launcher/Cargo.toml -p rml-gui --release --target x86_64-pc-windows-gnu
+        # Linux (portable: glibc 2.28, plain /lib64 interpreter — SteamOS and older distros):
+        # nix develop .#launcher --command cargo zigbuild --manifest-path launcher/Cargo.toml -p rml-gui --release --target x86_64-unknown-linux-gnu.2.28
         devShells.launcher = pkgs.mkShell {
           name = "recettear-launcher-dev";
-          packages = [ rustToolchain mingwW64.gcc pkgs.git ];
+          packages = [ rustToolchain mingwW64.gcc pkgs.git pkgs.cargo-zigbuild pkgs.zig ];
           shellHook = ''
             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=${mingwPthreads}/lib"
