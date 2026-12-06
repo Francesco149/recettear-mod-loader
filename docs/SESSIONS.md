@@ -51,7 +51,7 @@ is research-heavy and last among the graphics items because nothing else depends
 - [M] rebalance 0.4.0: Boss Retry (off everywhere): a defeat on a boss floor asks "Retry this floor from the start?" at
   floor-end tick 90 (the result screen held); Yes = restore + reload (bag, brought list, HP / SP, the chara record),
   No = the game's defeat from tick 117. Feature-detected (min_loader stays 0.3.0).
-- Gate: `tests/lua/boss_retry.lua` on `crown-slime-wipe --cut 36200` (the real crown-slime wipe f36152) — box held,
+- Gate: `tests/lua/boss_retry.lua` 19 / 19 on `crown-slime-wipe --cut 36200` (the real crown-slime wipe f36152) — box held,
   Yes: same floor, HP 41 = the floor's start, bag + record identical, boss 180 / 180, party up after the intro; a second
   defeat answered No → the game's result screen as a defeat. Pictures `br_box` / `br_again` / `br_no`.
 - Showcase 2 revision 3: segment `20b_rb_retry` (clip `CRETRY_retry`, `plan_retry.lua`); site: Boss Retry entry + table
