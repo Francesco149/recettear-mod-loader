@@ -935,6 +935,9 @@ impl App {
             platform::PrefixState::NoPrefix => { ui.colored_label(WARN_ORANGE, "Proton: no prefix yet — start Recettear once from Steam (first start has no mods)"); }
             platform::PrefixState::NotSteam => {}
         }
+        if let Some((p, ok)) = platform::proton_line(&g) {
+            ui.colored_label(if ok { DIM } else { WARN_ORANGE }, p);
+        }
         if !cfg!(windows) {
             ui.horizontal(|ui| {
                 if ui.button("Add “Recettear Mods” to Steam + menu").clicked() {
@@ -1239,6 +1242,19 @@ fn main() -> eframe::Result<()> {
         launch: args.iter().any(|a| a == "--launch"),
         user_files,
     });
+
+    // `--setup`: the first-run setup without a window (terminal / ssh), its steps on stdout.
+    if args.iter().any(|a| a == "--setup") {
+        let mut app = App::default();
+        app.cfg = LauncherConfig::load();
+        app.autodetect_game_dir();
+        app.catalog = fetch_all_sources(app.cfg.sources.clone());
+        let log = app.run_setup();
+        for l in &log {
+            println!("{l}");
+        }
+        std::process::exit(if log.iter().any(|l| l.starts_with('✗')) { 1 } else { 0 });
+    }
 
     // The simple screen: Game Mode (the Steam shortcut passes --gamemode; a gamescope session counts too), or the
     // first-run setup when the downloaded copy starts.  --full forces the full launcher.

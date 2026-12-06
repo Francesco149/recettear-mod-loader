@@ -233,9 +233,38 @@ pub fn write_default_cfg(g: &GameDir) -> Result<bool> {
     Ok(true)
 }
 
+/// The Proton line for the UI: (text, tested?).  `None` off Linux / before the first Proton start.
+pub fn proton_line(g: &GameDir) -> Option<(String, bool)> {
+    let lib = steam::library_of(&g.root)?;
+    let p = steam::proton_info(&lib, steam::APPID)?;
+    let name = p.tool.replace("Proton - ", "Proton ");
+    let build = p.build.as_deref().unwrap_or(&p.version);
+    Some(if p.tested_series() {
+        (format!("{name} ({build}) — tested with the mods"), true)
+    } else {
+        (
+            format!(
+                "{name} ({build}) — not tested with the mods (tested: Proton {}).  If something breaks: Play stock, or pick a Proton {}.x in Recettear's Properties → Compatibility",
+                steam::TESTED_PROTON, steam::TESTED_PROTON
+            ),
+            false,
+        )
+    })
+}
+
 /// Where the user's game is, for Linux / Steam: the app manifest in any library (SD cards too).
 pub fn find_steam_game(exe: &str) -> Option<PathBuf> {
     steam::find_app(steam::APPID, exe).map(|a| a.dir)
+}
+
+/// Append a line to `<data dir>/launcher.log` (Game Mode has no console: pad devices, launches, setup steps).
+pub fn log(line: &str) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(data_dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("launcher.log")) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = writeln!(f, "{t} {line}");
+    }
 }
 
 pub fn path_str(p: &Path) -> String {

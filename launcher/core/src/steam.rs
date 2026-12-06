@@ -231,6 +231,44 @@ pub fn game_running() -> bool {
     false
 }
 
+// ── the Proton the game runs on ──────────────────────────────────────────────────────────────────────────────
+
+/// The Proton series the mods are tested on (docs/STEAMDECK.md "Recommended Proton").
+pub const TESTED_PROTON: &str = "11.0";
+/// The exact build tested.
+pub const TESTED_PROTON_BUILD: &str = "experimental-11.0-20261203b-x86_64";
+
+/// What Proton last ran the game: `compatdata/<appid>/config_info` (line 1 the prefix version `11.0-100`, line 2 a
+/// path inside the tool, `…/Proton - Experimental/files/share/fonts/`) + that tool's `version` file (the build).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtonInfo {
+    pub version: String,
+    pub tool: String,
+    pub build: Option<String>,
+}
+
+impl ProtonInfo {
+    /// The tested series (major.minor of the prefix version).
+    pub fn tested_series(&self) -> bool {
+        self.version.split('-').next() == Some(TESTED_PROTON)
+    }
+}
+
+pub fn proton_info(library: &Path, appid: u32) -> Option<ProtonInfo> {
+    let text = std::fs::read_to_string(library.join("steamapps").join("compatdata").join(appid.to_string()).join("config_info")).ok()?;
+    parse_proton_info(&text, |tool_dir| std::fs::read_to_string(tool_dir.join("version")).ok())
+}
+
+pub fn parse_proton_info(config_info: &str, read_version: impl Fn(&Path) -> Option<String>) -> Option<ProtonInfo> {
+    let mut lines = config_info.lines();
+    let version = lines.next()?.trim().to_owned();
+    let path = lines.next().unwrap_or("");
+    let tool_dir = path.find("/files/").map(|i| PathBuf::from(&path[..i]));
+    let tool = tool_dir.as_ref().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Proton".into());
+    let build = tool_dir.as_deref().and_then(&read_version).and_then(|v| v.split_whitespace().nth(1).map(str::to_owned));
+    Some(ProtonInfo { version, tool, build })
+}
+
 // ── binary KeyValues (shortcuts.vdf) ─────────────────────────────────────────────────────────────────────────
 
 /// A binary-VDF value.  Unknown type bytes are refused (we never rewrite a file we can't round-trip).
@@ -577,6 +615,21 @@ mod tests {
         let Some(p) = std::env::var_os("RML_SHORTCUTS_VDF") else { return };
         let b = std::fs::read(p).unwrap();
         assert_eq!(kv_write(&kv_parse(&b).unwrap()), b);
+    }
+
+    #[test]
+    fn proton_info_from_config_info() {
+        let ci = "11.0-100\n/home/deck/.local/share/Steam/steamapps/common/Proton - Experimental/files/share/fonts/\n";
+        let p = parse_proton_info(ci, |d| {
+            assert!(d.ends_with("Proton - Experimental"));
+            Some("1796320464 experimental-11.0-20261203b-x86_64\n".into())
+        })
+        .unwrap();
+        assert_eq!(p.tool, "Proton - Experimental");
+        assert_eq!(p.build.as_deref(), Some(TESTED_PROTON_BUILD));
+        assert!(p.tested_series());
+        let old = parse_proton_info("10.0-201\n/x/Proton 10.0/files/lib/\n", |_| None).unwrap();
+        assert!(!old.tested_series() && old.tool == "Proton 10.0" && old.build.is_none());
     }
 
     #[test]

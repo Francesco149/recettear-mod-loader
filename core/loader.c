@@ -178,6 +178,53 @@ static void scan_mods(int *nn, int *nl) {
     FindClose(h);
 }
 
+// ── safe boot: hold L1 (any XInput pad: the Deck's controls under Proton) or Shift while the game starts ──
+// = a one-time stock run: the loader passes straight through to the real d3d8, nothing hooked or loaded (the
+// rescue when a mod or the loader breaks the game and no launcher is at hand).  Checked once, at bring-up.
+static int g_safe;
+
+typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } xpad_t;
+typedef struct { DWORD packet; xpad_t pad; } xstate_t;
+typedef DWORD (WINAPI *PFN_XInputGetState)(DWORD, xstate_t *);
+
+static int safe_boot_held(void) {
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) { ml_log("[loader] safe boot: Shift held"); return 1; }
+    static const char *dlls[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+    PFN_XInputGetState get = NULL;
+    const char *dll = "";
+    for (unsigned d = 0; d < sizeof dlls / sizeof *dlls && !get; d++) {
+        HMODULE x = LoadLibraryA(dlls[d]);
+        if (x && (get = (PFN_XInputGetState)(void *)GetProcAddress(x, "XInputGetState"))) dll = dlls[d];
+    }
+    if (!get) return 0;
+    // Wine / Proton find controllers on a background thread (the first calls may see none), and a pad's state
+    // shows up with its next report: under Wine poll ≤ 600 ms, 300 ms of it after the first pad answers.
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    int wine = nt && GetProcAddress(nt, "wine_get_version") != NULL;   // native XInput answers at once: one pass
+    DWORD t0 = GetTickCount(), rc[4] = { 0 }, seen = 0;
+    for (;;) {
+        int any = 0;
+        for (DWORD i = 0; i < 4; i++) {
+            xstate_t st;
+            rc[i] = get(i, &st);
+            if (rc[i] == 0) {
+                any = 1;
+                if (st.pad.buttons & 0x0100) {   // XINPUT_GAMEPAD_LEFT_SHOULDER
+                    ml_log("[loader] safe boot: L1 held on pad %lu (%s, %lu ms)", (unsigned long)i, dll, (unsigned long)(GetTickCount() - t0));
+                    return 1;
+                }
+            }
+        }
+        // a pad's state arrives with its next report: once one is connected, watch it 300 ms more
+        if (any && !seen) seen = GetTickCount();
+        if (!wine || (seen && GetTickCount() - seen > 300) || GetTickCount() - t0 > 600) break;
+        Sleep(20);
+    }
+    ml_log("[loader] safe boot: no L1 (%s; pads %lu %lu %lu %lu; %lu ms)", dll, (unsigned long)rc[0], (unsigned long)rc[1],
+           (unsigned long)rc[2], (unsigned long)rc[3], (unsigned long)(GetTickCount() - t0));
+    return 0;
+}
+
 // ── bring-up (first Direct3DCreate8, main thread) ────────────────────────────
 static int g_up;
 
@@ -190,6 +237,11 @@ static void bring_up(void) {
     ml_log("[loader] bring-up on thread %lu — edition %s (%s)", (unsigned long)GetCurrentThreadId(), edition_tag(),
            edition_packaging());
     if (!config_get_bool("enabled", 1)) { ml_log("[loader] enabled=0 — pure passthrough"); return; }
+    if (config_get_bool("safeboot", 1) && safe_boot_held()) {
+        g_safe = 1;
+        ml_log("[loader] safe boot — pure passthrough, no mods this run");
+        return;
+    }
     if (lh_init() != 0) ml_log("[loader] Lua host down — Lua mods skipped, native still load");
     else exec_defer_fn(lh_core_services);   // mod.store from the first safepoint, mods or not
     int nn = 0, nl = 0;
@@ -241,7 +293,7 @@ __declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
     if (!create) { ml_log("[d3d] real Direct3DCreate8 missing"); return NULL; }
     int first = !g_up;
     if (first) bring_up();
-    if (!config_get_bool("enabled", 1)) return create(sdk);
+    if (!config_get_bool("enabled", 1) || g_safe) return create(sdk);
     IDirect3D8 *real = NULL;
     const char *be = config_get_str("backend", "d3d9");
     if (_stricmp(be, "d3d8") != 0) {

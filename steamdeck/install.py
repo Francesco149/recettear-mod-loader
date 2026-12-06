@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Recettear Mod Loader — Steam Deck / Linux (Steam + Proton) installer.
 
+The easier way: the Linux launcher (`RecettearModLauncher` in the release; double-click, Install) — it also adds a
+Game Mode entry to switch mods or play stock.  This script is the no-launcher alternative.
+Tested on Proton Experimental 11.0 (experimental-11.0-20261203b); see docs/STEAMDECK.md "Recommended Proton".
+
 Run it on the Deck (Desktop Mode → Konsole), with the game closed:
 
     python3 install.py                      # loader + the display mod (16:10 widescreen on the Deck)

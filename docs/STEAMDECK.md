@@ -120,6 +120,13 @@ Reading: the SoC idles near its floor (GPU at 200–500 MHz, 10–25 % busy); re
 nothing measurable. The battery levers are the panel's brightness (not measured on AC) and a TDP cap. Total draw
 unplugged: not measured yet (human queue below).
 
+### Recommended Proton
+**Proton Experimental 11.0**, build `experimental-11.0-20261203b` (Steam's default pick for Recettear on SteamOS 3.9.5,
+December 2026): every result on this page is on it.  The launcher reads `compatdata/70400/config_info` + the tool's
+`version` file and shows the Proton the game last ran on; outside the 11.0 series it warns.  If a future Proton breaks
+the mods: *Play stock* (or hold L1) still starts the game; force a **Proton 11.x** build in Recettear → Properties →
+Compatibility when Steam lists one (Dec 2026: only Experimental is 11; versioned = 10.0, 9.0, 7.0); report it.  Versioned Protons (10.0, GE) are untested.
+
 ### Recommendations (players)
 - Proton: Steam's default (Proton Experimental 11) runs the game. **Vanilla music doesn't loop properly on it**
   (silent pass after each pass, mid-track resumes). Fixes: the loader (`bgmloop=auto`, on by default under Proton),
@@ -131,19 +138,37 @@ unplugged: not measured yet (human queue below).
 - Install: `install-steamdeck.py` (below).
 
 ### Install for players
-Desktop Mode → Konsole, game closed, the game started once (it creates the Proton prefix):
+**The launcher (Linux build):** Desktop Mode → download `RecettearModLauncher` from the latest release → double-click
+→ *Install Recettear Mods* → Return to Gaming Mode.  The setup (also `RecettearModLauncher --setup` from a terminal):
+loader (the DLL is embedded in the binary), the Display mod, Deck defaults in `rml_loader.cfg` if missing
+(`display=borderless aspect=fill vsync=on pace=auto powersave=auto`), the prefix override (backup
+`user.reg.rml-backup`), a copy of itself in `~/.local/share/recettear-mod-loader/`, a menu entry, and the **Recettear
+Mods** non-Steam shortcut (`--gamemode`, our own artwork; `shortcuts.vdf` backed up once as
+`shortcuts.vdf.rml-backup`).  Steam reads shortcuts when it starts (Game Mode's return restarts it; a running Steam
+does not overwrite the file on exit — measured).  Starting the downloaded copy again = setup again (refreshes the
+loader and the installed launcher).
+
+**Game Mode** (the shortcut; also any gamescope session): Play with mods / Play stock / Mods on-off / Settings
+(display, aspect, vsync, pacing, power saver, music fix, keep-active; ◀ ▶ change) / Update mods.  Pad: Steam Input's
+virtual Xbox pad from `/dev/input` (readable by the deck user; the touchscreen and audio devices aren't, which doesn't
+matter), keyboard and touch too.  Play = `steam steam://rungameid/70400`, then the launcher closes; Steam then shows
+Recettear's own launch chooser (Play / Configuration Tool) unless the player set a default there.  Stock parks the
+loader as `d3d8.dll.rml-off` (the game exactly as shipped); the choice sticks for the Recettear tile.  **Safe boot:**
+holding L1 (any XInput pad) or Shift at the game's start = a one-time passthrough run (`[loader] safe boot` in
+rml.log; `safeboot=0` turns it off).  Under Proton only L1 works (Wine learns key state from its own windows; the
+pad's state is read from XInput, ≤ 600 ms poll under Wine, +0.3 s boot when a pad is connected; one check on Windows).
+
+Tested on the Deck (2026-12-06): setup over ssh (`--setup`) on the existing install, Steam restart keeps the shortcut,
+the shortcut starts the launcher full screen at 1:1 (layout scaled to 1280×800: Xwayland reports scale 2), keyboard
+nav, Play with mods (loader up), Play stock (1024×768 original menu, rml.log untouched), safe boot with a held L1 on a
+temporary uinput Xbox pad (steady hold and with stick traffic), a normal boot after it (mods on).
+
+**Konsole alternative** (`steamdeck/install.py`, no launcher, no shortcut):
 ```
-python3 install-steamdeck.py              # from the release zip: its d3d8.dll + the display mod
 curl -L https://raw.githubusercontent.com/Francesco149/recettear-mod-loader/master/steamdeck/install.py | python3 -
 python3 install-steamdeck.py --mods display,wardrobe,free-camera   # / --all / status / uninstall [--purge]
 ```
-It finds the game in every Steam library (SD card too), writes `d3d8.dll`, the mods (registry, sha256-checked,
-`rml_installed.json` = the Windows launcher's manifest), Deck defaults in `rml_loader.cfg` if missing
-(`display=borderless aspect=fill vsync=on pace=auto powersave=auto`) and the prefix override (backup
-`user.reg.rml-backup`, made only when it adds the override). Source: `steamdeck/install.py`. Tested on a fake Steam
-layout (SD library, the Deck's real `user.reg`): install / reinstall (idempotent) / uninstall --purge (user.reg
-restored) / release download. **On the Deck (2026-12-06):** `install --dll` ×5 (status, registry download of
-`display` 0.3.0, manifest, cfg kept, override kept) → the game starts with the loader each time.
+Tested on a fake Steam layout and on the Deck (`install --dll` ×5).
 
 ### Community issues (ProtonDB / Steam threads, read 2026-12-05) and our status
 | issue | community fix | here |
@@ -164,4 +189,7 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
 2. Listen with the loader: the shop music loops without a hiccup (stay > 50 s in the shop; the first loop may lose
    0.1 s), and the title music starts from its beginning after Exit Game. Tracks loop: measured; ears: not yet.
 3. TDP 3 W in a crowded dungeon fight (idle 1F measured: 60 ticks/s): play a fight at QAM TDP 3 W, does it stutter?
-4. A release with `core/pace.c` + `core/bgmloop.c` (0.2.0 lacks both); then the curl one-liner on the Deck.
+4. A release (launcher Linux binary + Windows zip with `core/pace.c`, `core/bgmloop.c`, safe boot); then the real
+   flow on the Deck from Desktop Mode: browser download, double-click, Install, Return to Gaming Mode.
+5. With your hands on the Deck: open *Recettear Mods* from the library, move with the D-pad / stick, A / B; hold L1
+   while Recettear starts from its own tile → original 1024×768 menu (safe boot).

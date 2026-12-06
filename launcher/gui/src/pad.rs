@@ -99,12 +99,22 @@ mod linux {
                     if !name.contains("/event") || open.lock().unwrap().contains(&name) {
                         continue;
                     }
-                    let Ok(f) = File::open(&path) else { continue };
+                    let f = match File::open(&path) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            if open.lock().unwrap().insert(name.clone()) {
+                                crate::platform::log(&format!("pad: {name}: can't open ({e})"));
+                            }
+                            continue;
+                        }
+                    };
                     if !has_south_button(&f) {
+                        crate::platform::log(&format!("pad: {name}: not a gamepad"));
                         open.lock().unwrap().insert(name); // not a pad: don't re-probe
                         continue;
                     }
                     open.lock().unwrap().insert(name.clone());
+                    crate::platform::log(&format!("pad: {name}: gamepad, reading"));
                     let (tx, wake, open) = (tx.clone(), wake.clone(), open.clone());
                     std::thread::spawn(move || {
                         read_device(f, &tx, &*wake);

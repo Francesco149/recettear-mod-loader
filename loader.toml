@@ -131,6 +131,12 @@ values      = ["auto", "on", "off"]
 label       = "Power saver"
 description = "The game busy-waits the last few ms of every frame. on = sleep instead (less CPU, same speed). auto = on under Proton / Wine (Steam Deck, Linux), off on Windows."
 
+[config.safeboot]
+type        = "bool"
+default     = true
+label       = "Safe boot (hold L1 / Shift)"
+description = "Hold L1 on a controller (or Shift on a keyboard, Windows) while the game starts: that run starts without the loader and mods. The rescue if a mod breaks the game."
+
 [config.bgmloop]
 type        = "string"
 default     = "auto"

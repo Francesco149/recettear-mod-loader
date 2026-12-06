@@ -121,6 +121,17 @@ impl App {
     }
 
     pub(crate) fn render_gamemode(&mut self, ctx: &egui::Context) {
+        // Game Mode: lay out for 1280×800 and scale to the screen (the Deck's Xwayland reports scale 2, which
+        // would draw everything twice as big; a docked 4K TV gets proportionally bigger text)
+        if self.gm.as_ref().is_some_and(|g| g.game_mode) {
+            let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+            let px = ctx.screen_rect().size() * ctx.pixels_per_point();
+            let want = (px.x / 1280.0).min(px.y / 800.0).max(0.5);
+            let zoom = want / native;
+            if (ctx.zoom_factor() - zoom).abs() > 0.01 {
+                ctx.set_zoom_factor(zoom);
+            }
+        }
         if let Some(t) = self.gm.as_ref().and_then(|g| g.close_at) {
             if Instant::now() >= t {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -198,6 +209,9 @@ impl App {
     fn gm_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, focus_first: bool) {
         let (line, col) = self.gm_state_line();
         ui.label(egui::RichText::new(line).size(20.0).color(col));
+        if let Some((p, ok)) = self.game.as_ref().and_then(platform::proton_line) {
+            ui.label(egui::RichText::new(p).size(15.0).color(if ok { DIM } else { WARN }));
+        }
         ui.add_space(14.0);
         let stock = self.proxy == Some(ProxyState::Disabled);
         let updates = self.installed.iter().filter(|m| self.latest_available(&m.id).is_some_and(|v| v != m.version)).count();
@@ -266,6 +280,7 @@ impl App {
         let first_run = !stock && platform::prefix_state(&g) == PrefixState::NoPrefix;
         match platform::launch(&g, &self.game_exe) {
             Ok(msg) => {
+                platform::log(&format!("play ({}): {msg}", if stock { "stock" } else { "modded" }));
                 self.status = msg;
                 if first_run {
                     let close = self.gm.as_ref().is_some_and(|x| x.game_mode);
@@ -466,6 +481,14 @@ impl App {
 
     /// The whole install, step by step; each line reports one step.
     pub(crate) fn run_setup(&mut self) -> Vec<String> {
+        let log = self.run_setup_steps();
+        for l in &log {
+            platform::log(&format!("setup: {l}"));
+        }
+        log
+    }
+
+    fn run_setup_steps(&mut self) -> Vec<String> {
         let mut log = Vec::new();
         let Some(g) = self.game.clone() else { return vec!["✗ Recettear not found".into()] };
         if rml_core::steam::game_running() {
