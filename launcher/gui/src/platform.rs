@@ -35,15 +35,13 @@ pub fn data_dir() -> PathBuf {
     base.join("recettear-mod-loader")
 }
 
-/// The loader DLL to install: `d3d8.dll` beside this exe (the Windows release zip), else the embedded copy
-/// written to the data dir.  `None` = this build carries no loader.
+/// The loader DLL to install: the embedded copy written to the data dir (Linux / Deck build), else `d3d8.dll`
+/// beside this exe (the Windows release zip; as the game's custom.exe that is the installed proxy).  The embedded
+/// copy wins: a stray `d3d8.dll` beside a downloaded launcher (an older loader in ~/Downloads) must not be
+/// installed over the build's own (it happened in the 0.4.0 Deck test).  `None` = this build carries no loader.
 pub fn loader_dll() -> Option<PathBuf> {
-    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("d3d8.dll"))).filter(|p| p.is_file());
-    if beside.is_some() {
-        return beside;
-    }
     if EMBEDDED_DLL.is_empty() {
-        return None;
+        return std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("d3d8.dll"))).filter(|p| p.is_file());
     }
     let p = data_dir().join("d3d8.dll");
     if std::fs::read(&p).ok().as_deref() != Some(EMBEDDED_DLL) {

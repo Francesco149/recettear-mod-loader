@@ -220,11 +220,11 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
 2. Listen with the loader: the shop music loops without a hiccup (stay > 50 s in the shop; the first loop may lose
    0.1 s), and the title music starts from its beginning after Exit Game. Tracks loop: measured; ears: not yet.
 3. TDP 3 W in a crowded dungeon fight (idle 1F measured: 60 ticks/s): play a fight at QAM TDP 3 W, does it stutter?
-4. Released as **v0.3.0** (2026-12-06): the public download (`releases/latest/download/RecettearModLauncher`) =
+4. Released as **v0.4.0** (2026-12-06; v0.3.0 before): the public download (`releases/latest/download/RecettearModLauncher`) =
    the tested build, `--setup` from it OK.  Still to do by hand: the Desktop Mode browser download + double-click.
 5. With your hands on the Deck: *Recettear Mods* and *Launch Configuration Tool* with the real D-pad / stick, A / B
    (a uinput test pad passed both); hold the real L1 while Recettear starts → original 1024×768 menu (safe boot).
-6. Controls, once this build is on the Deck (`--setup` of a new launcher build; recet.ini gets the recommended
-   buttons if still stock): Play with mods →
-   ☰ opens the pause menu (LB no longer does); in the shop Y → Y → Free: right stick turns / zooms, LT / RT height,
-   R3 resets; Y → First Person: right stick looks around, R3 levels.  Not yet run on the Deck (the owner was playing).
+6. Controls with the real Deck controls (Steam Input's virtual pad): ☰ pauses, LB doesn't; Free: right stick /
+   LT / RT / R3; First Person: right stick / R3.  **Tested 2026-12-06 with a temporary uinput Xbox pad** on the Deck
+   (v0.4.0 `--setup`: recet.ini stock → `pad18=51 skill10..14=48 49 50 52 53`; pad A opened Load Game, LB no pause,
+   ☰ pause menu, Free turn / zoom / height / reset, First Person look / level); the real controls not yet.
