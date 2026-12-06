@@ -235,6 +235,8 @@ pub fn game_running() -> bool {
 
 /// The Proton series the mods are tested on (docs/STEAMDECK.md "Recommended Proton").
 pub const TESTED_PROTON: &str = "11.0";
+/// The versioned Proton to pick when Experimental moves on (tested 2026-12-06).
+pub const TESTED_PROTON_PIN: &str = "11.0-3";
 /// The exact build tested.
 pub const TESTED_PROTON_BUILD: &str = "experimental-11.0-20261203b-x86_64";
 

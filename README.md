@@ -39,19 +39,22 @@ it in the launcher's *Installed* tab; to remove everything, *Launch* tab → **U
 
 **Install (once, no typing):** in Desktop Mode, download **`RecettearModLauncher`** from the
 [latest release](https://github.com/Francesco149/recettear-mod-loader/releases/latest) and double-click it (allow it to
-run). Press **Install Recettear Mods**: it finds the game (SD card too), installs the loader and the Display mod (16:10
+run). Press **Install Recettear Mods**: it finds the game (SD card too), installs the loader and the mods (Display: 16:10
 widescreen on the Deck's 1280×800), tells Proton to load it (no launch options) and adds **Recettear Mods** to your
 Steam library. Return to Gaming Mode.
 
-**In Game Mode** open *Recettear Mods* (Non-Steam in your library): **Play with mods**, **Play stock** (the game
-exactly as shipped — if something broke), **Mods** on / off, **Settings**, **Update mods**. D-pad + A / B, or touch.
+**In Game Mode** open *Recettear Mods* (Non-Steam in your library) — or Recettear's own **Launch Configuration Tool**,
+which now opens the same screen: **Play with mods**, **Play stock** (the game exactly as shipped — if something
+broke), **Mods** on / off, **Settings**, **Game settings** (the old tool's graphics options), **Update mods**. D-pad +
+A / B, or touch.  Installed by default: Display, Wardrobe, Free Camera, First Person, Unlock Menu and Rebalance + QoL
+(its balance changes start off).
 The choice sticks: Recettear's own tile starts the same way. **Hold L1 while the game starts** for a one-time stock run
 without opening anything.
 
 **Proton:** tested on **Proton Experimental 11.0** (build `experimental-11.0-20261203b`, Steam's default for this game
 in December 2026). The launcher shows the Proton the game last ran on and warns when it isn't the 11.0 series. If a
-future Proton update breaks the mods: *Play stock* still works; then Recettear → Properties → Compatibility → force
-a **Proton 11.x** build if Steam lists one (the tested series), and please open an issue.
+future Proton update breaks the mods: *Play stock* still works; then Recettear → Properties → Compatibility → pick
+**Proton 11.0-3** (tested too: loader, shop, music loops), and please open an issue.
 
 On Linux desktops the same file runs as the full launcher (menu entry *Recettear Mods*); Konsole users can also run
 `RecettearModLauncher --setup`, or the older `curl -L https://raw.githubusercontent.com/Francesco149/recettear-mod-loader/master/steamdeck/install.py | python3 -`.

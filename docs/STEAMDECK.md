@@ -124,8 +124,10 @@ unplugged: not measured yet (human queue below).
 **Proton Experimental 11.0**, build `experimental-11.0-20261203b` (Steam's default pick for Recettear on SteamOS 3.9.5,
 December 2026): every result on this page is on it.  The launcher reads `compatdata/70400/config_info` + the tool's
 `version` file and shows the Proton the game last ran on; outside the 11.0 series it warns.  If a future Proton breaks
-the mods: *Play stock* (or hold L1) still starts the game; force a **Proton 11.x** build in Recettear → Properties →
-Compatibility when Steam lists one (Dec 2026: only Experimental is 11; versioned = 10.0, 9.0, 7.0); report it.  Versioned Protons (10.0, GE) are untested.
+the mods: *Play stock* (or hold L1) still starts the game; pick **Proton 11.0-3** in Recettear → Properties →
+Compatibility — **tested 2026-12-06**: loader up, shop, `close.wav` loops seamless (2 junctions), same prefix
+(`11.0-100`, no conversion).  Steam's list then: Default (Experimental), Proton Stable, GE-Proton9-25, Experimental,
+11.0-3, 10.0-4, 9.0-4, 8.0-5, 7.0-6.  10.0 / GE untested.
 
 ### Recommendations (players)
 - Proton: Steam's default (Proton Experimental 11) runs the game. **Vanilla music doesn't loop properly on it**
@@ -148,9 +150,21 @@ Mods** non-Steam shortcut (`--gamemode`, our own artwork; `shortcuts.vdf` backed
 does not overwrite the file on exit — measured).  Starting the downloaded copy again = setup again (refreshes the
 loader and the installed launcher).
 
+**The Configuration Tool → our launcher:** setup puts the Windows launcher build in as the game's `custom.exe`
+(original kept as `custom.exe.rml-orig`; the Linux binary embeds it).  Steam's *Launch Configuration Tool* then opens
+our controller screen under Proton (full screen in gamescope, pad via XInput, the d3d8 override set through Wine's
+registry API), with **Game settings** = the tool's options that still matter (`recet.ini`; mapping measured, openrecet
+`docs/formats/recet-ini.md`) and **Original configuration tool** (keys and pad buttons).  Screen mode, resolution,
+window position and the FPS limit are listed as handled by the loader.  Play from there starts `recettear.exe` in the
+same Proton session.  Tested on the Deck: tool → launcher full screen, pad nav, a recet.ini toggle, Play (loader up).
+
+**Default mods:** all six registry mods (display, wardrobe, free-camera, first-person, unlock-menu, rebalance —
+rebalance's balance options are off in its own mod.toml, its QoL on).  Setup updates an installed mod only to a newer
+version (never a downgrade).
+
 **Game Mode** (the shortcut; also any gamescope session): Play with mods / Play stock / Mods on-off / Settings
-(display, aspect, vsync, pacing, power saver, music fix, keep-active; ◀ ▶ change) / Update mods.  Pad: Steam Input's
-virtual Xbox pad from `/dev/input` (readable by the deck user; the touchscreen and audio devices aren't, which doesn't
+(display, aspect, vsync, pacing, power saver, music fix, keep-active; ◀ ▶ change) / Update mods.  Pad (a press = one focus step; the same press from a second device within 40 ms is dropped — Steam mirrors an
+external pad as its own virtual one): Steam Input's virtual Xbox pad from `/dev/input` (readable by the deck user; the touchscreen and audio devices aren't, which doesn't
 matter), keyboard and touch too.  Play = `steam steam://rungameid/70400`, then the launcher closes; Steam then shows
 Recettear's own launch chooser (Play / Configuration Tool) unless the player set a default there.  Stock parks the
 loader as `d3d8.dll.rml-off` (the game exactly as shipped); the choice sticks for the Recettear tile.  **Safe boot:**

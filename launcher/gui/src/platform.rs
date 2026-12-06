@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 /// The loader `d3d8.dll` built into this binary (`RML_EMBED_DLL=…/d3d8.dll` at build time; empty otherwise).
 pub const EMBEDDED_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/d3d8.dll"));
+/// The Windows launcher build (`RML_EMBED_WINEXE`), installed as the game's custom.exe; empty otherwise.
+pub const EMBEDDED_WINEXE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/custom.exe"));
 /// Our own Steam library artwork (made for the launcher; no game art).
 const ART_GRID: &[u8] = include_bytes!("../assets/steam_grid.png"); // 920×430 (horizontal capsule)
 const ART_PORTRAIT: &[u8] = include_bytes!("../assets/steam_portrait.png"); // 600×900
@@ -51,6 +53,85 @@ pub fn loader_dll() -> Option<PathBuf> {
         std::fs::rename(&tmp, &p).ok()?;
     }
     Some(p)
+}
+
+/// The bytes to install as the game's `custom.exe` (Steam's "Configuration Tool" → our launcher): on Windows
+/// this very exe; on Linux the embedded Windows build.  `None` = not available in this build.
+pub fn config_tool_bytes() -> Option<Vec<u8>> {
+    if cfg!(windows) {
+        return std::env::current_exe().ok().and_then(|p| std::fs::read(p).ok());
+    }
+    (!EMBEDDED_WINEXE.is_empty()).then(|| EMBEDDED_WINEXE.to_vec())
+}
+
+/// This process is our launcher started as the game's custom.exe (by Steam's "Configuration Tool" option).
+pub fn as_config_tool() -> bool {
+    std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case("custom.exe"))).unwrap_or(false)
+}
+
+/// The game folder when started as its custom.exe.
+pub fn own_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+/// Running on Wine / Proton (a Windows build).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn under_wine() -> bool {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetModuleHandleA(n: *const u8) -> *mut std::ffi::c_void;
+            fn GetProcAddress(m: *mut std::ffi::c_void, n: *const u8) -> *mut std::ffi::c_void;
+        }
+        unsafe {
+            let nt = GetModuleHandleA(b"ntdll.dll\0".as_ptr());
+            return !nt.is_null() && !GetProcAddress(nt, b"wine_get_version\0".as_ptr()).is_null();
+        }
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+/// Inside Proton (our exe as custom.exe): set the d3d8 override through Wine's registry API — the same key
+/// `steam::set_override` writes into user.reg from outside.
+#[cfg(windows)]
+fn wine_set_override() -> Result<()> {
+    use std::ffi::c_void;
+    extern "system" {
+        fn RegCreateKeyExA(k: isize, sub: *const u8, r: u32, c: *const u8, o: u32, sam: u32, sa: *const c_void, out: *mut isize, d: *mut u32) -> i32;
+        fn RegSetValueExA(k: isize, name: *const u8, r: u32, t: u32, data: *const u8, n: u32) -> i32;
+        fn RegCloseKey(k: isize) -> i32;
+    }
+    const HKCU: isize = 0x8000_0001u32 as i32 as isize;
+    let mut k: isize = 0;
+    let sub = b"Software\\Wine\\AppDefaults\\recettear.exe\\DllOverrides\0";
+    let val = b"native,builtin\0";
+    unsafe {
+        let r = RegCreateKeyExA(HKCU, sub.as_ptr(), 0, std::ptr::null(), 0, 0x20006 /* KEY_WRITE */, std::ptr::null(), &mut k, std::ptr::null_mut());
+        if r != 0 {
+            bail!("RegCreateKeyEx {r}");
+        }
+        let r = RegSetValueExA(k, b"d3d8\0".as_ptr(), 0, 1 /* REG_SZ */, val.as_ptr(), val.len() as u32);
+        RegCloseKey(k);
+        if r != 0 {
+            bail!("RegSetValueEx {r}");
+        }
+    }
+    Ok(())
+}
+
+/// The game's own Configuration Tool, kept beside ours (Windows / Proton only: it's a Windows program).
+pub fn original_tool(g: &GameDir) -> Option<PathBuf> {
+    (cfg!(windows) && g.custom_orig().is_file()).then(|| g.custom_orig())
+}
+
+pub fn run_original_tool(g: &GameDir) -> Result<()> {
+    let Some(p) = original_tool(g) else { bail!("the original Configuration Tool isn't here") };
+    // it must run as custom.exe beside recet.ini: a temporary copy under its own name in the game folder
+    let run = g.root.join("rml-original-config.exe");
+    std::fs::copy(&p, &run)?;
+    std::process::Command::new(&run).current_dir(&g.root).spawn().with_context(|| format!("starting {}", run.display()))?;
+    Ok(())
 }
 
 /// The installed copy of the launcher (what the Steam shortcut and the menu entry start).
@@ -169,6 +250,11 @@ pub fn prefix_state(g: &GameDir) -> PrefixState {
 
 /// Make sure the prefix loads the game folder's d3d8.dll (no-op where it doesn't apply).
 pub fn ensure_override(g: &GameDir) -> Result<PrefixState> {
+    #[cfg(windows)]
+    if under_wine() {
+        wine_set_override()?;
+        return Ok(PrefixState::On);
+    }
     let st = prefix_state(g);
     if st == PrefixState::Off {
         let lib = steam::library_of(&g.root).expect("prefix_state checked");
@@ -244,8 +330,8 @@ pub fn proton_line(g: &GameDir) -> Option<(String, bool)> {
     } else {
         (
             format!(
-                "{name} ({build}) — not tested with the mods (tested: Proton {}).  If something breaks: Play stock, or pick a Proton {}.x in Recettear's Properties → Compatibility",
-                steam::TESTED_PROTON, steam::TESTED_PROTON
+                "{name} ({build}) — not tested with the mods (tested: Proton {}).  If something breaks: Play stock, or pick Proton {} in Recettear's Properties → Compatibility",
+                steam::TESTED_PROTON, steam::TESTED_PROTON_PIN
             ),
             false,
         )

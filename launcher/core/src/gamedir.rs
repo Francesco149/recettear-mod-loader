@@ -166,11 +166,20 @@ impl ProxyInstaller {
         if !g.exists() {
             bail!("game dir does not exist: {}", g.root.display());
         }
-        if !self.loader_dll.is_file() {
-            bail!("loader d3d8.dll not found: {}", self.loader_dll.display());
-        }
         let d = g.d3d8_dll();
         self.set_stock(g, false)?; // an install / refresh leaves stock mode
+        // the launcher running from the game folder (as its custom.exe): "the d3d8.dll beside me" IS the proxy —
+        // nothing to copy; a parked one was just put back
+        let same = match (std::fs::canonicalize(&self.loader_dll), std::fs::canonicalize(&d)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if same || !self.loader_dll.is_file() {
+            if d.is_file() && Self::has_marker(&d)? {
+                return Ok(ProxyState::Installed);
+            }
+            bail!("loader d3d8.dll not found: {}", self.loader_dll.display());
+        }
         if self.detect(g)? == ProxyState::Foreign {
             let c = g.chain_dll();
             if c.exists() {
@@ -220,6 +229,64 @@ impl ProxyInstaller {
         let _ = std::fs::remove_file(g.parked_dll());
         if c.exists() && !d.exists() {
             std::fs::rename(&c, &d).with_context(|| format!("restoring {} -> {}", c.display(), d.display()))?;
+        }
+        Ok(())
+    }
+}
+
+// ── the Configuration Tool: Steam's second launch option runs the game folder's custom.exe ──
+/// What the game folder's `custom.exe` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigTool {
+    Missing,
+    /// The game's own tool.
+    Original,
+    /// Our launcher (the original kept as `custom.exe.rml-orig`).
+    Ours,
+}
+
+/// Every launcher build carries this string (its manifest file name); the game's tool doesn't.
+const LAUNCHER_MARKER: &[u8] = b"rml_installed.json";
+
+impl GameDir {
+    pub fn custom_exe(&self) -> PathBuf {
+        self.root.join("custom.exe")
+    }
+    pub fn custom_orig(&self) -> PathBuf {
+        self.root.join("custom.exe.rml-orig")
+    }
+
+    pub fn config_tool(&self) -> ConfigTool {
+        match std::fs::read(self.custom_exe()) {
+            Err(_) => ConfigTool::Missing,
+            Ok(b) if b.windows(LAUNCHER_MARKER.len()).any(|w| w == LAUNCHER_MARKER) => ConfigTool::Ours,
+            Ok(_) => ConfigTool::Original,
+        }
+    }
+
+    /// Put our launcher (the Windows build's bytes) in as `custom.exe`; the game's own tool is kept as
+    /// `custom.exe.rml-orig` (once).  Idempotent; refreshes an older launcher.
+    pub fn install_config_tool(&self, launcher_exe: &[u8]) -> Result<()> {
+        if !launcher_exe.windows(LAUNCHER_MARKER.len()).any(|w| w == LAUNCHER_MARKER) {
+            bail!("not a launcher build");
+        }
+        let (c, o) = (self.custom_exe(), self.custom_orig());
+        if self.config_tool() == ConfigTool::Original && !o.exists() {
+            std::fs::rename(&c, &o).with_context(|| format!("keeping {} as {}", c.display(), o.display()))?;
+        }
+        if std::fs::read(&c).ok().as_deref() != Some(launcher_exe) {
+            let tmp = self.root.join("custom.exe.rml-tmp");
+            std::fs::write(&tmp, launcher_exe).with_context(|| format!("writing {}", tmp.display()))?;
+            std::fs::rename(&tmp, &c).with_context(|| format!("installing {}", c.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Put the game's own tool back (no-op if it was never replaced).
+    pub fn restore_config_tool(&self) -> Result<()> {
+        let (c, o) = (self.custom_exe(), self.custom_orig());
+        if o.exists() {
+            std::fs::rename(&o, &c).with_context(|| format!("restoring {}", c.display()))?;
         }
         Ok(())
     }
@@ -305,6 +372,36 @@ mod tests {
         pi.uninstall(&g).unwrap();
         assert!(!g.parked_dll().exists());
         assert_eq!(fs::read(g.d3d8_dll()).unwrap(), FOREIGN);
+    }
+
+    #[test]
+    fn install_from_inside_the_game_folder_keeps_the_proxy() {
+        let (_t, g, pi) = fixture();
+        pi.install(&g).unwrap();
+        let inside = ProxyInstaller::new(g.d3d8_dll()); // our exe beside the game's own d3d8.dll
+        assert_eq!(inside.install(&g).unwrap(), ProxyState::Installed);
+        pi.set_stock(&g, true).unwrap();
+        let gone = ProxyInstaller::new(g.d3d8_dll()); // parked: the path doesn't exist until set_stock(false)
+        assert_eq!(gone.install(&g).unwrap(), ProxyState::Installed);
+        assert_eq!(fs::read(g.d3d8_dll()).unwrap(), LOADER);
+    }
+
+    #[test]
+    fn config_tool_swap_and_restore() {
+        let (_t, g, _pi) = fixture();
+        assert_eq!(g.config_tool(), ConfigTool::Missing);
+        fs::write(g.custom_exe(), b"MZ the game's tool").unwrap();
+        assert_eq!(g.config_tool(), ConfigTool::Original);
+        assert!(g.install_config_tool(b"MZ not ours").is_err());
+        let ours = b"MZ launcher rml_installed.json v1";
+        g.install_config_tool(ours).unwrap();
+        assert_eq!(g.config_tool(), ConfigTool::Ours);
+        assert_eq!(fs::read(g.custom_orig()).unwrap(), b"MZ the game's tool");
+        g.install_config_tool(b"MZ launcher rml_installed.json v2").unwrap(); // refresh keeps the original
+        assert_eq!(fs::read(g.custom_orig()).unwrap(), b"MZ the game's tool");
+        g.restore_config_tool().unwrap();
+        assert_eq!(g.config_tool(), ConfigTool::Original);
+        assert!(!g.custom_orig().exists());
     }
 
     #[test]

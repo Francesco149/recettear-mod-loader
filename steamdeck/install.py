@@ -42,7 +42,7 @@ APPID = "70400"
 EXE = "recettear.exe"
 REPO = "Francesco149/recettear-mod-loader"
 REGISTRY = "https://raw.githubusercontent.com/Francesco149/recettear-mods/master/registry.json"
-DEFAULT_MODS = ["display"]
+DEFAULT_MODS = ["display", "wardrobe", "free-camera", "first-person", "unlock-menu", "rebalance"]  # rebalance: QoL on, balance off (its mod.toml)
 MARKER = b"rml_loader.cfg"          # every loader build carries this string (the Windows launcher checks the same)
 REG_KEY = "[Software\\\\Wine\\\\AppDefaults\\\\recettear.exe\\\\DllOverrides]"
 REG_VAL = '"d3d8"="native,builtin"'

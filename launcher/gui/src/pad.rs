@@ -1,12 +1,12 @@
 //! Gamepad input for the Game Mode screen (Linux): every `/dev/input/event*` device with a south face button,
 //! read raw (evdev structs; no udev / SDL link), turned into a few navigation events.  Under Steam's Game Mode the
 //! Deck's controls reach a non-Steam shortcut as Steam Input's virtual pad; a USB / Bluetooth pad works the same.
-//! Elsewhere (Windows) `start` returns a receiver that never fires — keyboard / mouse / touch still work.
+//! Windows (and our exe running under Proton as the game's custom.exe): XInput, polled every 16 ms.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // X / Y / L1 / R1 / Select: read, not bound yet; none constructed off Linux
+#[allow(dead_code)] // X / Y / L1 / R1 / Select: read, not bound yet
 pub enum Pad {
     Up,
     Down,
@@ -27,21 +27,35 @@ pub fn start(wake: impl Fn() + Send + Sync + 'static) -> Receiver<Pad> {
     let (tx, rx) = channel();
     #[cfg(target_os = "linux")]
     linux::spawn(tx, std::sync::Arc::new(wake));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    xinput::spawn(tx, std::sync::Arc::new(wake));
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (tx, wake);
     }
     rx
 }
 
+/// Forward a press — unless the same press just came from another device: Steam Input mirrors an external pad
+/// as its own virtual pad, and both can be readable (measured: one press read twice).
 #[allow(dead_code)]
-fn send(tx: &Sender<Pad>, p: Pad) -> bool {
+fn send_from(tx: &Sender<Pad>, p: Pad, dev: usize) -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<(Pad, Instant, usize)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((lp, t, d)) = *last {
+        if lp == p && d != dev && t.elapsed() < Duration::from_millis(40) {
+            return true;
+        }
+    }
+    *last = Some((p, Instant::now(), dev));
     tx.send(p).is_ok()
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{send, Pad};
+    use super::{send_from, Pad};
     use std::collections::HashSet;
     use std::fs::File;
     use std::io::Read;
@@ -117,7 +131,7 @@ mod linux {
                     crate::platform::log(&format!("pad: {name}: gamepad, reading"));
                     let (tx, wake, open) = (tx.clone(), wake.clone(), open.clone());
                     std::thread::spawn(move || {
-                        read_device(f, &tx, &*wake);
+                        read_device(f, &tx, &*wake, name.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)));
                         open.lock().unwrap().remove(&name); // unplugged: re-probe later
                     });
                 }
@@ -126,7 +140,7 @@ mod linux {
         });
     }
 
-    fn read_device(mut f: File, tx: &Sender<Pad>, wake: &(dyn Fn() + Send + Sync)) {
+    fn read_device(mut f: File, tx: &Sender<Pad>, wake: &(dyn Fn() + Send + Sync), dev: usize) {
         let sx = abs_range(&f, ABS_X);
         let sy = abs_range(&f, ABS_Y);
         // stick: a direction fires on entering the outer 60 %, then repeats while held
@@ -202,11 +216,127 @@ mod linux {
                 _ => None,
             };
             if let Some(p) = ev {
-                if !send(tx, p) {
+                if !send_from(tx, p, dev) {
                     return;
                 }
                 wake();
             }
         }
+    }
+}
+
+#[cfg(windows)]
+mod xinput {
+    use super::{send_from, Pad};
+    use std::ffi::c_void;
+    use std::sync::mpsc::Sender;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct Gamepad {
+        buttons: u16,
+        lt: u8,
+        rt: u8,
+        lx: i16,
+        ly: i16,
+        rx: i16,
+        ry: i16,
+    }
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct State {
+        packet: u32,
+        pad: Gamepad,
+    }
+    type GetState = unsafe extern "system" fn(u32, *mut State) -> u32;
+    extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(m: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+
+    fn load() -> Option<GetState> {
+        for dll in [&b"xinput1_4.dll\0"[..], b"xinput1_3.dll\0", b"xinput9_1_0.dll\0"] {
+            unsafe {
+                let m = LoadLibraryA(dll.as_ptr());
+                if m.is_null() {
+                    continue;
+                }
+                let f = GetProcAddress(m, b"XInputGetState\0".as_ptr());
+                if !f.is_null() {
+                    return Some(std::mem::transmute::<*mut c_void, GetState>(f));
+                }
+            }
+        }
+        None
+    }
+
+    const MAP: [(u16, Pad); 12] = [
+        (0x0001, Pad::Up),
+        (0x0002, Pad::Down),
+        (0x0004, Pad::Left),
+        (0x0008, Pad::Right),
+        (0x1000, Pad::A),
+        (0x2000, Pad::B),
+        (0x4000, Pad::X),
+        (0x8000, Pad::Y),
+        (0x0100, Pad::L1),
+        (0x0200, Pad::R1),
+        (0x0010, Pad::Start),
+        (0x0020, Pad::Select),
+    ];
+
+    pub fn spawn(tx: Sender<Pad>, wake: Arc<dyn Fn() + Send + Sync>) {
+        let Some(get) = load() else {
+            crate::platform::log("pad: no XInput");
+            return;
+        };
+        std::thread::spawn(move || {
+            let mut prev = [0u16; 4];
+            let mut stick: [Option<(Pad, Instant, bool)>; 4] = [None; 4];
+            loop {
+                for i in 0..4u32 {
+                    let mut st = State::default();
+                    if unsafe { get(i, &mut st) } != 0 {
+                        continue;
+                    }
+                    let b = st.pad.buttons;
+                    let mut evs: Vec<Pad> =
+                        MAP.iter().filter(|(m, _)| b & m != 0 && prev[i as usize] & m == 0).map(|(_, p)| *p).collect();
+                    prev[i as usize] = b;
+                    // left stick: a direction past 60 % fires, then repeats while held (400 ms, then 120 ms)
+                    let (x, y) = (st.pad.lx as f32 / 32767.0, st.pad.ly as f32 / 32767.0);
+                    let dir = if x.abs() < 0.6 && y.abs() < 0.6 {
+                        None
+                    } else if x.abs() > y.abs() {
+                        Some(if x < 0.0 { Pad::Left } else { Pad::Right })
+                    } else {
+                        Some(if y > 0.0 { Pad::Up } else { Pad::Down }) // XInput: +y = up
+                    };
+                    let s = &mut stick[i as usize];
+                    match (dir, *s) {
+                        (None, _) => *s = None,
+                        (Some(d), Some((cur, t, rep))) if d == cur => {
+                            if t.elapsed() >= Duration::from_millis(if rep { 120 } else { 400 }) {
+                                *s = Some((d, Instant::now(), true));
+                                evs.push(d);
+                            }
+                        }
+                        (Some(d), _) => {
+                            *s = Some((d, Instant::now(), false));
+                            evs.push(d);
+                        }
+                    }
+                    for p in evs {
+                        if !send_from(&tx, p, i as usize) {
+                            return;
+                        }
+                        wake();
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        });
     }
 }

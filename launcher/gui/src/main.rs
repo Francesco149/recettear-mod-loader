@@ -31,6 +31,23 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
+/// `a` is a newer version than `b` (dotted numbers; a non-number part compares as text).
+#[cfg(test)]
+mod version_tests {
+    #[test]
+    fn newer_compares_numerically() {
+        assert!(super::newer("0.10.0", "0.9.1") && super::newer("0.3.0", "0.2.0"));
+        assert!(!super::newer("0.2.0", "0.3.0") && !super::newer("1.0", "1.0"));
+    }
+}
+
+pub(crate) fn newer(a: &str, b: &str) -> bool {
+    let key = |v: &str| -> Vec<(u64, String)> {
+        v.split(['.', '-']).map(|p| p.parse::<u64>().map_or((0, p.to_owned()), |n| (n, String::new()))).collect()
+    };
+    key(a) > key(b)
+}
+
 /// The exe name to probe when auto-detecting a game dir (Steam and the dev play copy use the same name).
 const GAME_EXES: &[&str] = &["recettear.exe"];
 
@@ -333,7 +350,12 @@ impl App {
         if !self.cfg.loader_dll.is_empty() && self.cfg.loader_dll != "d3d8.dll" {
             self.loader_dll = self.cfg.loader_dll.clone();
         }
-        if self.cfg.game_path.trim().is_empty() || !std::path::Path::new(self.cfg.game_path.trim()).join(&self.game_exe).is_file() {
+        if platform::as_config_tool() {
+            // started as the game's custom.exe: the game is right here
+            self.game_path = platform::own_dir().map(|p| platform::path_str(&p)).unwrap_or_default();
+            self.game_exe = GAME_EXES[0].to_owned();
+            self.use_game_dir();
+        } else if self.cfg.game_path.trim().is_empty() || !std::path::Path::new(self.cfg.game_path.trim()).join(&self.game_exe).is_file() {
             self.autodetect_game_dir();
         } else {
             self.game_path = self.cfg.game_path.clone();
@@ -488,6 +510,26 @@ impl App {
         if self.loader_cfg_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
             self.save_loader_cfg(); // clears loader_cfg_dirty
         }
+        // the game's own options (what its Configuration Tool edits), minus the rows the loader supersedes
+        if let Some(g) = self.game.clone() {
+            use rml_core::recetini::{Ini, GAME_TOGGLES};
+            let path = g.root.join("recet.ini");
+            let mut ini = Ini::load(&path).unwrap_or_default();
+            let mut changed = false;
+            ui.separator();
+            ui.label(egui::RichText::new("Game settings (recet.ini — the Configuration Tool's options)").strong());
+            for t in GAME_TOGGLES {
+                let mut on = ini.toggle(t);
+                let label = match t.note { Some(n) => format!("{} — {}: {n}", t.group, t.label), None => format!("{} — {}", t.group, t.label) };
+                if ui.checkbox(&mut on, label).changed() {
+                    ini.set_toggle(t, on);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.status = match ini.save(&path) { Ok(()) => "saved recet.ini".into(), Err(e) => format!("{e:#}") };
+            }
+        }
         ui.separator();
         ui.label(
             egui::RichText::new(if self.loader_cfg_dirty { "saving…" } else { "saved to rml_loader.cfg" })
@@ -555,7 +597,7 @@ impl App {
             .installed
             .iter()
             .map(|e| {
-                let update = self.latest_available(&e.id).filter(|v| v != &e.version);
+                let update = self.latest_available(&e.id).filter(|v| newer(v, &e.version));
                 (e.id.clone(), e.title(), e.has_config(), e.config().to_vec(), update)
             })
             .collect();
@@ -913,6 +955,7 @@ impl App {
                 }
             }
             if ui.button("Uninstall proxy").clicked() {
+                let _ = g.restore_config_tool();
                 match self.proxy_installer().uninstall(&g) {
                     Ok(()) => { self.proxy = self.detect_proxy(); self.status = "proxy removed".into(); }
                     Err(e) => self.status = format!("proxy uninstall failed: {e:#}"),
@@ -926,6 +969,24 @@ impl App {
                 match self.proxy_installer().set_stock(&g, !stock) {
                     Ok(()) => { self.proxy = self.detect_proxy(); self.status = if stock { "loader back on".into() } else { "stock mode: the loader is off".into() }; }
                     Err(e) => self.status = format!("failed: {e:#}"),
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            use rml_core::gamedir::ConfigTool;
+            match g.config_tool() {
+                ConfigTool::Ours => {
+                    ui.colored_label(OK_GREEN, "Steam's “Configuration Tool” opens this launcher ✓");
+                    if ui.button("Put the game's own tool back").clicked() {
+                        self.status = match g.restore_config_tool() { Ok(()) => "original Configuration Tool restored".into(), Err(e) => format!("{e:#}") };
+                    }
+                }
+                ConfigTool::Original | ConfigTool::Missing => {
+                    if let Some(b) = platform::config_tool_bytes() {
+                        if ui.button("Make Steam's “Configuration Tool” open this launcher").clicked() {
+                            self.status = match g.install_config_tool(&b) { Ok(()) => "custom.exe → this launcher (original kept)".into(), Err(e) => format!("{e:#}") };
+                        }
+                    }
                 }
             }
         });
@@ -1135,9 +1196,9 @@ fn browse_action(ui: &mut egui::Ui, row: &BrowseRow, has_game: bool, click: &mut
         return; // no release yet — the "no release yet" label at the left says it all
     };
     match &row.installed {
-        // Installed at the latest — nothing to do.
-        Some(cur) if cur == latest => {
-            ui.label(egui::RichText::new("installed ✓").color(egui::Color32::from_rgb(60, 160, 60)));
+        // Installed at the latest (or newer than this source has: never offer a downgrade) — nothing to do.
+        Some(cur) if !newer(latest, cur) => {
+            ui.label(egui::RichText::new(format!("installed ✓ v{cur}")).color(egui::Color32::from_rgb(60, 160, 60)));
         }
         // Installed at an older/other version — offer update-to-latest (installs over).
         Some(cur) => {
@@ -1259,10 +1320,15 @@ fn main() -> eframe::Result<()> {
     // The simple screen: Game Mode (the Steam shortcut passes --gamemode; a gamescope session counts too), or the
     // first-run setup when the downloaded copy starts.  --full forces the full launcher.
     let full = args.iter().any(|a| a == "--full");
-    let game_mode = !full && smoke.is_none() && (args.iter().any(|a| a == "--gamemode") || platform::in_gamescope());
+    let game_mode = !full
+        && smoke.is_none()
+        && (args.iter().any(|a| a == "--gamemode") || platform::in_gamescope() || platform::as_config_tool());
     let setup = !full && smoke.is_none() && !game_mode && gamemode::needs_setup();
-    let mut vp = egui::ViewportBuilder::default().with_inner_size(if setup { [1000.0, 700.0] } else { [820.0, 600.0] });
-    if game_mode {
+    let size = if game_mode { [1280.0, 800.0] } else if setup { [1000.0, 700.0] } else { [820.0, 600.0] };
+    let mut vp = egui::ViewportBuilder::default().with_inner_size(size);
+    // full screen in a gamescope session (the Deck; the Proton-run custom.exe sees the same environment) or with
+    // --gamemode; Steam's "Configuration Tool" on a desktop stays a window
+    if game_mode && (platform::in_gamescope() || args.iter().any(|a| a == "--gamemode")) {
         vp = vp.with_fullscreen(true);
     }
     let options = eframe::NativeOptions { viewport: vp, ..Default::default() };

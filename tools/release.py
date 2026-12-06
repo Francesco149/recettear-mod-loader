@@ -33,7 +33,8 @@ Steam Deck / Linux (Steam + Proton)
   "Install Recettear Mods", return to Gaming Mode: "Recettear Mods" in your library switches mods, plays stock, and
   holds the settings.  Hold L1 while the game starts for a one-time run without mods.
   Tested on Proton Experimental 11.0 (build experimental-11.0-20261203b).  If a future Proton breaks the mods: play
-  stock, and pick a Proton 11.x in Recettear -> Properties -> Compatibility when Steam lists one.
+  stock, and pick Proton 11.0-3 in Recettear -> Properties -> Compatibility (tested too).
+  Recettear's "Launch Configuration Tool" opens the same mod screen (the game's own tool stays one button away).
   No launcher: install-steamdeck.py (Konsole: python3 install-steamdeck.py; --mods a,b | --all; uninstall; status).
 
 In game
@@ -71,6 +72,7 @@ def main():
         sh("nix", "develop", ".#launcher", "--command", "cargo", "build", "--manifest-path", "launcher/Cargo.toml",
            "-p", "rml-gui", "--release", "--target", "x86_64-pc-windows-gnu")
         os.environ["RML_EMBED_DLL"] = os.path.join(ROOT, "build", "d3d8.dll")
+        os.environ["RML_EMBED_WINEXE"] = EXE   # the Windows launcher, installed as the game's custom.exe
         sh("nix", "develop", ".#launcher", "--command", "cargo", "zigbuild", "--manifest-path", "launcher/Cargo.toml",
            "-p", "rml-gui", "--release", "--target", "x86_64-unknown-linux-gnu.2.28")
     name = f"recettear-mod-loader-{ver}"

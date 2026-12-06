@@ -20,6 +20,7 @@ pub enum Screen {
     Home,
     Mods,
     Settings,
+    GameSettings,
     /// A message with one OK button (back to Home); `then_close` = close the launcher after it.
     Note { title: String, body: String, then_close: bool },
 }
@@ -104,7 +105,7 @@ impl App {
                 Pad::A | Pad::Start => Some(egui::Key::Enter),
                 Pad::B => {
                     match gm.screen {
-                        Screen::Mods | Screen::Settings | Screen::Note { .. } => gm.go(Screen::Home),
+                        Screen::Mods | Screen::Settings | Screen::GameSettings | Screen::Note { .. } => gm.go(Screen::Home),
                         _ => {}
                     }
                     None
@@ -116,7 +117,6 @@ impl App {
                     raw.events.push(egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
                 }
             }
-            gm.focus_first |= p != Pad::B; // applied only while nothing has focus: the first row takes it
         }
     }
 
@@ -168,6 +168,7 @@ impl App {
                 Screen::Home => self.gm_home(ui, ctx, focus_first),
                 Screen::Mods => self.gm_mods(ui, focus_first),
                 Screen::Settings => self.gm_settings(ui, focus_first),
+                Screen::GameSettings => self.gm_game_settings(ui, focus_first),
                 Screen::Note { title, body, then_close } => {
                     ui.label(egui::RichText::new(title).size(28.0).color(TEXT));
                     ui.add_space(8.0);
@@ -214,7 +215,7 @@ impl App {
         }
         ui.add_space(14.0);
         let stock = self.proxy == Some(ProxyState::Disabled);
-        let updates = self.installed.iter().filter(|m| self.latest_available(&m.id).is_some_and(|v| v != m.version)).count();
+        let updates = self.installed.iter().filter(|m| self.latest_available(&m.id).is_some_and(|v| crate::newer(&v, &m.version))).count();
         let on = self.installed.iter().filter(|m| self.mod_enabled(&m.id)).count();
         let mods_sub = format!("{on} of {} on", self.installed.len());
         let upd_sub = if self.fetch_rx.is_some() { "checking…".to_string() } else if updates > 0 { format!("{updates} available") } else { "up to date".to_string() };
@@ -225,6 +226,9 @@ impl App {
         let play_stock = row(ui, "Play stock (no mods)", Some("if something broke"), false);
         let mods = row(ui, "Mods", Some(&mods_sub), false);
         let settings = row(ui, "Settings", Some("display, pacing, music fix…"), false);
+        let game_settings = row(ui, "Game settings", Some("the Configuration Tool's options"), false);
+        let orig = self.game.as_ref().and_then(platform::original_tool).is_some();
+        let orig_tool = orig.then(|| row(ui, "Original configuration tool", Some("the game's own, keys and pad buttons"), false));
         let update = row(ui, "Update mods", Some(&upd_sub), false);
         let quit = row(ui, "Quit", None, false);
         ui.add_space(10.0);
@@ -244,6 +248,17 @@ impl App {
         }
         if settings.clicked() {
             self.gm.as_mut().unwrap().go(Screen::Settings);
+        }
+        if game_settings.clicked() {
+            self.gm.as_mut().unwrap().go(Screen::GameSettings);
+        }
+        if orig_tool.is_some_and(|r| r.clicked()) {
+            if let Some(g) = self.game.clone() {
+                match platform::run_original_tool(&g) {
+                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Err(e) => self.note("Couldn't start it", format!("{e:#}"), false),
+                }
+            }
         }
         if update.clicked() {
             self.gm_update();
@@ -311,7 +326,7 @@ impl App {
         let todo: Vec<(String, String)> = self
             .installed
             .iter()
-            .filter_map(|m| self.latest_available(&m.id).filter(|v| *v != m.version).map(|v| (m.id.clone(), v)))
+            .filter_map(|m| self.latest_available(&m.id).filter(|v| crate::newer(v, &m.version)).map(|v| (m.id.clone(), v)))
             .collect();
         if todo.is_empty() {
             return self.note("Up to date", "Every installed mod is at its latest version.".into(), false);
@@ -426,6 +441,59 @@ impl App {
         }
     }
 
+    /// The Configuration Tool's options that still matter (recet.ini); the superseded ones listed below.
+    fn gm_game_settings(&mut self, ui: &mut egui::Ui, focus_first: bool) {
+        use rml_core::recetini::{Ini, GAME_TOGGLES, SUPERSEDED};
+        ui.label(egui::RichText::new("Game settings — A turns one on / off (applies at the next start)").size(20.0).color(TEXT));
+        ui.add_space(8.0);
+        let Some(g) = self.game.clone() else { return };
+        let path = g.root.join("recet.ini");
+        let mut ini = Ini::load(&path).unwrap_or_default();
+        let mut changed = false;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut group = "";
+            for (i, t) in GAME_TOGGLES.iter().enumerate() {
+                if t.group != group {
+                    group = t.group;
+                    ui.label(egui::RichText::new(group).size(17.0).color(DIM));
+                }
+                let on = ini.toggle(t);
+                let sub = match t.note {
+                    Some(n) => format!("{}  ·  {n}", if on { "on" } else { "off" }),
+                    None => (if on { "on" } else { "off" }).to_string(),
+                };
+                let r = row(ui, &format!("{}  {}", if on { "●" } else { "○" }, t.label), Some(&sub), on);
+                if focus_first && i == 0 {
+                    r.request_focus();
+                }
+                if ui.memory(|m| m.has_focus(r.id)) {
+                    r.scroll_to_me(None);
+                }
+                if r.clicked() {
+                    ini.set_toggle(t, !on);
+                    changed = true;
+                }
+            }
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Handled by the mod loader instead:").size(17.0).color(DIM));
+            for (what, where_) in SUPERSEDED {
+                ui.label(egui::RichText::new(format!("{what} → {where_}")).size(16.0).color(DIM));
+            }
+            if row(ui, "Back", None, false).clicked() {
+                self.gm.as_mut().unwrap().go(Screen::Home);
+            }
+        });
+        if changed {
+            if rml_core::steam::game_running() {
+                self.status = "quit the game first (it rewrites recet.ini when it exits)".into();
+            } else if let Err(e) = ini.save(&path) {
+                self.status = format!("{e:#}");
+            } else {
+                self.status = "saved recet.ini".into();
+            }
+        }
+    }
+
     /// First run (the downloaded binary double-clicked): one button does the whole install.
     fn gm_setup(&mut self, ui: &mut egui::Ui, focus_first: bool) {
         let found = self.game.as_ref().map(|g| g.root.display().to_string());
@@ -454,9 +522,10 @@ impl App {
         };
         ui.add_space(6.0);
         for l in [
-            "This installs the mod loader and the Display mod (widescreen 1280×800),",
-            "turns on the music-loop and low-refresh fixes, and adds “Recettear Mods”",
-            "to your Steam library — open it in Game Mode to switch mods or play stock.",
+            "This installs the mod loader and the mods: Display (widescreen 1280×800), Wardrobe,",
+            "Free Camera, First Person, Unlock Menu and Rebalance + QoL (balance changes off),",
+            "turns on the music-loop and low-refresh fixes, and adds “Recettear Mods” to Steam —",
+            "open it in Game Mode (or Steam's Configuration Tool) to switch mods or play stock.",
         ] {
             ui.label(egui::RichText::new(l).size(19.0).color(TEXT));
         }
@@ -500,10 +569,19 @@ impl App {
         }
         self.proxy = self.detect_proxy();
         for id in DEFAULT_MODS {
-            if !self.manifest.is_installed(id) {
-                self.do_install(id, "", Default::default());
-                log.push(if self.manifest.is_installed(id) { format!("✓ {id} mod installed") } else { format!("✗ {id}: {}", self.status) });
+            let have = self.manifest.get(id).map(|m| m.version.clone());
+            let latest = self.latest_available(id);
+            if let Some(h) = &have {
+                if !latest.as_deref().is_some_and(|l| crate::newer(l, h)) {
+                    continue; // installed, nothing newer (never a downgrade)
+                }
             }
+            self.do_install(id, latest.as_deref().unwrap_or(""), Default::default());
+            let now = self.manifest.get(id).map(|m| m.version.clone());
+            log.push(match (&have, &now) {
+                (_, Some(v)) if now != have => format!("✓ {id} {v}"),
+                _ => format!("✗ {id}: {}", self.status),
+            });
         }
         if let Ok(true) = platform::write_default_cfg(&g) {
             self.loader_cfg = rml_core::cfg::KvFile::load(g.rml_loader_cfg()).unwrap_or_default();
@@ -514,6 +592,11 @@ impl App {
             Ok(PrefixState::NoPrefix) => log.push("! start Recettear once from Steam (Proton sets up on the first start), then use Recettear Mods".into()),
             Ok(_) => {}
             Err(e) => log.push(format!("✗ Proton override: {e:#}")),
+        }
+        match platform::config_tool_bytes().map(|b| g.install_config_tool(&b)) {
+            Some(Ok(())) => log.push("✓ Steam's “Configuration Tool” now opens Recettear Mods (the original is kept)".into()),
+            Some(Err(e)) => log.push(format!("✗ Configuration Tool: {e:#}")),
+            None => {}
         }
         match platform::self_install() {
             Ok(p) => log.push(format!("✓ launcher installed ({})", p.display())),
@@ -535,7 +618,8 @@ impl App {
 }
 
 /// Installed by the first-run setup.
-pub const DEFAULT_MODS: &[&str] = &["display"];
+/// Every mod we ship; rebalance's balance options are off by default in its own mod.toml (QoL on).
+pub const DEFAULT_MODS: &[&str] = &["display", "wardrobe", "free-camera", "first-person", "unlock-menu", "rebalance"];
 
 /// The setup screen opens when the downloaded copy (not the installed one) starts on Linux: a first install, or
 /// a newer download that refreshes the loader and the launcher.  "Skip" opens the full launcher.

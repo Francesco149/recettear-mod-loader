@@ -21,6 +21,7 @@ pub mod gamedir;
 pub mod install;
 pub mod launcher_cfg;
 pub mod modconfig;
+pub mod recetini;
 pub mod registry;
 pub mod steam;
 pub mod verify;

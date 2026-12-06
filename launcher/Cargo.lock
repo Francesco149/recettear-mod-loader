@@ -2411,7 +2411,7 @@ dependencies = [
 
 [[package]]
 name = "rml-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2425,7 +2425,7 @@ dependencies = [
 
 [[package]]
 name = "rml-gui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "eframe",
