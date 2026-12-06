@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""release.py — build the player's download: build/dist/recettear-mod-loader-<version>.zip
+"""release.py — build the player's downloads: build/dist/recettear-mod-loader-<version>.zip (Windows) and
+build/dist/RecettearModLauncher (Linux / Steam Deck: one file, the loader DLL embedded; upload it as its own release
+asset so https://github.com/Francesco149/recettear-mod-loader/releases/latest/download/RecettearModLauncher works)
 
   tools/release.py [--no-build]
 
@@ -12,6 +14,7 @@ import argparse, glob, hashlib, os, re, shutil, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = os.path.join(ROOT, "launcher", "target", "x86_64-pc-windows-gnu", "release", "recettear-launcher.exe")
+LINUX = os.path.join(ROOT, "launcher", "target", "x86_64-unknown-linux-gnu", "release", "recettear-launcher")
 
 README = """Recettear Mod Loader {ver}
 ===========================
@@ -26,9 +29,12 @@ Install
      the game folder is changed, and recettear.exe itself is never modified.
 
 Steam Deck / Linux (Steam + Proton)
-  The launcher is a Windows program; on the Deck use install-steamdeck.py instead (Desktop Mode -> Konsole, game
-  closed, the game started once before):  python3 install-steamdeck.py   (--mods a,b | --all; uninstall; status).
-  It installs this folder's d3d8.dll + the display mod, Deck settings, and the Proton DLL override.  No launch options.
+  Download RecettearModLauncher (a separate file on the release page), double-click it in Desktop Mode, press
+  "Install Recettear Mods", return to Gaming Mode: "Recettear Mods" in your library switches mods, plays stock, and
+  holds the settings.  Hold L1 while the game starts for a one-time run without mods.
+  Tested on Proton Experimental 11.0 (build experimental-11.0-20261203b).  If a future Proton breaks the mods: play
+  stock, and pick a Proton 11.x in Recettear -> Properties -> Compatibility when Steam lists one.
+  No launcher: install-steamdeck.py (Konsole: python3 install-steamdeck.py; --mods a,b | --all; uninstall; status).
 
 In game
   - Options (title or pause) has the mods' pages: Up from the first row, then Left / Right.
@@ -64,6 +70,9 @@ def main():
         sh("nix", "develop", "--command", "make", "-C", "core", "-j16")
         sh("nix", "develop", ".#launcher", "--command", "cargo", "build", "--manifest-path", "launcher/Cargo.toml",
            "-p", "rml-gui", "--release", "--target", "x86_64-pc-windows-gnu")
+        os.environ["RML_EMBED_DLL"] = os.path.join(ROOT, "build", "d3d8.dll")
+        sh("nix", "develop", ".#launcher", "--command", "cargo", "zigbuild", "--manifest-path", "launcher/Cargo.toml",
+           "-p", "rml-gui", "--release", "--target", "x86_64-unknown-linux-gnu.2.28")
     name = f"recettear-mod-loader-{ver}"
     out = os.path.join(ROOT, "build", "dist", name)
     shutil.rmtree(out, ignore_errors=True); os.makedirs(os.path.join(out, "LICENSES"))
@@ -85,6 +94,11 @@ def main():
             for f in sorted(fs):
                 p = os.path.join(d, f); zf.write(p, os.path.join(name, os.path.relpath(p, out)))
     print(f"{z}: {os.path.getsize(z) / 1e6:.1f} MB  sha256 {hashlib.sha256(open(z, 'rb').read()).hexdigest()}")
+    lin = os.path.join(ROOT, "build", "dist", "RecettearModLauncher")
+    shutil.copy(LINUX, lin); os.chmod(lin, 0o755)
+    if open(os.path.join(ROOT, "build", "d3d8.dll"), "rb").read() not in open(lin, "rb").read():
+        sys.exit("RecettearModLauncher doesn't embed this build's d3d8.dll (RML_EMBED_DLL)")
+    print(f"{lin}: {os.path.getsize(lin) / 1e6:.1f} MB  sha256 {hashlib.sha256(open(lin, 'rb').read()).hexdigest()}")
 
 
 if __name__ == "__main__":
