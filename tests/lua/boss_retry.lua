@@ -50,6 +50,9 @@ local co = coroutine.create(function()
   shot('br_again')
   local b = D.bosses()[1]
   check('the boss is back, full HP', b and b.hp == b.max_hp, b and ('%.0f / %.0f'):format(b.hp, b.max_hp))
+  frames(60)
+  check("the game's plate pinned on the boss (no hit yet)", b and mod.mem.read_i32(0x438b904) == b.index and (mod.mem.read_i32(0x438b908) or 0) > 0,
+        ('actor %s ticks %s'):format(tostring(mod.mem.read_i32(0x438b904)), tostring(mod.mem.read_i32(0x438b908))))
   check('the party is up', mod.mem.read_i32(0x56db048) == 0 and (D.floor_end()) == 0, tostring(mod.mem.read_i32(0x56db048)))
   -- arm 2: fall again, answer No → the game's own result screen as a defeat (0x74b2f64 = 1, the pause scene 9)
   mod.mem.write_i32(0x74b2f64, 0)

@@ -57,7 +57,10 @@ local co = coroutine.create(function()
   check('no bar during the intro', #R.boss_rows() == 0)
   check('reached f65000', wait_frame(65000))
   local rows = R.boss_rows()
-  check('the bar is up after the intro', #rows >= 1 and rows[1].hp > 0 and rows[1].max_hp >= rows[1].hp, rows[1] and ('%.0f/%.0f'):format(rows[1].hp, rows[1].max_hp))
+  check('the boss after the intro', #rows >= 1 and rows[1].hp > 0 and rows[1].max_hp >= rows[1].hp, rows[1] and ('%.0f/%.0f'):format(rows[1].hp, rows[1].max_hp))
+  frames(3)
+  check("the game's plate pinned on the boss", rows[1] and mod.mem.read_i32(0x438b904) == rows[1].index and (mod.mem.read_i32(0x438b908) or 0) > 0,
+        ('actor %s ticks %s'):format(tostring(mod.mem.read_i32(0x438b904)), tostring(mod.mem.read_i32(0x438b908))))
   mod.screen.shot('dh_boss.bmp')
   frames(3)
   TEST.done = true
