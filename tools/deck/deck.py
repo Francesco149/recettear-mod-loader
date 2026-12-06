@@ -9,7 +9,8 @@
   tools/deck/deck fpslimit [N|0]            # the GAMESCOPE_FPS_LIMIT root atom (no effect measured; refresh N limits)
   tools/deck/deck tdp [W|reset]             # APU power cap (amdgpu power1_cap); reset = 15 W default
   tools/deck/deck power [--secs N] [--every S] [--csv F]  # sample APU W, battery W, clocks, temps, fan, game CPU%
-  tools/deck/deck input-stop                # end the input daemon
+  tools/deck/deck awake [SECS|off|status]   # keep the Deck awake: an F24 tap every SECS (default 120) from the daemon
+  tools/deck/deck input-stop                # end the input daemon (and the keep-awake)
   tools/deck/deck info                      # model, SteamOS, panel rates, AC, battery, gamescope
   tools/deck/deck lua 'return 1' | ping     # the loader's dev server (devserver=47700 in rml_loader.cfg) through ssh
   tools/deck/deck sh 'cmd'                  # run as deck (Game Mode env: XDG_RUNTIME_DIR, DISPLAY=:0)
@@ -42,7 +43,7 @@ def ssh(user, script, timeout=120, check=False, capture=True, stdin=None):
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def inject(mode, keys):
+def inject(mode, keys, pre=""):
     budget = 30 + sum(int(k.partition(':')[2] or 80) for k in keys) // 1000
     daemon = open(os.path.join(HERE, "input_daemon.py")).read()
     r = ssh("root", f"""
@@ -54,6 +55,8 @@ DAEMONEOF
   for i in $(seq 50); do [ -p /tmp/deck_input.fifo ] && break; sleep 0.1; done
   sleep 2.5   # the new devices settle in libinput / gamescope / Steam
 fi
+{pre}
+[ -z "{' '.join(keys)}" ] && exit 0
 d=/tmp/deck_input.done.$$
 echo "{mode} {' '.join(keys)} $d" > /tmp/deck_input.fifo
 for i in $(seq {budget * 10}); do [ -f $d ] && break; sleep 0.1; done
@@ -244,8 +247,21 @@ def cmd_lua(a):
     sys.exit(0 if ok else 1)
 
 
+def cmd_awake(a):
+    if a.secs == "status":
+        pass
+    elif a.secs == "off":
+        ssh("root", "rm -f /tmp/deck_input.awake", check=True)
+    else:
+        inject("key", [], pre=f"echo {float(a.secs or 120)} > /tmp/deck_input.awake")
+    r = ssh("root", "cat /tmp/deck_input.awake 2>/dev/null || echo off;"
+            "[ -f /tmp/deck_input.pid ] && kill -0 $(cat /tmp/deck_input.pid) 2>/dev/null && echo daemon up || echo daemon down")
+    print("awake every", " ".join(r.stdout.split()))
+    print(ssh("deck", ENV + "xprop -root GAMESCOPE_INPUT_COUNTER").stdout.strip())
+
+
 def cmd_input_stop(a):
-    print(ssh("root", "[ -f /tmp/deck_input.pid ] && kill $(cat /tmp/deck_input.pid) && unlink /tmp/deck_input.pid && unlink /tmp/deck_input.fifo && echo stopped || echo 'not running'").stdout.strip())
+    print(ssh("root", "rm -f /tmp/deck_input.awake; [ -f /tmp/deck_input.pid ] && kill $(cat /tmp/deck_input.pid) && unlink /tmp/deck_input.pid && unlink /tmp/deck_input.fifo && echo stopped || echo 'not running'").stdout.strip())
 
 
 def cmd_info(a):
@@ -279,6 +295,7 @@ def main():
     x.add_argument("--csv"); x.add_argument("--game", default="recettear.exe"); x.add_argument("-q", "--quiet", action="store_true")
     x.set_defaults(f=cmd_power)
     x = s.add_parser("info"); x.set_defaults(f=cmd_info)
+    x = s.add_parser("awake"); x.add_argument("secs", nargs="?"); x.set_defaults(f=cmd_awake)
     x = s.add_parser("input-stop"); x.set_defaults(f=cmd_input_stop)
     x = s.add_parser("lua"); x.add_argument("code"); x.add_argument("--port", type=int, default=int(os.environ.get("DECK_DEVPORT", 47700)))
     x.set_defaults(f=cmd_lua)

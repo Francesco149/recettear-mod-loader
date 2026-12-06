@@ -26,6 +26,7 @@ Single source for Deck work. Part 1 is engine-agnostic (sibling projects — `..
 | `tdp [W\|reset]` | APU power cap | amdgpu `power1_cap` |
 | `power [--secs N]` | per-second APU W, battery W, GPU / CPU MHz, GPU busy, temp, fan, the game's CPU % + averages | sysfs sampler |
 | `lua 'code'` / `lua ping` | a loader dev server on the Deck (`devserver=PORT` in the game's cfg) | python socket over ssh |
+| `awake [SECS\|off\|status]` | keep the Deck awake during long tests: an F24 tap every SECS (120) | the input daemon's thread; every uinput event bumps gamescope's `GAMESCOPE_INPUT_COUNTER` root atom, the activity Steam's idle dim / screensaver / suspend watch (one tap = +2). Off with `awake off` / `input-stop` |
 | `info` | model, SteamOS, panel rates, AC / battery | |
 
 Traps met (each cost a failed run):
@@ -41,6 +42,13 @@ Traps met (each cost a failed run):
   refresh after the game is up, twice if a test starts right after a launch.
 - After any limiter change, a 60 Hz game's Presents may stop blocking (gamescope drops the throttle at limit =
   refresh). Don't read "no blocking" as "no vsync".
+- **Idle:** with no input Steam dims (AC 900 s / battery 300 s, `config.vdf` `IdleBacklightDim*`), shows its
+  screensaver (another game's art: it looks like someone else is playing) and suspends (AC 3600 s). A running game
+  doesn't stop it. `deck awake` before any long test.
+- **Audio capture:** record the speaker sink's monitor, `pw-record -P '{ stream.capture.sink=true }' --target
+  <sink id>` (`wpctl status`), not the game's stream node (that one gave exact-zero gaps). While the Deck is muted the
+  game's stream carries digital silence: check the volume before reading silence as a bug. Identify music by
+  cross-correlating 3 s windows against the track file (corr ≈ 1.0 + the track offset; SEs / voices ≈ 0.1).
 - `gamescopectl help` lists everything (screenshot, scaling filters, focus_info, backend_info: presents queued).
 
 ### Power: what can be measured
@@ -63,6 +71,11 @@ Traps met (each cost a failed run):
   The prefix exists only after the first launch. Fallback: Launch Options `WINEDLLOVERRIDES="d3d8=n,b" %command%`.
 - Wine's `EnumDisplaySettings` reports 60 Hz whatever gamescope runs the panel at: a game can't read the refresh;
   measure it from Present timing (below).
+- **DirectMusic (dmime builtin; Proton Experimental 11):** a segment loaded from a `.wav` has `mtLength` 1 and loop
+  points 0-0; each pass of a repeating segment is one `IDirectSoundBuffer_Play(buf, 0, 0, 0)` on the segment's
+  single buffer, without a rewind. A repeat that lands while the last pass still plays is a no-op → that whole pass
+  is silent (music / silence alternate); a buffer stopped mid-track resumes from there on its next play. Any
+  2000s game that loops wave segments gets this; Recettear's fix: Part 2, `core/bgmloop.c`.
 - Steam Cloud check before staging a test save: no `userdata/<id>/<appid>/` after a launch = no cloud for the app.
 
 ### gamescope throttles Presents — engines with a tick-per-Present loop slow down
@@ -85,6 +98,10 @@ seconds (a burst of Presents on every tick; the length scales with 1/(1 − cap/
 | Mod loader 0.2.0+ | works with **no launch options** (prefix override): 1280×800 16:10 widescreen, every mod loads | `rml.log`, screenshots |
 | **Speed at < 60 Hz, vanilla** | **the game runs at the refresh**: 39.5 ticks/s at 40 Hz (66 % speed), 49.9 at 50, 31 under a 30 fps limit | `backend=d3d8` passthrough + dev server |
 | Speed with the loader (`pace=auto`, d3d9) | 60 ticks/s at 40 / 45 / 50 / 55 Hz and the 30 fps limit (presents 40 / 44 / 50 / 55 / 30); back to 60 → uncapped | `mod.gfx.pace()` + tick counter |
+| **BGM on Proton 11, vanilla** | **broken loops**: a shop track (`close.wav`, 48.4 s) plays, then **48 s of silence**, then plays; after a scene change a track resumes where it last stopped (title from 43 s) | sink-monitor recordings, cross-correlated with the files (corr 1.00) |
+| BGM with the loader (`bgmloop=auto`) | seamless: 3 loops, junctions 1 ms (the first loop cuts the last 0.1 s); title / shop swaps start from 0 | same; `[bgmloop]` in `rml.log` |
+| Pixels with the loader | 1:1: window, d3d9 output and game target 1280×800 (scale 1, no downsample), gamescope gets a 1280×800 window on the 1280×800 panel (no compositor scaling) | `rml.log` `[gfx]`, `xwininfo` on `:1` |
+| Pixels vanilla | 1024×768 stretched to 1066×800 (×1.04, soft). Crisp option: QAM → Scaling Filter **Integer** (1:1, black border) | |
 | Saves / config | `save.dat`, `recet.ini` in the game folder (Linux side); no Steam Cloud | |
 
 ### Power (APU W, shop scene, 30–40 s averages, on AC)
@@ -103,10 +120,11 @@ nothing measurable. The battery levers are the panel's brightness (not measured 
 unplugged: not measured yet (human queue below).
 
 ### Recommendations (players)
-- Proton: Steam's default (Proton Experimental 11) runs the game; nothing to pick. The community's GE-Proton advice
-  dates from Proton ≤ 9 (music not looping; GE's protonfix installs native DirectMusic). **Music looping on
-  Proton 11 is unverified** (the capture attempt recorded another game).
-- Vanilla: keep the Deck at **60 Hz with no frame limit** — at 40 Hz the game runs at ⅔ speed.
+- Proton: Steam's default (Proton Experimental 11) runs the game. **Vanilla music doesn't loop properly on it**
+  (silent pass after each pass, mid-track resumes). Fixes: the loader (`bgmloop=auto`, on by default under Proton),
+  or GE-Proton (its protonfix installs native DirectMusic; untested here).
+- Vanilla: keep the Deck at **60 Hz with no frame limit** — at 40 Hz the game runs at ⅔ speed. Scaling Filter
+  Integer for sharp pixels.
 - With the loader: any refresh / limit (pace=auto keeps the speed); **TDP 4 W** for battery (3 W held 60 in the
   shop; 4 W leaves dungeon headroom until measured).
 - Install: `install-steamdeck.py` (below).
@@ -121,15 +139,16 @@ python3 install-steamdeck.py --mods display,wardrobe,free-camera   # / --all / s
 It finds the game in every Steam library (SD card too), writes `d3d8.dll`, the mods (registry, sha256-checked,
 `rml_installed.json` = the Windows launcher's manifest), Deck defaults in `rml_loader.cfg` if missing
 (`display=borderless aspect=fill vsync=on pace=auto powersave=auto`) and the prefix override (backup
-`user.reg.rml-backup`). Source: `steamdeck/install.py`. Tested on a fake Steam layout (SD library, the Deck's real
-`user.reg`): install / reinstall (idempotent) / uninstall --purge (user.reg restored) / release download; not yet
-run on the Deck itself.
+`user.reg.rml-backup`, made only when it adds the override). Source: `steamdeck/install.py`. Tested on a fake Steam
+layout (SD library, the Deck's real `user.reg`): install / reinstall (idempotent) / uninstall --purge (user.reg
+restored) / release download. **On the Deck (2026-12-06):** `install --dll` ×5 (status, registry download of
+`display` 0.3.0, manifest, cfg kept, override kept) → the game starts with the loader each time.
 
 ### Community issues (ProtonDB / Steam threads, read 2026-12-05) and our status
 | issue | community fix | here |
 |---|---|---|
-| no audio (Proton ≤ 7) | GE-Proton / `protontricks 70400 directmusic` | audio stream present on Proton 11 (pipewire sink input "recettear") |
-| BGM plays once, no loop (stock 9 / 10) | GE-Proton 10 (protonfix: dmime dmloader dmsynth dmusic dsound dswave native, `sound=alsa`, `PULSE_LATENCY_MSEC=60`) | unverified on 11 |
+| no audio (Proton ≤ 7) | GE-Proton / `protontricks 70400 directmusic` | audio works on Proton 11 (BGM, SEs, voices) |
+| BGM plays once, no loop (stock 9 / 10) | GE-Proton 10 (protonfix: dmime dmloader dmsynth dmusic dsound dswave native, `sound=alsa`, `PULSE_LATENCY_MSEC=60`) | still on 11: a silent pass after each pass (wine dmime); **fixed by the loader** (`core/bgmloop.c`) |
 | audio lag / crackle at start | fullscreen in the config tool; prefix wipe | not seen (no listening test) |
 | fullscreen crash | start windowed | `winmode=1` default worked; the loader's borderless at 1280×800 |
 | config tool `custom.exe` not controller-driven | touchscreen / desktop | Steam shows a chooser (Play / Configuration Tool) on every launch |
@@ -141,6 +160,7 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
 ### Open / human queue
 1. Unplug the Deck, game in the shop: `tools/deck/deck power --secs 300` at 60 Hz, then TDP 4 W + 40 Hz →
    absolute battery W (hours = 40 Wh / W).
-2. Listen: does the shop BGM loop on Proton Experimental 11 (wait > 80 s)? If not, test GE-Proton9-25 (installed).
+2. Listen with the loader: the shop music loops without a hiccup (stay > 50 s in the shop; the first loop may lose
+   0.1 s), and the title music starts from its beginning after Exit Game. Tracks loop: measured; ears: not yet.
 3. TDP 3 W in a dungeon (Recette fighting): 60 ticks/s? (`deck lua ping` twice, 10 s apart, with `devserver=47700`).
-4. Run `install-steamdeck.py` on the Deck itself once a release with `core/pace.c` exists (0.2.0 lacks it).
+4. A release with `core/pace.c` + `core/bgmloop.c` (0.2.0 lacks both); then the curl one-liner on the Deck.
