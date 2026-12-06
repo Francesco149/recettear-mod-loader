@@ -451,8 +451,27 @@ impl App {
         let mut ini = Ini::load(&path).unwrap_or_default();
         let mut changed = false;
         egui::ScrollArea::vertical().show(ui, |ui| {
+            use rml_core::recetini::{PadLayout, PAD_RECOMMENDED_TEXT};
+            ui.label(egui::RichText::new("Controller").size(17.0).color(DIM));
+            let lay = ini.pad_layout();
+            let (title, sub) = match lay {
+                PadLayout::Recommended => ("●  Recommended buttons", PAD_RECOMMENDED_TEXT.to_string()),
+                PadLayout::Stock => ("○  Recommended buttons", "off: the game's own (pause on LB, no skills on the pad)".to_string()),
+                PadLayout::Custom => ("○  Recommended buttons", "off: your own layout from the original tool (A = replace it)".to_string()),
+            };
+            let r = row(ui, title, Some(&sub), lay == PadLayout::Recommended);
+            if focus_first {
+                r.request_focus();
+            }
+            if ui.memory(|m| m.has_focus(r.id)) {
+                r.scroll_to_me(None);
+            }
+            if r.clicked() {
+                ini.set_pad_layout(if lay == PadLayout::Recommended { PadLayout::Stock } else { PadLayout::Recommended });
+                changed = true;
+            }
             let mut group = "";
-            for (i, t) in GAME_TOGGLES.iter().enumerate() {
+            for t in GAME_TOGGLES.iter() {
                 if t.group != group {
                     group = t.group;
                     ui.label(egui::RichText::new(group).size(17.0).color(DIM));
@@ -463,9 +482,6 @@ impl App {
                     None => (if on { "on" } else { "off" }).to_string(),
                 };
                 let r = row(ui, &format!("{}  {}", if on { "●" } else { "○" }, t.label), Some(&sub), on);
-                if focus_first && i == 0 {
-                    r.request_focus();
-                }
                 if ui.memory(|m| m.has_focus(r.id)) {
                     r.scroll_to_me(None);
                 }
@@ -586,6 +602,11 @@ impl App {
         if let Ok(true) = platform::write_default_cfg(&g) {
             self.loader_cfg = rml_core::cfg::KvFile::load(g.rml_loader_cfg()).unwrap_or_default();
             log.push("✓ handheld settings (screen size, pacing, power saver)".into());
+        }
+        if let Ok(msg) = platform::recommend_pad(&g) {
+            if let Some(m) = msg {
+                log.push(m);
+            }
         }
         match platform::ensure_override(&g) {
             Ok(PrefixState::On) => log.push("✓ Proton told to load the mod loader".into()),

@@ -518,6 +518,19 @@ impl App {
             let mut changed = false;
             ui.separator();
             ui.label(egui::RichText::new("Game settings (recet.ini — the Configuration Tool's options)").strong());
+            {
+                use rml_core::recetini::{PadLayout, PAD_RECOMMENDED_TEXT};
+                let lay = ini.pad_layout();
+                let mut on = lay == PadLayout::Recommended;
+                let label = match lay {
+                    PadLayout::Custom => format!("Controller — recommended buttons ({PAD_RECOMMENDED_TEXT}); now: your own layout"),
+                    _ => format!("Controller — recommended buttons ({PAD_RECOMMENDED_TEXT})"),
+                };
+                if ui.checkbox(&mut on, label).changed() {
+                    ini.set_pad_layout(if on { PadLayout::Recommended } else { PadLayout::Stock });
+                    changed = true;
+                }
+            }
             for t in GAME_TOGGLES {
                 let mut on = ini.toggle(t);
                 let label = match t.note { Some(n) => format!("{} — {}: {n}", t.group, t.label), None => format!("{} — {}", t.group, t.label) };

@@ -184,6 +184,23 @@ python3 install-steamdeck.py --mods display,wardrobe,free-camera   # / --all / s
 ```
 Tested on a fake Steam layout and on the Deck (`install --dll` ×5).
 
+### Controls
+Retail reads pads through DirectInput: Up / Right / Down / Left (D-pad or left stick), 5 buttons, Skill 1..5 — no
+right stick, no triggers.  Steam Input's virtual pad = A B X Y LB RB View Menu L3 R3 = buttons 0..9 (openrecet
+`docs/formats/recet-ini.md` "Pad codes"), so the game's default puts **Pause Menu on LB** and no Skill on the pad.
+- **Recommended buttons** (setup applies them when `recet.ini` still has the game's own; Game settings → Controller
+  toggles them; a layout set in the original tool is kept): A confirm · B cancel · X item details · Y camera ·
+  **☰ (Menu) pause** · LB / RB / View / L3 / R3 = Skill 1–5.  Measured under wine with a uinput Xbox pad: Menu →
+  `0x100`, LB..R3 → `0x200..0x2000`.
+- **Right stick / triggers:** the loader reads XInput (`mod.input.gamepad()`, API 1.18).  Free camera: right stick
+  turn / zoom, LT / RT height, R3 reset; First Person: right stick look (Options → First Person → Stick Speed), R3
+  levels.  Skill 1 / 2 (LB / RB) still turn in both.  Measured under wine (uinput pad, the shop): turn / zoom / height
+  / reset, look yaw + pitch, level.
+- Steam Input layout: Steam's default Gamepad template is right (no custom layout needed).  Back grips are free for
+  the player (e.g. L4 / R4 = LB / RB to turn the camera without leaving the stick).
+- Test pad: `tools/pad/xpad.py serve FIFO` (a uinput Xbox 360 pad for wine runs; not in Game Mode — Steam would take
+  it as an external controller).
+
 ### Community issues (ProtonDB / Steam threads, read 2026-12-05) and our status
 | issue | community fix | here |
 |---|---|---|
@@ -207,3 +224,7 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
    the tested build, `--setup` from it OK.  Still to do by hand: the Desktop Mode browser download + double-click.
 5. With your hands on the Deck: *Recettear Mods* and *Launch Configuration Tool* with the real D-pad / stick, A / B
    (a uinput test pad passed both); hold the real L1 while Recettear starts → original 1024×768 menu (safe boot).
+6. Controls, once this build is on the Deck (`--setup` of a new launcher build; recet.ini gets the recommended
+   buttons if still stock): Play with mods →
+   ☰ opens the pause menu (LB no longer does); in the shop Y → Y → Free: right stick turns / zooms, LT / RT height,
+   R3 resets; Y → First Person: right stick looks around, R3 levels.  Not yet run on the Deck (the owner was playing).

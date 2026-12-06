@@ -319,6 +319,20 @@ pub fn write_default_cfg(g: &GameDir) -> Result<bool> {
     Ok(true)
 }
 
+/// Setup: the recommended pad buttons (pause on ☰ instead of LB, skills on the pad) when recet.ini still has the
+/// game's own; a layout the player set in the original tool is kept.
+pub fn recommend_pad(g: &GameDir) -> Result<Option<String>> {
+    use rml_core::recetini::{Ini, PadLayout};
+    let path = g.root.join("recet.ini");
+    let mut ini = Ini::load(&path)?;
+    if ini.pad_layout() != PadLayout::Stock {
+        return Ok(None);
+    }
+    ini.set_pad_layout(PadLayout::Recommended);
+    ini.save(&path)?;
+    Ok(Some("✓ controller: ☰ opens the pause menu, LB / RB / View / L3 / R3 = Skill 1–5 (Game settings to undo)".into()))
+}
+
 /// The Proton line for the UI: (text, tested?).  `None` off Linux / before the first Proton start.
 pub fn proton_line(g: &GameDir) -> Option<(String, bool)> {
     let lib = steam::library_of(&g.root)?;

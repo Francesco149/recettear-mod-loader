@@ -45,6 +45,31 @@ pub const SUPERSEDED: &[(&str, &str)] = &[
     ("FPS Limit", "Settings → Low-refresh pacing (keeps full speed at any refresh rate)"),
 ];
 
+/// The pad column the game reads its controller from: `[option] pad10..18` (Up, Right, Down, Left, Confirm/Action,
+/// Cancel/Skill, Item Details/Skill Select, Camera Change, Pause Menu) + `skill10..14` (Skill 1..5).  A value 40..43
+/// is the first pad's POV / left stick, 44 + n its DirectInput button n (openrecet `docs/formats/recet-ini.md`
+/// "Pad codes").  An Xbox pad — Steam Input's virtual one on the Deck — enumerates A B X Y LB RB View Menu L3 R3 =
+/// buttons 0..9, so the game's default (buttons 0..4) puts Pause on LB and no Skill on the pad.
+pub const PAD_KEYS: [&str; 14] = [
+    "pad10", "pad11", "pad12", "pad13", "pad14", "pad15", "pad16", "pad17", "pad18", "skill10", "skill11", "skill12",
+    "skill13", "skill14",
+];
+/// The game's defaults (also what a missing key means).
+pub const PAD_STOCK: [i64; 14] = [40, 41, 42, 43, 44, 45, 46, 47, 48, 0, 0, 0, 0, 0];
+/// Ours: A confirm, B cancel, X item details, Y camera, Menu (☰) pause; Skill 1..5 = LB, RB, View, L3, R3 (the
+/// free camera / first person turn on Skill 1 / 2 and reset on Skill 5; the right stick comes through XInput).
+pub const PAD_RECOMMENDED: [i64; 14] = [40, 41, 42, 43, 44, 45, 46, 47, 51, 48, 49, 50, 52, 53];
+/// One line per binding, for the UI.
+pub const PAD_RECOMMENDED_TEXT: &str =
+    "A confirm · B cancel · X item details · Y camera · ☰ pause menu · LB / RB / View / L3 / R3 = Skill 1–5";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadLayout {
+    Stock,
+    Recommended,
+    Custom,
+}
+
 /// An ini file kept as lines (CRLF / LF preserved per file).
 #[derive(Debug, Clone, Default)]
 pub struct Ini {
@@ -112,6 +137,27 @@ impl Ini {
         std::fs::write(path, self.to_text()).with_context(|| format!("writing {}", path.display()))
     }
 
+    pub fn pad_layout(&self) -> PadLayout {
+        let cur: Vec<i64> = PAD_KEYS.iter().zip(PAD_STOCK).map(|(k, d)| self.get_int("option", k).unwrap_or(d)).collect();
+        if cur == PAD_RECOMMENDED {
+            PadLayout::Recommended
+        } else if cur == PAD_STOCK {
+            PadLayout::Stock
+        } else {
+            PadLayout::Custom
+        }
+    }
+    pub fn set_pad_layout(&mut self, layout: PadLayout) {
+        let vals = match layout {
+            PadLayout::Recommended => PAD_RECOMMENDED,
+            PadLayout::Stock => PAD_STOCK,
+            PadLayout::Custom => return,
+        };
+        for (k, v) in PAD_KEYS.iter().zip(vals) {
+            self.set_int("option", k, v);
+        }
+    }
+
     /// A toggle's state as the tool shows it.
     pub fn toggle(&self, t: &GameToggle) -> bool {
         let v = self.get_int("setup", t.key).unwrap_or(0) != 0;
@@ -144,5 +190,21 @@ mod tests {
         ini.set_toggle(st, true);
         assert!(ini.to_text().contains("usefog=1\r\nsfnouse=1\r\n[option]"));
         assert_eq!(ini.get_int("config", "se"), Some(9));
+    }
+
+    #[test]
+    fn pad_layouts() {
+        let mut ini = Ini::parse("[setup]\nwinmode=1\n[option]\npad10=40\npad18=48\nskill10=0\n[config]\nse=9\n");
+        assert_eq!(ini.pad_layout(), PadLayout::Stock); // missing keys = the game's defaults
+        ini.set_pad_layout(PadLayout::Recommended);
+        assert_eq!(ini.pad_layout(), PadLayout::Recommended);
+        assert_eq!(ini.get_int("option", "pad18"), Some(51));
+        assert_eq!(ini.get_int("option", "skill14"), Some(53));
+        assert!(ini.to_text().ends_with("skill14=53\n[config]\nse=9\n"));
+        ini.set_int("option", "pad14", 45);
+        assert_eq!(ini.pad_layout(), PadLayout::Custom);
+        ini.set_pad_layout(PadLayout::Stock);
+        assert_eq!(ini.pad_layout(), PadLayout::Stock);
+        assert_eq!(ini.get_int("option", "pad18"), Some(48));
     }
 }
