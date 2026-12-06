@@ -35,6 +35,7 @@
 #include "gfx.h"
 #include "wide.h"
 #include "d3d9_shim.h"
+#include "bgmloop.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -195,6 +196,7 @@ static void bring_up(void) {
     scan_mods(&nn, &nl);
     if (known) sym_verify();              // code hashes BEFORE any hook patches code (invariant 11)
     if (known) ls_bringup();              // lockstep=1: deterministic run (clock / threads / time / movie)
+    if (known) bgmloop_bringup();         // wine / Proton: BGM loops without a track-length gap (core/bgmloop.c)
     if (known && exec_bringup()) {
         input_bringup();
         ml_log("[loader] executor armed — %d native + %d Lua mod(s) init on the first frame", nn, nl);

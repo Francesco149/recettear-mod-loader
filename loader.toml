@@ -130,3 +130,10 @@ default     = "auto"
 values      = ["auto", "on", "off"]
 label       = "Power saver"
 description = "The game busy-waits the last few ms of every frame. on = sleep instead (less CPU, same speed). auto = on under Proton / Wine (Steam Deck, Linux), off on Windows."
+
+[config.bgmloop]
+type        = "string"
+default     = "auto"
+values      = ["auto", "on", "off"]
+label       = "Music loop fix"
+description = "Under Proton / Wine the music plays once, then stays silent as long as the track, and resumes mid-track after a scene change. on = loop it like Windows does. auto = on under Proton / Wine, off on Windows."
