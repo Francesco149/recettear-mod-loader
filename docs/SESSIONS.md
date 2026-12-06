@@ -40,6 +40,18 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S19.1 (2026-12-06) — owner: the insurance clip's defeat was forced + a slow-motion map; the custom boss bar → pin the game's own plate; the Pages video was artifacty
+
+- [M] rebalance 0.4.1: Boss Health Bar = the game's own HP plate (`0x407cac`) kept on the boss (`0x438b904` = the boss
+  hit last or the first alive, `0x438b908` ≥ 2 each tick after the intro; display only); the insurance payout toast
+  at the map's bottom edge (y 462: at 120 it ran under the hand and the guild plate).
+- Gate: `boss_retry.lua` 20 / 20 (+ "the game's plate pinned on the boss (no hit yet)" on the retried floor).
+- Showcase: Insurance from a real wipe (`dungeon0-wipe --cut 2610`, `plan_ins.lua`: the bag filled once the party has
+  fallen, the Apple kept, Ring / Spear / Longbow brought home); a gold change in that trip removes the movie's wipe
+  (openrecet probes S19), so its fee is 0 and the fee piece stays dungeon1-run's. Quick Heal its own segment; no slow
+  motion. Boss bar + retry clips on crown-slime-wipe with the stock plate. Site video = `showcase2_site.mp4` (45 MB
+  720p60, ~6× the README copy's bitrate).
+
 ## S19 result (2026-12-06) — boss retry (4.4), loader 0.5.0 / API 1.19, rebalance 0.4.0
 
 - [L] API 1.19: `mod.game.dungeon` `floor_end / hold_floor_end / snapshot / restore / reload_floor` (retail's own floor
