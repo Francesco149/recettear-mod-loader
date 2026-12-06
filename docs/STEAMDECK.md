@@ -203,7 +203,7 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
 2. Listen with the loader: the shop music loops without a hiccup (stay > 50 s in the shop; the first loop may lose
    0.1 s), and the title music starts from its beginning after Exit Game. Tracks loop: measured; ears: not yet.
 3. TDP 3 W in a crowded dungeon fight (idle 1F measured: 60 ticks/s): play a fight at QAM TDP 3 W, does it stutter?
-4. A release (launcher Linux binary + Windows zip with `core/pace.c`, `core/bgmloop.c`, safe boot); then the real
-   flow on the Deck from Desktop Mode: browser download, double-click, Install, Return to Gaming Mode.
-5. With your hands on the Deck: open *Recettear Mods* from the library, move with the D-pad / stick, A / B; hold L1
-   while Recettear starts from its own tile → original 1024×768 menu (safe boot).
+4. Released as **v0.3.0** (2026-12-06): the public download (`releases/latest/download/RecettearModLauncher`) =
+   the tested build, `--setup` from it OK.  Still to do by hand: the Desktop Mode browser download + double-click.
+5. With your hands on the Deck: *Recettear Mods* and *Launch Configuration Tool* with the real D-pad / stick, A / B
+   (a uinput test pad passed both); hold the real L1 while Recettear starts → original 1024×768 menu (safe boot).
