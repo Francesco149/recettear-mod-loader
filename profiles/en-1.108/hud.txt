@@ -75,6 +75,10 @@ emote   N  bmp/ivent/oya.tga     -3000 -1000 3640 1480
 # title: the scrolling town (title_bg2.bmp: 640x840 in a 1024² texture, a 640x480 window scrolled down by 0x49c644)
 # has no columns past 640 → cover (full width, rows cropped; the scroll still shows the whole picture); the soft white
 # frame over it (title_waku.tga) is extended procedurally (X).  An outpainted wide picture → SESSIONS "S9" (built last).
+# event fades: kuro.tga is the 640×480 black picture events use as a standee slot for fades to / from black
+# (chr:5, an alpha tween; openrecet engine-quirks "Colour fade").  Drawn over the standees, which hang off the 4:3
+# column (P): stretched to the full width, or they show in the margins of a black screen.
+evfade  S  bmp/ivent/kuro.tga    -10 -10 650 490
 titlebg F  bmp/title_bg2.bmp   -10 -10 650 490
 titlewk X  bmp/title_waku.tga  -10 -10 650 490
 
