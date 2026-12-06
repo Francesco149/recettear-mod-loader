@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-11-29, S18 done)
+## Where we are (2026-12-06, S19 done: boss retry; loader 0.5.0)
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;
@@ -60,7 +60,7 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   result" .. "S16 result"). Next, in the draft's build order:
   1. Classic+ and Rebalanced's built rows are all in (S17, S18); rebalance 0.3.0 waits for the owner's play check and
      release call (owner checks: S18 "Open" + the S18 rows).
-  2. Next in the draft: 4.4 boss retry (RE done: SESSIONS S18 "Open"); a live defeat probe (rd) first; 2.4 / 2.5 / 2.9 / 3.4 / 3.5 / 4.7 (opinion-split rows) last.
+  2. 4.4 boss retry done (S19, loader 0.5.0 / API 1.19, rebalance 0.4.0). Next in the draft: 2.4 / 2.5 / 2.9 / 3.4 / 3.5 / 4.7 (opinion-split rows) last.
   3. Lua hooks never run off the engine thread (the day summary, loading): a hook there needs native code
      (`mem.thunk`, as `debt.scale`).
 - Stray "8" on the price dial (S13.1): confirmed fixed (owner 2026-11-28; `C:\rml-play\rml.log` shows `[assets]

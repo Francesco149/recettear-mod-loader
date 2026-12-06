@@ -1537,6 +1537,42 @@ function B.dungeon(mem, sym, hook, log)
     if leave_hooked then leave_fns[#leave_fns + 1] = fn end
     return leave_hooked
   end
+  -- ── floor retry pieces (API 1.19; openrecet probes/mod-loader-s19-boss-retry.md) ──
+  -- floor_end() → kind, timer: 0x438be98 (0 in play, 1 the party fell, 2 / 3 a return portal), 0x438be94 (counts to
+  -- 118: the defeat voice at 60; at 118 a defeat waits for Tear's first-defeat line + Button 1; 119 opens the result
+  -- screen).  hold_floor_end(t) keeps the timer at t (call it every tick: retail adds 1 a tick).
+  -- snapshot() → the run state a floor starts with: bag 0x438b5ec[38], brought list 0x438b684[38], the leader's HP /
+  -- SP (0x56db0bc / 0x56db0c0), the active chara's record (bank +0x2ceb0 + 0x6c·c: level, exp, stats, gear, counters).
+  -- restore(s) writes it back.  reload_floor() = retail's own floor change to the same floor: 0x452f16(stage 0x438b4dc,
+  -- 0, 0, floor 0x438b4cc) — fade out 17, the stage loader (layout, actors, the boss and its intro), fade in; the floor
+  -- end cleared and the party's down state undone.  Change the sim.
+  local LOAD = ffi.cast('int (__cdecl *)(int, int, int, int)', 0x452f16)
+  local ANIM = ffi.cast('void (__cdecl *)(int, int)', 0x482a51)
+  function G.floor_end() return mem.read_i32(0x438be98) or 0, mem.read_i32(0x438be94) or 0 end
+  function G.hold_floor_end(t) mem.write_i32(0x438be94, t) end
+  function G.snapshot()
+    local c = mem.read_i32(0x438b7d8) or 0
+    local s = { dungeon = G.id(), floor = G.floor(), stage = mem.read_i32(0x438b4dc), hp = mem.read_f32(0x56db0bc),
+                sp = mem.read_f32(0x56db0c0), chara = c, bag = {}, brought = {} }
+    for i = 0, 37 do s.bag[i] = mem.read_i32(0x438b5ec + 4 * i); s.brought[i] = mem.read_i32(0x438b684 + 4 * i) end
+    s.record = mem.read_bytes(bank(mem) + 0x2ceb0 + 0x6c * c, 0x6c)
+    return s
+  end
+  function G.restore(s)
+    if not s then return false end
+    for i = 0, 37 do mem.write_i32(0x438b5ec + 4 * i, s.bag[i]); mem.write_i32(0x438b684 + 4 * i, s.brought[i]) end
+    if s.record and (mem.read_i32(0x438b7d8) or 0) == s.chara then mem.write_bytes(bank(mem) + 0x2ceb0 + 0x6c * s.chara, s.record) end
+    mem.write_f32(0x56db0bc, s.hp); mem.write_f32(0x56db0c0, s.sp)
+    return true
+  end
+  function G.reload_floor()
+    if (mem.read_i32(0x6a49954) or 1) ~= 0 or (mem.read_i32(0x6a49964) or 1) ~= 0 then return false end   -- loader busy / a load pending
+    mem.write_i32(0x438be98, 0); mem.write_i32(0x438be94, 0)
+    mem.write_i32(0x56db048, 0); mem.write_i32(0x56daeb0, 0)   -- the leader's down flag + hurt timer (the floor's own fall path)
+    ANIM(0x56daae8, 0)
+    LOAD(mem.read_i32(0x438b4dc) or 0, 0, 0, G.floor() or 0)
+    return true
+  end
   function G.on_drop(fn)
     assert(type(fn) == 'function', 'on_drop(fn)')
     if not drop_hooked then

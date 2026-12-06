@@ -278,4 +278,7 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   dungeon2-25f-crown-kill … rebalance.boss_drops=true`, `rebalance.last_boss_drop` / rml.log `[boss]` at the end.
 - Insurance: `--movie dungeon1-run … rebalance.insurance=true`, `tests/lua/insurance.lua` (forces a defeat on the first
   floor: no recording has one).
+- Boss retry (API 1.19): `tools/rml up R --movie crown-slime-wipe --cut 36200 --pace turbo --mods rebalance --modcfg
+  rebalance.boss_retry=true`, `tools/rml test R tests/lua/boss_retry.lua --timeout 3600` (the real crown-slime wipe at
+  f36152; ~40 min under wine).
 - Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.

@@ -657,6 +657,27 @@ function N.toast(text, o)
   return t
 end
 function N.toasts() return toasts end
+-- yes_no(text [, sel]) (API 1.19) — retail's own Yes / No box (0x434def(text, 1, sel): the scroll banner, rows split at
+-- <BR>, ≤ 255 bytes; drawn by the HUD tail, the dungeon's included).  yes_no_poll(mask) → nil while it is up, true =
+-- Yes, false = No or Button 2 (0x434ed2(1)).  Poll once per tick from on_tick with mask = mod.input.mask() (the buttons
+-- the game got this tick): retail's edge word 0x73dddd4 is only live inside its own tick, so the edges are made here
+-- from the mask and handed to the poll.  Only where retail polls no box of its own.  yes_no_up() = a box (any) is up.
+local BOX_OPEN = ffi.cast('int (__cdecl *)(const char *, int, int)', 0x434def)
+local BOX_POLL = ffi.cast('int (__cdecl *)(int)', 0x434ed2)
+local box_prev = 0xffff
+function N.yes_no(text, sel) box_prev = 0xffff; BOX_OPEN(tostring(text):sub(1, 255), 1, sel or 0) end
+function N.yes_no_poll(mask)
+  mask = mask or 0
+  local edge = bit.band(mask, bit.bnot(box_prev))
+  box_prev = mask
+  local keep = mem.read_u16(PRESSED) or 0
+  mem.write_u16(PRESSED, edge)
+  local r = BOX_POLL(1)
+  mem.write_u16(PRESSED, keep)
+  if r == 1 then return true elseif r == 2 then return false end
+  return nil
+end
+function N.yes_no_up() return (mem.read_i32(0x438af34) or 0) > 0 end
 
 -- ── hooks (installed on the first page) ──
 local installed = false

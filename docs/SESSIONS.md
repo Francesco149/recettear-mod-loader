@@ -40,6 +40,25 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S19 result (2026-12-06) — boss retry (4.4), loader 0.5.0 / API 1.19, rebalance 0.4.0
+
+- [L] API 1.19: `mod.game.dungeon` `floor_end / hold_floor_end / snapshot / restore / reload_floor` (retail's own floor
+  change `0x452f16` to the same floor), `mod.ui.native` `yes_no / yes_no_poll(mask) / yes_no_up` (retail's box
+  `0x434def` / `0x434ed2`). Facts: openrecet `docs/findings/probes/mod-loader-s19-boss-retry.md`.
+- Found: retail's edge word `0x73dddd4` reads 0 from `on_tick` — a box polled there never confirms; `yes_no_poll` makes
+  the edges from `mod.input.mask()` and hands them to the poll. `0x438b1e8` is not reset by a same-floor reload, so the
+  mod keys its floor-start snapshot on dungeon + floor only (a retry keeps it).
+- [M] rebalance 0.4.0: Boss Retry (off everywhere): a defeat on a boss floor asks "Retry this floor from the start?" at
+  floor-end tick 90 (the result screen held); Yes = restore + reload (bag, brought list, HP / SP, the chara record),
+  No = the game's defeat from tick 117. Feature-detected (min_loader stays 0.3.0).
+- Gate: `tests/lua/boss_retry.lua` on `crown-slime-wipe --cut 36200` (the real crown-slime wipe f36152) — box held,
+  Yes: same floor, HP 41 = the floor's start, bag + record identical, boss 180 / 180, party up after the intro; a second
+  defeat answered No → the game's result screen as a defeat. Pictures `br_box` / `br_again` / `br_no`.
+- Showcase 2 revision 3: segment `20b_rb_retry` (clip `CRETRY_retry`, `plan_retry.lua`); site: Boss Retry entry + table
+  row, loader 0.5.0 / rebalance 0.4.0.
+- Open: no human play check yet (real fight, retry twice, then No). Retrying from an earlier floor (any floor) is a
+  policy switch away (the snapshot is per floor) if the owner wants it.
+
 ## S18 result (2026-11-29) — the owner's S17 notes, then Rebalanced's shop rows and the first options
 
 - **Owner's S17 look** (cutestation): faces sat left of their frame — the face is a `bmp/ivent/*` standee and the
