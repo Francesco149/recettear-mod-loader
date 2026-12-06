@@ -114,6 +114,7 @@ seconds (a burst of Presents on every tick; the length scales with 1/(1 − cap/
 | loader shop, 30 fps limit | 4.1 | |
 | **TDP 3 W** (QAM "Thermal Power Limit") | **3.2** | −23 %; 60 ticks/s held in the shop (GPU 200 MHz, 66 % busy). Dungeon (3× the draws) not measured |
 | EPP `power` / + CPU max 1.4 GHz / + GPU 200 MHz | 3.6 / 3.5 / 3.6 | |
+| dungeon (Jade Way 1F, Louie idle, loader 60 Hz): TDP 15 / 4 / **3 W** | 3.95 / 4.06 / **3.31** | 60 ticks/s at all three (20 s each). 3 W: GPU 203 MHz 40 % busy, CPU 1.5 GHz, game CPU 59 %. A fight with a crowd not measured |
 
 Reading: the SoC idles near its floor (GPU at 200–500 MHz, 10–25 % busy); refresh / limiter / powersave change
 nothing measurable. The battery levers are the panel's brightness (not measured on AC) and a TDP cap. Total draw
@@ -125,8 +126,8 @@ unplugged: not measured yet (human queue below).
   or GE-Proton (its protonfix installs native DirectMusic; untested here).
 - Vanilla: keep the Deck at **60 Hz with no frame limit** — at 40 Hz the game runs at ⅔ speed. Scaling Filter
   Integer for sharp pixels.
-- With the loader: any refresh / limit (pace=auto keeps the speed); **TDP 4 W** for battery (3 W held 60 in the
-  shop; 4 W leaves dungeon headroom until measured).
+- With the loader: any refresh / limit (pace=auto keeps the speed); **TDP 3 W** for battery (60 ticks/s held in the
+  shop and in a dungeon; 4 W saves nothing over stock). If a crowded fight stutters, 4 W.
 - Install: `install-steamdeck.py` (below).
 
 ### Install for players
@@ -162,5 +163,5 @@ Sources: ProtonDB app 70400; umu-protonfixes `gamefixes-steam/70400.py`; Steam t
    absolute battery W (hours = 40 Wh / W).
 2. Listen with the loader: the shop music loops without a hiccup (stay > 50 s in the shop; the first loop may lose
    0.1 s), and the title music starts from its beginning after Exit Game. Tracks loop: measured; ears: not yet.
-3. TDP 3 W in a dungeon (Recette fighting): 60 ticks/s? (`deck lua ping` twice, 10 s apart, with `devserver=47700`).
+3. TDP 3 W in a crowded dungeon fight (idle 1F measured: 60 ticks/s): play a fight at QAM TDP 3 W, does it stutter?
 4. A release with `core/pace.c` + `core/bgmloop.c` (0.2.0 lacks both); then the curl one-liner on the Deck.
