@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recettear Mod Loader — widescreen, high refresh, cameras, wardrobe, rebalance + QoL, Steam Deck</title>
+<meta name="description" content="Free, open-source mods for Recettear: An Item Shop's Tale (Steam): widescreen, high refresh rate, free camera, first person, a wardrobe for Recette, a rebalance + quality-of-life mod, and Steam Deck support.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="top">
+  <h1>Recettear Mod Loader <small>&amp; the mods built on it</small></h1>
+  <p class="tag">Widescreen, high refresh rate, a free camera, first person, a wardrobe for Recette, a rebalance + quality-of-life
+  mod, and the Steam Deck &mdash; for the Steam release of <i>Recettear: An Item Shop's Tale</i> (English, 1.108).
+  Free and open source. Your game files and your saves are never modified.</p>
+  <div class="meta">
+    <b>Loader</b> 0.4.1 &middot; <b>mods</b>: display, free-camera 0.2.0, first-person 0.3.0, wardrobe, unlock-menu, rebalance 0.3.0
+    &middot; <b>updated</b> 2026-12-06 &middot;
+    <a href="https://github.com/Francesco149/recettear-mod-loader">loader source</a> &middot;
+    <a href="https://github.com/Francesco149/recettear-mods">mods source</a> &middot; MIT
+  </div>
+</div>
+
+<div id="wrap">
+
+<div id="menu">
+  <div class="box">
+    <h3>On this page</h3>
+    <ul>
+      <li><a href="#install">Install</a>
+        <ul><li><a href="#windows">Windows</a></li><li><a href="#deck-install">Steam Deck / Linux</a></li></ul></li>
+      <li><a href="#video">Showcase video</a></li>
+      <li><a href="#display">Display</a></li>
+      <li><a href="#cameras">Cameras</a></li>
+      <li><a href="#wardrobe">Wardrobe</a></li>
+      <li><a href="#unlock">Unlock Menu</a></li>
+      <li><a href="#rebalance">Rebalance + QoL</a>
+        <ul>
+          <li><a href="#rb-shop">At the counter</a></li>
+          <li><a href="#rb-notebook">Notebook</a></li>
+          <li><a href="#rb-town">Town &amp; orders</a></li>
+          <li><a href="#rb-dungeon">Dungeons</a></li>
+          <li><a href="#rb-rules">Rules &amp; options</a></li>
+          <li><a href="#rb-table">Every row</a></li>
+        </ul></li>
+      <li><a href="#deck">Steam Deck</a></li>
+      <li><a href="#modding">Writing mods</a></li>
+      <li><a href="#faq">FAQ &amp; known issues</a></li>
+      <li><a href="#feedback">Feedback</a></li>
+    </ul>
+  </div>
+  <div class="box">
+    <h3>Downloads</h3>
+    <p><a class="dl" href="https://github.com/Francesco149/recettear-mod-loader/releases/latest">Latest release</a></p>
+    <p>Windows: <code>recettear-mod-loader-0.4.1.zip</code><br>
+    Deck / Linux: <code>RecettearModLauncher</code></p>
+  </div>
+  <div class="box">
+    <h3>Status</h3>
+    <p><b>Early.</b> Tested in scripted runs of the real game and by short play sessions, <b>not</b> through a full
+    playthrough. <a href="#feedback">Reports welcome.</a></p>
+  </div>
+</div>
+
+<div id="main">
+
+<div class="warn">
+  <b>Not battle tested yet.</b> Every feature on this page was built against the real game and checked in scripted
+  replays and short play sessions &mdash; but nobody has taken these mods through a whole 5-week run (let alone the
+  loops after it). Expect rough edges, especially in <a href="#rebalance">Rebalance + QoL</a>. If something looks
+  wrong, feels wrong, or you'd like a change, <a href="#feedback">tell us</a>: that's how it gets better.
+  Your saves stay ordinary Recettear saves, so you can always go back to the stock game.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="install"><span class="n">1.</span> Install</h2>
+
+<div class="steps">
+<div id="windows">
+  <h3>Windows (Steam) &mdash; 2 minutes</h3>
+  <ol>
+    <li>Download <b><code>recettear-mod-loader-0.4.1.zip</code></b> from the
+      <a href="https://github.com/Francesco149/recettear-mod-loader/releases/latest">latest release</a>; unzip it
+      anywhere <b>outside</b> the game folder.</li>
+    <li>Run <b><code>recettear-launcher.exe</code></b>. It finds your Steam install (if not, point it at the folder
+      holding <code>recettear.exe</code>). Unsigned: SmartScreen may ask &mdash; <i>More info</i> &rarr; <i>Run anyway</i>.</li>
+    <li><b>Browse</b> tab &rarr; <i>Install</i> the mods you want.</li>
+    <li><b>Launch</b> tab &rarr; <b>Launch game</b>. From then on, start the game from Steam as usual.</li>
+  </ol>
+  <p class="note">Switch a mod off: untick it in <i>Installed</i>. Remove everything: <i>Launch</i> &rarr;
+  <b>Uninstall proxy</b>.</p>
+</div>
+<div id="deck-install">
+  <h3>Steam Deck / Linux &mdash; no typing</h3>
+  <ol>
+    <li>Desktop Mode: download <b><code>RecettearModLauncher</code></b> from the
+      <a href="https://github.com/Francesco149/recettear-mod-loader/releases/latest">latest release</a> and
+      double-click it (allow it to run).</li>
+    <li>Press <b>Install Recettear Mods</b>. It finds the game (SD card too), installs the loader and all six mods,
+      tells Proton to load it (no launch options) and adds <b>Recettear Mods</b> to your library.</li>
+    <li>Return to Gaming Mode. Start Recettear as usual, or pick <i>Launch Configuration Tool</i>: it now opens the
+      mods screen (Play with mods / Play stock / Mods / Settings).</li>
+  </ol>
+  <p class="note"><b>Hold L1</b> while the game starts for a one-time stock run. Tested on Proton Experimental 11.0;
+  fallback: Proton 11.0-3. <a href="#deck">More below.</a></p>
+</div>
+</div>
+
+<p><b>In the game:</b> <i>Options</i> (title screen or pause menu) &rarr; press <kbd>Up</kbd> from the first row, then
+<kbd>Left</kbd>/<kbd>Right</kbd>: the mods' pages (Display Settings, First Person, Rebalance + QoL, Wardrobe). In the
+shop, <b>Button 4</b> cycles the cameras: standard &rarr; low &rarr; Free &rarr; First Person. The pause menu gains
+a <b>Notebook</b> (customers, orders). <kbd>F10</kbd> opens the developer overlay.</p>
+
+<!-- ============================================================ -->
+<h2 id="video"><span class="n">2.</span> Showcase video</h2>
+
+<div class="video">
+  <video controls preload="metadata" poster="img/poster.jpg">
+    <source src="media/showcase.mp4" type="video/mp4">
+  </video>
+  <p>Every mod in the real game, 1920&times;1080 at 60 fps, with the Steam Deck at the end. Captured by scripted runs of
+  the retail exe (the Deck part is a phone recording). Music: the game's own shop theme.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="display"><span class="n">3.</span> Display <span class="n" style="font-size:13px">&mdash; mod <code>display</code></span></h2>
+
+<figure class="r"><a href="img/page_display.jpg"><img src="img/page_display.jpg" alt="Display Settings page"></a>
+<figcaption>The Display Settings page, in the game's own Options menu, drawn with the game's own panels and font.</figcaption></figure>
+
+<p>A page in the game's Options menu (title and pause); changes apply live, no restart.</p>
+<ul class="tight">
+  <li><b>Widescreen</b> (Hor+): the 3D view is widened, the HUD moves to the screen's edges, 4:3 pictures are
+    zoomed, pillarboxed or stretched as you choose. 16:9, 16:10 (the Deck), 21:9&hellip;</li>
+  <li><b>High refresh rate</b>: the game simulates at 60 ticks a second; on <i>Auto</i> the frames between ticks are
+    interpolated up to your display's rate (144, 240 Hz&hellip;) without changing the game's speed.
+    <i>60 (stock)</i> keeps the original pacing.</li>
+  <li><b>Display mode</b> borderless / exclusive fullscreen / windowed, any <b>resolution</b>, <b>render scale</b>
+    1&ndash;4&times; (supersampling), <b>VSYNC</b>, 24-bit depth.</li>
+  <li><b>Handheld pacing</b> (loader): on a display slower than 60 Hz or under a frame limiter the game keeps full
+    speed. Stock Recettear slows down to the refresh rate: &#8532; speed at 40 Hz.</li>
+</ul>
+<div class="clear"></div>
+
+<div class="pair">
+<figure><a href="img/shop_4x3.jpg"><img src="img/shop_4x3.jpg" alt="4:3"></a><figcaption>4:3 &mdash; the game as shipped.</figcaption></figure>
+<figure><a href="img/shop_wide.jpg"><img src="img/shop_wide.jpg" alt="16:9"></a><figcaption>16:9 &mdash; the same shop with widescreen on.</figcaption></figure>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="cameras"><span class="n">4.</span> Cameras <span class="n" style="font-size:13px">&mdash; mods <code>free-camera</code>, <code>first-person</code></span></h2>
+
+<figure class="l"><a href="img/free_camera_1.jpg"><img src="img/free_camera_1.jpg" alt="Free camera"></a>
+<figcaption>Free Camera: the shop as a dollhouse.</figcaption></figure>
+
+<h3>Free Camera <span class="mod">free-camera 0.2.0</span></h3>
+<p>Button 4 in the shop cycles the game's two cameras; this adds a third you can <b>turn</b>
+(<kbd>[</kbd> <kbd>]</kbd>, right-drag, or the pad's <b>right stick</b>), <b>zoom</b> (PgUp/PgDn, wheel, right stick)
+and <b>raise</b> (Home/End, LT/RT). R3 resets. Walking stays camera-relative; cutscenes hand back to the game's camera.</p>
+<div class="clear"></div>
+
+<figure class="r"><a href="img/first_person_1.jpg"><img src="img/first_person_1.jpg" alt="First person"></a>
+<figcaption>First Person: Recette's own view of her shop.</figcaption></figure>
+
+<h3>First Person <span class="mod">first-person 0.3.0</span></h3>
+<p>Another camera in the same cycle, at Recette's eyes: <b>mouse look</b> (at your display's refresh rate) and WASD,
+or the pad's <b>right stick</b> (R3 levels the view). Left click = talk/confirm, right click or Tab = menu.
+Field of view, mouse sensitivity, stick speed and eye height are on its own Options page.</p>
+<p class="note">Right stick and triggers come from the loader reading XInput: the game itself only knows the D-pad and
+5 buttons.</p>
+<div class="clear"></div>
+
+<!-- ============================================================ -->
+<h2 id="wardrobe"><span class="n">5.</span> Wardrobe <span class="n" style="font-size:13px">&mdash; mod <code>wardrobe</code></span></h2>
+
+<figure class="r"><a href="img/page_wardrobe.jpg"><img src="img/page_wardrobe.jpg" alt="Wardrobe page"></a>
+<figcaption>The Wardrobe page with its live preview.</figcaption></figure>
+
+<p>Recolour Recette's hair, eyes, skin, shirt, top, tie, apron, skirt, bobbles and boots: presets (<i>Midnight</i>,
+<i>Sakura</i>, <i>Forest</i>&hellip;) or your own colour per region. The recolour keeps the artwork's shading and is
+applied to your own game files as they load, so she changes <b>everywhere</b> she appears: sprites, portraits, menus.
+Nothing is written to the game folder, and no game art is shipped (the mod ships rules, not pixels).</p>
+<div class="clear"></div>
+<figure class="w"><a href="img/wardrobe_presets.jpg"><img src="img/wardrobe_presets.jpg" alt="Presets"></a>
+<figcaption>Original, Midnight, Sakura and Forest in the shop.</figcaption></figure>
+
+<!-- ============================================================ -->
+<h2 id="unlock"><span class="n">6.</span> Unlock Menu <span class="n" style="font-size:13px">&mdash; mod <code>unlock-menu</code></span></h2>
+
+<figure class="l" style="width:40%"><a href="img/title_menu.jpg"><img src="img/title_menu.jpg" alt="Title menu"></a>
+<figcaption>All 8 entries from the start.</figcaption></figure>
+<p>The full title menu whatever your saves hold: New Game+, Survival, Extras&hellip; New Game+ and Survival can start
+from any slot (an empty slot = a fresh start). Writes nothing to <code>save.dat</code>.</p>
+<div class="clear"></div>
+
+<!-- ============================================================ -->
+<h2 id="rebalance"><span class="n">7.</span> Rebalance + QoL <span class="n" style="font-size:13px">&mdash; mod <code>rebalance</code> 0.3.0</span></h2>
+
+<p>Explains the rules the game hides, removes friction that isn't a real decision, and offers balance options that are
+<b>off</b> unless you pick them. Built from what players asked for (r/Recettear, Steam reviews, the GOG forum, the
+English and Japanese wikis, a 1000-post 5ch thread). Every change is its own row on an Options page, with three
+presets:</p>
+<ul class="tight">
+  <li><b>Classic+</b> &mdash; information and bug fixes only; the simulation is the game's.</li>
+  <li><b>Rebalanced</b> (default) &mdash; Classic+ and the friction fixes (combo, late orders, gear, scene skip&hellip;).</li>
+  <li><b>Off</b> &mdash; nothing. Balance options (debt size, insurance, drops&hellip;) are off in every preset until you
+    turn them on.</li>
+</ul>
+<p class="note">This mod is the least tested part of the project and the one where opinions matter most.
+<a href="#feedback">Which rows would you turn on? Which should never be a default?</a>
+The design draft with every row and its reasoning:
+<a href="https://github.com/Francesco149/recettear-mods/blob/master/docs/mods/rebalance.md">docs/mods/rebalance.md</a>.</p>
+
+<figure class="w" style="max-width:640px;margin-left:auto;margin-right:auto"><a href="img/rb_page.jpg"><img src="img/rb_page.jpg" alt="Rebalance + QoL page"></a>
+<figcaption>Options &rarr; Rebalance + QoL: a Preset row and one row per change, each with a one-line explanation.</figcaption></figure>
+
+<h3 id="rb-shop">At the counter</h3>
+
+<figure class="r"><a href="img/rb_deal.jpg"><img src="img/rb_deal.jpg" alt="Deal result line"></a>
+<figcaption>&ldquo;Deal&rdquo;: Reputation +1, EXP +12, Combo x1 &mdash; what the game computed for this offer.</figcaption></figure>
+
+<h4>Deal Result Line</h4>
+<p>After each offer, a headline where the price dial was &mdash; <i>Just price!</i>, <i>Near pin!</i>, <i>Deal</i>,
+<i>They haggle</i>, <i>No deal</i>, <i>More than they can pay</i> &mdash; over what it did: <i>Reputation +2</i>,
+<i>EXP +17</i>, <i>Combo x3</i>, <i>Combo x3 lost</i>, <i>Out of patience</i>. Nothing is shown before you make the
+offer.</p>
+<p>The game's own numbers, measured: a deal gives +5, +2 or +1 reputation by how close your price was to what they had
+in mind; a refusal or a third offer costs 1; the Just Combo counts deals accepted on your <b>first offer</b>, whatever
+the price.</p>
+<div class="clear"></div>
+
+<figure class="l"><a href="img/rb_banner.jpg"><img src="img/rb_banner.jpg" alt="You are selling"></a>
+<figcaption>A request: &ldquo;You are selling&rdquo; above the dial.</figcaption></figure>
+<h4>Buy / Sell Banner</h4>
+<p><i>You are buying</i> or <i>You are selling</i> above the price dial: shelf sales, requests, order pickups and
+customers selling to you. No more pricing a purchase as if it were a sale.</p>
+<h4>Saying No Keeps Combo <small>(Rebalanced)</small></h4>
+<p>Turning a seller away, answering a request with <i>Nothing</i> or not having an order's goods no longer ends the
+Just Combo. Haggling back, an overpriced offer and the wrong item still do.</p>
+<div class="clear"></div>
+
+<figure class="r"><a href="img/rb_overbudget.jpg"><img src="img/rb_overbudget.jpg" alt="More than they can pay"></a>
+<figcaption>Charme wants the Shell Chestpiece; 2,800 is more than she has.</figcaption></figure>
+<h4>Over-Budget Hint</h4>
+<p>On requests and order pickups the dial says <i>More than they can pay</i> while your price is over that customer's
+wallet &mdash; by default only after they've once walked off over a price (&ldquo;I, uh, forgot my purse&rdquo;); or
+always, or never. It never shows the price they would accept.</p>
+<h4>No Downgrades <small>(Rebalanced)</small></h4>
+<p>Adventurers pass over shelf gear that is not better than what they wear (by total ATK + DEF + MAG + MDEF, +N
+included), and keep their own piece if they pay for a worse one anyway. The stock game swaps a sword for one with +1 ATK
+and 7 less DEF.</p>
+<div class="clear"></div>
+
+<figure class="l"><a href="img/rb_tip.jpg"><img src="img/rb_tip.jpg" alt="Tear's tip card"></a>
+<figcaption>A Near pin, and Tear's first-time tip on what it earns.</figcaption></figure>
+<h4>Honest Tutorial</h4>
+<p>Tear's selling lesson teaches haggling; the game rewards the opposite. Her lesson (and her Selling Lecture) now says
+what the game actually rewards: a price the customer takes at once is worth the most, in EXP and in trust, and trust
+is what grows their wallet. The first Just price, Near pin, Just Combo and boom of a game each get a short tip on a
+card with Tear's face.</p>
+<div class="clear"></div>
+
+<h4>Stats in the Item Box</h4>
+<figure class="w" style="max-width:600px"><a href="img/rb_stats.jpg"><img src="img/rb_stats.jpg" alt="DEF+15 MDEF+5"></a>
+<figcaption>Gear shows its numbers under the description (here a Knight's Helm fresh from fusion).</figcaption></figure>
+<p>ATK / DEF / MAG / MDEF under the description, the same numbers the game keeps on the Item Details page, the +N
+included.</p>
+
+<h3 id="rb-notebook">The Notebook</h3>
+
+<figure class="r"><a href="img/rb_ledger.jpg"><img src="img/rb_ledger.jpg" alt="Customer ledger"></a>
+<figcaption>Pause &rarr; Notebook &rarr; Customers: reputation, the face, and what they've paid you.</figcaption></figure>
+<p>A new <b>Notebook</b> entry in the pause menu.</p>
+<h4>Customer Ledger</h4>
+<p>One row per customer you've dealt with: reputation level 0&ndash;10 and the points toward the next level. Set it to
+<i>Rep. + Budget</i> to also see what each can pay now and at level 10. The selected customer's <b>face</b> sits beside
+the list, so &ldquo;Woman&rdquo; and &ldquo;Woman&rdquo; are no longer a guess.</p>
+<h4>Deal History</h4>
+<p>The card notes what you've seen them accept: &ldquo;Paid you: up to 132%, last 118% (4 deals)&rdquo;, &ldquo;Sold
+to you: from 55%&rdquo;. Kept with the save, beside it (the save file itself stays vanilla).</p>
+<div class="clear"></div>
+
+<h3 id="rb-town">Town, orders, saves</h3>
+
+<figure class="l"><a href="img/rb_map.jpg"><img src="img/rb_map.jpg" alt="Town map"></a>
+<figcaption>The town map: what this trip really costs (top) and the market news in force (bottom right).</figcaption></figure>
+<h4>Trip Time on the Map</h4>
+<p>At the top of the town map, what the place under the cursor really costs: &ldquo;No extra time: the walk home already
+takes 1 period&rdquo;, &ldquo;A dungeon run from here takes 3 periods. 2 for the run, 1 for the stop you made&rdquo;.
+The stock map's own box gets this wrong after a stop.</p>
+<h4>News on the Map</h4>
+<p>Price news and fads in force with the days they have left (&ldquo;Longswords: price down (last day)&rdquo;), on the
+map and under the Market's menu. The game reads them out once in the morning and never again.</p>
+<div class="clear"></div>
+
+<figure class="r"><a href="img/rb_morning.jpg"><img src="img/rb_morning.jpg" alt="Order reminders"></a>
+<figcaption>Day 19: &ldquo;Order due today: Louie, 2 scarves&rdquo; (the morning card also says &ldquo;Autosaved to File 100&rdquo;) and the tracker in the corner.</figcaption></figure>
+<h4>Order Reminders &amp; Tracker</h4>
+<p>A morning line when an order is due today or tomorrow (several on one day share a line). While you have orders, the
+two soonest stay in the top-right corner of the shop and the map (orange on the day, pink the day before); the full
+list is <i>Notebook &rarr; Orders</i>.</p>
+<h4>Late Order Pickups <small>(Rebalanced)</small></h4>
+<p>Missed an order? The customer comes back at your next opening and picks it up late, with the game's own late line
+and no reputation for it. Stock: that visit only scolds you and the order is gone.</p>
+<h4>Autosave <small>(Rebalanced)</small> &amp; Save Protection</h4>
+<p>Each morning the game is saved to File 100 (only if it is empty or an earlier autosave). The save screen starts on
+this game's file or an empty one, and asks before writing over another game (&ldquo;File 006 holds another game (Day
+2). Overwrite it?&rdquo;, cursor on No) &mdash; no more New Game+ over your main save.</p>
+<div class="clear"></div>
+
+<h3 id="rb-dungeon">Dungeons</h3>
+
+<figure class="l"><a href="img/rb_drops.jpg"><img src="img/rb_drops.jpg" alt="Drop labels"></a>
+<figcaption>Drop labels: <i>New!</i> over a Bat Wing+2 not yet in the book; Recette (left of Louie) faded out of the way.</figcaption></figure>
+<h4>Drop Labels</h4>
+<p>Item names over drops near the adventurer, the one Button 1 would pick up in yellow, <i>New!</i> on items not in
+your encyclopedia yet.</p>
+<h4>Recette and Tear <small>(Rebalanced: Faded)</small></h4>
+<p>They fade while their sprite is over the adventurer or an enemy, or stay hidden. Display only.</p>
+<div class="clear"></div>
+
+<figure class="r"><a href="img/rb_boss.jpg"><img src="img/rb_boss.jpg" alt="Boss health bar"></a>
+<figcaption>Boss Health Bar: level and HP for the whole fight.</figcaption></figure>
+<h4>Boss Health Bar</h4>
+<p>On boss floors a long bar with each boss's level and HP, kept up the whole fight. The game's own plate shows only the
+last enemy you hit, for three seconds.</p>
+<h4>Fusion Uses</h4>
+<p>The guild's fusion box says which copies it will take (&ldquo;Uses Slime Liver+2, Warrior's Helm&hellip;&rdquo;).
+The game takes your best +N copies first; <i>Plain Copies</i> keeps them and takes the lowest instead. The result's
+name stays the game's surprise.</p>
+<div class="clear"></div>
+
+<figure class="w" style="max-width:640px;margin-left:auto;margin-right:auto"><a href="img/rb_fusion.jpg"><img src="img/rb_fusion.jpg" alt="Fusion box"></a>
+<figcaption>The Merchants' Guild fusion: the confirmation names the copies it will use.</figcaption></figure>
+
+<h3 id="rb-rules">Rules &amp; options (off unless you pick them)</h3>
+<dl>
+  <dt><b>Skip Seen Scenes</b> (Rebalanced)</dt><dd>From the second loop, scenes you've watched fast-forward by themselves,
+    with the game's own fast-forward. Hold Button 4 to watch one.</dd>
+  <dt><b>Discard at Home</b> (Rebalanced)</dt><dd>The pause menu's Items page offers Throw Away in the shop too.</dd>
+  <dt><b>Window Table Fix</b></dt><dd>After the second expansion the window table's fourth place can't be reached (a game
+    bug); the table moves one step left and holds 4 again.</dd>
+  <dt><b>Debt Size</b></dt><dd>For new games: every payment at 75 %, 100 % or 150 %. A game keeps the size it started with.</dd>
+  <dt><b>Tear's Extension</b></dt><dd>Once a loop, a payment short by up to 25 % is carried to next week with 25 % on top
+    (not the last one).</dd>
+  <dt><b>Short Expeditions</b></dt><dd>A dungeon run costs 1 period of the day instead of 2.</dd>
+  <dt><b>Completion Odds</b></dt><dd>Enemy and chest items you've never found come &times;2 or &times;3 as often. Items
+    you have keep their odds.</dd>
+  <dt><b>Bosses Drop More</b></dt><dd>Every boss also drops one of its own items.</dd>
+  <dt><b>Dungeon Insurance</b></dt><dd>A fee on the way in (500&ndash;25,000 pix by dungeon); after a defeat your three most
+    valuable other bag items come home too.</dd>
+  <dt><b>Quick Heal</b></dt><dd>In a dungeon, Button 4 eats the food that best fits the HP you're missing.</dd>
+</dl>
+
+<h3 id="rb-table">Every row and its default</h3>
+<table>
+<tr><th>row</th><th>what</th><th>Rebalanced</th><th>Classic+</th><th>changes the sim?</th></tr>
+<tr><td>Customer Ledger</td><td>reputation (+ budgets) per customer, with faces</td><td class="on">Reputation</td><td class="on">Reputation</td><td>no</td></tr>
+<tr><td>Deal History</td><td>prices each customer accepted</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Deal Result Line</td><td>reputation / EXP / combo after each offer</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Buy / Sell Banner</td><td>who is paying</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Over-Budget Hint</td><td>price over their wallet (requests, pickups)</td><td class="on">After a Miss</td><td class="on">After a Miss</td><td>no</td></tr>
+<tr><td>Honest Tutorial</td><td>truthful lesson + first-time tips</td><td class="on">on</td><td class="on">on</td><td>no (text)</td></tr>
+<tr><td>Stats in the Item Box</td><td>ATK / DEF / MAG / MDEF</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Trip Time on the Map</td><td>real cost of a stop / run</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>News on the Map</td><td>price news + fads in force</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Order Reminders</td><td>morning line</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Order Tracker</td><td>corner list + Orders page</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Save Protection</td><td>safe save cursor, overwrite warning</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Fusion Uses</td><td>names the copies; Plain keeps your best</td><td class="on">Best Copies</td><td class="on">Best Copies</td><td>Plain only</td></tr>
+<tr><td>Window Table Fix</td><td>4th place reachable after expansion 2</td><td class="on">on</td><td class="on">on</td><td>yes (bug fix)</td></tr>
+<tr><td>Drop Labels</td><td>names over drops, New!</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Boss Health Bar</td><td>HP for the whole fight</td><td class="on">on</td><td class="on">on</td><td>no</td></tr>
+<tr><td>Recette and Tear</td><td>fade / hide in dungeons</td><td class="on">Faded</td><td class="off">Shown</td><td>no</td></tr>
+<tr><td>Saying No Keeps Combo</td><td>refusals don't end the combo</td><td class="on">on</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Late Order Pickups</td><td>missed orders picked up late</td><td class="on">on</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>No Downgrades</td><td>adventurers skip worse gear</td><td class="on">on</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Discard at Home</td><td>Throw Away in the shop</td><td class="on">on</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Autosave</td><td>File 100 each morning</td><td class="on">on</td><td class="off">off</td><td>no</td></tr>
+<tr><td>Skip Seen Scenes</td><td>loop 2+, hold Button 4 to watch</td><td class="on">on</td><td class="off">off</td><td>no</td></tr>
+<tr><td>Debt Size</td><td>75 / 100 / 150 % (new games)</td><td class="opt">Standard</td><td class="opt">Standard</td><td>if changed</td></tr>
+<tr><td>Tear's Extension</td><td>one carried payment a loop</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Short Expeditions</td><td>a run = 1 period</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Completion Odds</td><td>unfound items &times;2 / &times;3</td><td class="off">Normal</td><td class="off">Normal</td><td>yes</td></tr>
+<tr><td>Bosses Drop More</td><td>+1 boss item</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Dungeon Insurance</td><td>fee in, 3 items saved on defeat</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+<tr><td>Quick Heal</td><td>Button 4 eats the best food</td><td class="off">off</td><td class="off">off</td><td>yes</td></tr>
+</table>
+<p><b>What stays as it is:</b> free pricing and reading each customer; the loop and the cardboard box; booms and
+crashes; each adventurer's moveset; fusion surprises; Survival; the script and voices. Nothing shows you the accepted
+price before you make an offer. Not built yet: boss retry.</p>
+
+<!-- ============================================================ -->
+<h2 id="deck"><span class="n">8.</span> Steam Deck</h2>
+
+<figure class="r"><a href="img/deck_launcher.jpg"><img src="img/deck_launcher.jpg" alt="Recettear Mods screen on the Deck"></a>
+<figcaption>Game Mode: the Configuration Tool now opens the mods screen.</figcaption></figure>
+<p>Recettear runs under Proton, and the loader goes with it (a Wine DLL override, no launch options):</p>
+<ul class="tight">
+  <li><b>16:10 widescreen</b> at the panel's 1280&times;800, 1:1 pixels (stock: 1024&times;768 stretched, soft).</li>
+  <li><b>Full speed at 40/45/50 Hz</b> or under Steam's frame limiter. Stock runs at the refresh: &#8532; speed at
+    40 Hz, half speed under a 30 fps limit.</li>
+  <li><b>The music loops again.</b> On Proton 11 the stock game plays a silent pass after each pass of a track and
+    resumes tracks mid-way; the loader fixes the loop.</li>
+  <li><b>Controller-friendly screen</b> in Game Mode: Play with mods / Play stock / Mods on&ndash;off / Settings / Game
+    settings (the old tool's options) / Update mods. D-pad + A/B, or touch.</li>
+  <li><b>Recommended buttons</b>: &#9776; pauses (stock puts Pause on LB), LB RB View L3 R3 = Skills 1&ndash;5; the right
+    stick drives the Free and First Person cameras.</li>
+  <li><b>Battery</b>: 60 ticks/s held at a 3 W TDP in the shop and in a dungeon.</li>
+</ul>
+<div class="clear"></div>
+<div class="pair">
+<figure><a href="img/deck_shop.jpg"><img src="img/deck_shop.jpg" alt="The shop on the Deck"></a>
+<figcaption>The shop at 1280&times;800, 16:10, every mod on.</figcaption></figure>
+<figure><a href="img/deck_fp.jpg"><img src="img/deck_fp.jpg" alt="First person on the Deck"></a>
+<figcaption>First Person on the right stick.</figcaption></figure>
+</div>
+<p style="font-size:12px;color:#7a6040">Deck pictures are frames of a phone recording of a real Steam Deck (LCD, SteamOS 3.9.5).</p>
+<p>Measurements and the details: <a href="https://github.com/Francesco149/recettear-mod-loader/blob/master/docs/STEAMDECK.md">docs/STEAMDECK.md</a>.</p>
+
+<!-- ============================================================ -->
+<h2 id="modding"><span class="n">9.</span> The loader &amp; writing mods</h2>
+
+<figure class="r"><a href="img/overlay.jpg"><img src="img/overlay.jpg" alt="Developer overlay"></a>
+<figcaption>F10: the developer overlay and a mod's dashboard window, live shop / customer state.</figcaption></figure>
+<p>A stability-first native mod loader: a drop-in <code>d3d8.dll</code> beside the game exe (the exe is never
+modified), hosting <b>LuaJIT</b> mods and native DLL mods.</p>
+<ul class="tight">
+  <li>chained <b>hook registry</b> and a main-thread executor;</li>
+  <li><b>graphics layer</b>: D3D8 &rarr; D3D9Ex, any resolution, borderless, VSYNC, render scale, widescreen,
+    frame interpolation;</li>
+  <li><b>asset layer</b>: replace / recolour textures by game path, on load;</li>
+  <li><b>world bindings</b>: items, inventory, shop, customers and haggling, orders, calendar, dungeon, actors,
+    guild, encyclopedia, news, saves;</li>
+  <li><b>native UI kit</b>: mod pages that look like the game's own menus, config pages generated from
+    <code>mod.toml</code>, per-save mod data kept beside the save;</li>
+  <li><b>input</b>: injected pad input, XInput sticks and triggers;</li>
+  <li>an ImGui <b>developer overlay</b> (F10) for mod windows.</li>
+</ul>
+<p>North star: a bad mod can't crash the game, two mods can't clobber each other, and a cosmetic mod can't change the
+game &mdash; proven by lockstep replays of recorded play against the real exe.
+Start here: <a href="https://github.com/Francesco149/recettear-mod-loader/blob/master/docs/MOD-FORMAT.md">MOD-FORMAT.md</a>,
+<a href="https://github.com/Francesco149/recettear-mod-loader/tree/master/examples">examples/</a>, and the six mods in
+<a href="https://github.com/Francesco149/recettear-mods/tree/master/mods">recettear-mods</a> (each a small folder of Lua).</p>
+<div class="clear"></div>
+
+<!-- ============================================================ -->
+<h2 id="faq"><span class="n">10.</span> FAQ &amp; known issues</h2>
+<dl>
+  <dt><b>Will it touch my saves?</b></dt>
+  <dd>No. <code>save.dat</code> stays an ordinary Recettear save that the unmodded game loads; mod data (ledger history,
+    tips seen) lives in <code>rml_saves\</code> beside it.</dd>
+  <dt><b>Which version of the game?</b></dt>
+  <dd>Steam, English, 1.108. Other editions are not supported yet.</dd>
+  <dt><b>Something broke.</b></dt>
+  <dd>Windows: untick the mod in the launcher, or <i>Uninstall proxy</i>. Deck: <i>Play stock</i>, or hold L1 at start.
+    Then please <a href="#feedback">open an issue</a> with <code>rml.log</code> from the game folder.</dd>
+  <dt><b>Known issues</b></dt>
+  <dd><ul class="tight">
+    <li>Widescreen shows black patches at the far edges of some shop views (the diorama ends beyond the 4:3 view).</li>
+    <li>Changing Aspect Ratio inside the pause menu leaves the pause background black until the menu closes.</li>
+    <li>Rebalance + QoL: long-run effects (loops, late game, Survival) are untested.</li>
+    <li>HD textures are planned, not built.</li>
+  </ul></dd>
+</dl>
+
+<!-- ============================================================ -->
+<h2 id="feedback"><span class="n">11.</span> Feedback</h2>
+<p>These mods have not been through a full playthrough. If you play with them, you are the test &mdash; and the most
+useful thing you can do is tell us how it went:</p>
+<ul class="tight">
+  <li>bugs and crashes (attach <code>rml.log</code>): <a href="https://github.com/Francesco149/recettear-mod-loader/issues">loader issues</a>;</li>
+  <li>a mod's behaviour, rebalance opinions (&ldquo;rebalance&rdquo; in the title):
+    <a href="https://github.com/Francesco149/recettear-mods/issues">mods issues</a>;</li>
+  <li>numbers: is 75 % debt the right &ldquo;Relaxed&rdquo;? Which rows should never be a default? What annoyed you that
+    isn't listed? (<a href="https://github.com/Francesco149/recettear-mods/blob/master/docs/mods/rebalance.md#7-questions-for-you">open questions</a>)</li>
+</ul>
+
+<div id="foot">
+  <p class="seal">&ldquo;Capitalism, ho!&rdquo;</p>
+  <p>A fan project, not affiliated with EasyGameStation or Carpe Fulgur. You need your own copy of the game; no game
+  files are distributed &mdash; mods that need game-derived data generate it on your machine from your copy. Screenshots
+  and video are of the game running under the loader.<br>
+  Loader &amp; mods: MIT. Bundled: MinHook (BSD-2), d3d8to9 (BSD-2), Dear ImGui (MIT), LuaJIT (MIT), DejaVu Sans,
+  Comic Relief (OFL 1.1).<br>
+  Hand-written HTML, no scripts, no trackers. Last updated 2026-12-06.</p>
+</div>
+
+</div><!-- main -->
+</div><!-- wrap -->
+</body>
+</html>

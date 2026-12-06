@@ -3,6 +3,12 @@
 Mods for *Recettear: An Item Shop's Tale* (Steam): widescreen, high refresh rate, display settings in the game's own
 Options menu, a free camera, first person, a wardrobe for Recette — and the loader + mod API they are built on.
 
+**Website:** [francesco149.github.io/recettear-mod-loader](https://francesco149.github.io/recettear-mod-loader/) — quick
+install, the showcase video, every feature with pictures.
+
+> **Early days.** Everything here is tested in scripted runs of the real game and short play sessions, not yet through
+> a full playthrough. Reports and opinions are welcome: [issues](https://github.com/Francesco149/recettear-mod-loader/issues).
+
 https://github.com/user-attachments/assets/5d1c3e6e-edb2-4ef7-877e-cc173274b356
 
 ![The shop at 1920×1080 widescreen and 144 Hz, Recette recoloured by the wardrobe mod, the developer overlay and a mod's dashboard window open](docs/img/overlay-wardrobe-144hz.jpg)
