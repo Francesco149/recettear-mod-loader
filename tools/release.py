@@ -86,7 +86,8 @@ def main():
            "MinHook.txt": os.path.join(ROOT, "core", "minhook", "LICENSE.txt"),
            "d3d8to9.md": os.path.join(ROOT, "core", "d3d8to9", "LICENSE.md"),
            "DearImGui.txt": os.path.join(nix_path("IMGUI_DIR"), "LICENSE.txt"),
-           "LuaJIT.txt": os.path.join(nix_path("LUAJIT_SRC"), "COPYRIGHT")}
+           "LuaJIT.txt": os.path.join(nix_path("LUAJIT_SRC"), "COPYRIGHT"),
+           "ComicRelief-OFL.txt": os.path.join(ROOT, "core", "fonts", "ComicRelief-OFL.txt")}
     for dst, src in lic.items():
         shutil.copy(src, os.path.join(out, "LICENSES", dst)); os.chmod(os.path.join(out, "LICENSES", dst), 0o644)
     shutil.copy(os.path.join(ROOT, "launcher", "gui", "assets", "DejaVu-LICENSE.txt"), os.path.join(out, "LICENSES", "DejaVuSans.txt"))

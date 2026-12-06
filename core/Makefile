@@ -83,7 +83,7 @@ $(OBJ)/%.o: %.c loader_internal.h $(LJ_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ)/embed.o: embed.S $(LUASRC) ../profiles/en-1.108/hud.txt
+$(OBJ)/embed.o: embed.S $(LUASRC) ../profiles/en-1.108/hud.txt fonts/ComicRelief.ttf fonts/ComicRelief-Bold.ttf
 	@mkdir -p $(OBJ)
 	$(CC) -c embed.S -o $@
 

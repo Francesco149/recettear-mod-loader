@@ -112,5 +112,6 @@ generated on the user's machine from their own copy.
 ## License
 
 MIT ([LICENSE](LICENSE)). Bundled third parties: MinHook (BSD-2), d3d8to9 (BSD-2), Dear ImGui (MIT), LuaJIT (MIT),
-DejaVu Sans (its own free licence, `launcher/gui/assets/DejaVu-LICENSE.txt`). No game files are in this repo; the
+DejaVu Sans (its own free licence, `launcher/gui/assets/DejaVu-LICENSE.txt`), Comic Relief (OFL 1.1, `core/fonts/`: the
+Comic Sans stand-in for painted labels under Wine / Proton). No game files are in this repo; the
 screenshot is of the game running under the loader.

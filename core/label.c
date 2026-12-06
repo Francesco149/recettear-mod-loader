@@ -1,7 +1,7 @@
 // core/label.c — painted text labels (API 1.12): a string rendered once into a texture in the style of the game's
 // own menu art (heavy face, vertical two-colour gradient, dark edge, drop shadow).  Retail's glyph text is one thin
 // weight in one colour; its menu labels are painted art (bmp/pause.tga), so a mod's entry beside them needs this.
-// GDI draws the coverage at 3× (grey antialias), we downsample, dilate for the edge and compose.  The texture is
+// Comic Sans MS missing (Wine / Proton) → the embedded Comic Relief.  GDI draws the coverage at 3× (grey antialias), we downsample, dilate for the edge and compose.  The texture is
 // MANAGED (survives retail's device Reset) and is never freed (labels are few and cached by the caller).
 #include "label.h"
 #include "loader_internal.h"
@@ -13,6 +13,44 @@
 #include <math.h>
 
 #define SS 3
+
+// Face fallback: Wine / Proton (the Steam Deck) ship no Comic Sans MS, and GDI then silently picks an unrelated face.
+// The loader embeds Comic Relief (OFL 1.1, metric-compatible: same advance widths, so layouts made on Windows hold)
+// and registers it process-private on first need.  Windows with Comic Sans keeps it.
+extern const char rml_font_comicrelief[], rml_font_comicrelief_end[], rml_font_comicrelief_bold[], rml_font_comicrelief_bold_end[];
+static int g_relief = 0;   // 0 = not tried, 1 = registered, -1 = failed
+
+static int relief_ready(void) {
+    if (g_relief) return g_relief > 0;
+    DWORD n1 = 0, n2 = 0;
+    HANDLE a = AddFontMemResourceEx((void *)rml_font_comicrelief, (DWORD)(rml_font_comicrelief_end - rml_font_comicrelief), NULL, &n1);
+    HANDLE b = AddFontMemResourceEx((void *)rml_font_comicrelief_bold, (DWORD)(rml_font_comicrelief_bold_end - rml_font_comicrelief_bold), NULL, &n2);
+    g_relief = (a && b) ? 1 : -1;
+    ml_log("[label] no Comic Sans MS on this system: embedded Comic Relief %s (%lu + %lu face(s))",
+           g_relief > 0 ? "registered" : "FAILED to register", (unsigned long)n1, (unsigned long)n2);
+    return g_relief > 0;
+}
+
+// Create the label font; a missing Comic Sans MS becomes Comic Relief.
+static HFONT label_font(HDC dc, const label_style *st, int height) {
+    const char *face = st->face[0] ? st->face : "Arial Black";
+    int weight = st->weight > 0 ? st->weight : FW_HEAVY;
+#define MKFONT(f) CreateFontA(height, 0, 0, 0, weight, st->italic, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, \
+                              ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, f)
+    HFONT font = MKFONT(face);
+    if (font && _stricmp(face, "Comic Sans MS") == 0) {
+        char got[LF_FACESIZE] = "";
+        HGDIOBJ o = SelectObject(dc, font);
+        GetTextFaceA(dc, sizeof got, got);
+        SelectObject(dc, o);
+        if (_stricmp(got, face) != 0 && relief_ready()) {
+            HFONT alt = MKFONT("Comic Relief");
+            if (alt) { DeleteObject(font); font = alt; }
+        }
+    }
+#undef MKFONT
+    return font;
+}
 static float cov_at(const float *c, int w, int h, int x, int y) { return (x < 0 || y < 0 || x >= w || y >= h) ? 0.f : c[y * w + x]; }
 
 int label_make(void *dev8, const label_style *st, const char *text, int out[4]) {
@@ -23,9 +61,7 @@ int label_make(void *dev8, const label_style *st, const char *text, int out[4]) 
     int sh = st->shadow < 0 ? 0 : st->shadow > 6 ? 6 : st->shadow;
     HDC dc = CreateCompatibleDC(NULL);
     if (!dc) return 0;
-    HFONT font = CreateFontA(-px * SS, 0, 0, 0, st->weight > 0 ? st->weight : FW_HEAVY, st->italic, 0, 0, DEFAULT_CHARSET,
-                             OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
-                             st->face[0] ? st->face : "Arial Black");
+    HFONT font = label_font(dc, st, -px * SS);
     HGDIOBJ old_font = SelectObject(dc, font);
     SIZE sz = { 0, 0 };
     GetTextExtentPoint32A(dc, text, (int)strlen(text), &sz);
