@@ -10,6 +10,7 @@
 
 #include <windows.h>
 #include <string.h>
+#include <math.h>
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -112,7 +113,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return CallWindowProcA(g_orig, h, m, w, l);
 }
 
+static unsigned g_tick;   // input ticks seen (the gamepad poll caches per tick)
+
 void input_frame_begin(void) {
+    g_tick++;
     memcpy(g_pressed, g_acc, sizeof g_pressed); memset(g_acc, 0, sizeof g_acc);
     g_dx = g_acc_dx; g_dy = g_acc_dy; g_wheel = g_acc_wheel; g_acc_dx = g_acc_dy = g_acc_wheel = 0;
     if (g_captured && GetForegroundWindow() == g_hwnd) clip_to_client(1);
@@ -201,6 +205,77 @@ static int l_mask(lua_State *L)    { lua_pushinteger(L, g_final); return 1; }
 static int l_consume(lua_State *L) { input_consume((uint16_t)luaL_checkinteger(L, 1)); return 0; }
 static int l_inject(lua_State *L)  { input_inject((uint16_t)luaL_checkinteger(L, 1)); return 0; }
 
+
+// ── XInput pad (API 1.18): mod.input.gamepad() — retail reads pads through DirectInput (left stick + POV + 16 buttons,
+// no right stick, no triggers); a camera mod wants the rest.  XInput sees Steam Input's virtual pad (the Deck's
+// controls under Proton) and Xbox pads on Windows.  Polled lazily: only on a tick where a mod asks, once per tick.
+// Native XInputGetState on an empty slot is slow (ms): with no pad, slots are rescanned every 2 s, else only the
+// connected one.  Deadzones: XInput's own (stick radial 7849 / 8689, trigger 30), rescaled to 0..1.
+typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } xpad_t;
+typedef struct { DWORD packet; xpad_t pad; } xstate_t;
+typedef DWORD (WINAPI *PFN_XGetState)(DWORD, xstate_t *);
+static PFN_XGetState g_xget;
+static int      g_xtried, g_xslot = -1, g_xok;
+static unsigned g_xtick = ~0u;
+static DWORD    g_xscan;
+static xpad_t   g_xpad;
+static WORD     g_xprev, g_xpressed;
+
+static void xinput_poll(void) {
+    if (g_xtick == g_tick) return;
+    g_xtick = g_tick;
+    if (!g_xtried) {
+        g_xtried = 1;
+        static const char *dlls[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+        for (unsigned d = 0; d < sizeof dlls / sizeof *dlls && !g_xget; d++) {
+            HMODULE x = LoadLibraryA(dlls[d]);
+            if (x) g_xget = (PFN_XGetState)(void *)GetProcAddress(x, "XInputGetState");
+            if (g_xget) ml_log("[input] gamepad: XInput via %s", dlls[d]);
+        }
+        if (!g_xget) ml_log("[input] gamepad: no XInput DLL");
+    }
+    g_xok = 0;
+    if (!g_xget) return;
+    xstate_t st;
+    if (g_xslot >= 0 && g_xget((DWORD)g_xslot, &st) == 0) g_xok = 1;
+    else {
+        if (g_xslot >= 0) { ml_log("[input] gamepad: pad %d gone", g_xslot); g_xslot = -1; g_xscan = GetTickCount(); }
+        else if (g_xscan && GetTickCount() - g_xscan < 2000) return;
+        g_xscan = GetTickCount();
+        for (int i = 0; i < 4 && !g_xok; i++)
+            if (g_xget((DWORD)i, &st) == 0) { g_xslot = i; g_xok = 1; ml_log("[input] gamepad: pad %d", i); }
+        if (!g_xok) return;
+    }
+    // DirectInput (FOREGROUND) feeds retail only while the game has the focus: the pad does the same unless keepactive
+    if (!g_keepactive && GetForegroundWindow() != g_hwnd) memset(&st.pad, 0, sizeof st.pad);
+    g_xpad = st.pad;
+    g_xpressed = (WORD)(st.pad.buttons & ~g_xprev);
+    g_xprev = st.pad.buttons;
+}
+static void stick(lua_State *L, int x, int y, int dz, const char *nx, const char *ny) {
+    double fx = x / 32767.0, fy = y / 32767.0, m = sqrt(fx * fx + fy * fy), d = dz / 32767.0;
+    if (m <= d) fx = fy = 0;
+    else { double k = (m > 1 ? 1 : m) - d; k /= (1 - d) * m; fx *= k; fy *= k; }
+    lua_pushnumber(L, fx); lua_setfield(L, -2, nx);
+    lua_pushnumber(L, fy); lua_setfield(L, -2, ny);
+}
+static double trig(int v) { return v <= 30 ? 0 : (v - 30) / 225.0; }
+// mod.input.gamepad() -> nil (no XInput pad) | {lx, ly, rx, ry (-1..1, up = +), lt, rt (0..1), buttons, pressed
+// (went down this tick; bits = mod.input.XPAD), slot}
+static int l_gamepad(lua_State *L) {
+    xinput_poll();
+    if (!g_xok) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 9);
+    stick(L, g_xpad.lx, g_xpad.ly, 7849, "lx", "ly");
+    stick(L, g_xpad.rx, g_xpad.ry, 8689, "rx", "ry");
+    lua_pushnumber(L, trig(g_xpad.lt)); lua_setfield(L, -2, "lt");
+    lua_pushnumber(L, trig(g_xpad.rt)); lua_setfield(L, -2, "rt");
+    lua_pushinteger(L, g_xpad.buttons); lua_setfield(L, -2, "buttons");
+    lua_pushinteger(L, g_xpressed); lua_setfield(L, -2, "pressed");
+    lua_pushinteger(L, g_xslot); lua_setfield(L, -2, "slot");
+    return 1;
+}
+
 static int g_ref = LUA_NOREF;
 void input_install_lua(lua_State *L) {
     lua_newtable(L);
@@ -214,6 +289,14 @@ void input_install_lua(lua_State *L) {
     lua_pushcfunction(L, l_consume); lua_setfield(L, -2, "consume");
     lua_pushcfunction(L, l_inject);  lua_setfield(L, -2, "inject");
     lua_pushcfunction(L, l_block);   lua_setfield(L, -2, "block");
+    lua_pushcfunction(L, l_gamepad); lua_setfield(L, -2, "gamepad");
+    static const struct { const char *n; int v; } XPAD[] = {
+        { "UP", 0x1 }, { "DOWN", 0x2 }, { "LEFT", 0x4 }, { "RIGHT", 0x8 }, { "START", 0x10 }, { "BACK", 0x20 },
+        { "LS", 0x40 }, { "RS", 0x80 }, { "LB", 0x100 }, { "RB", 0x200 }, { "A", 0x1000 }, { "B", 0x2000 },
+        { "X", 0x4000 }, { "Y", 0x8000 } };
+    lua_newtable(L);
+    for (unsigned i = 0; i < sizeof XPAD / sizeof XPAD[0]; i++) { lua_pushinteger(L, XPAD[i].v); lua_setfield(L, -2, XPAD[i].n); }
+    lua_setfield(L, -2, "XPAD");
     static const struct { const char *n; int v; } PAD[] = {
         { "R", 0x1 }, { "L", 0x2 }, { "U", 0x4 }, { "D", 0x8 }, { "A", 0x10 }, { "B", 0x20 }, { "C", 0x40 },
         { "X", 0x80 }, { "Y", 0x100 }, { "S1", 0x200 }, { "S2", 0x400 }, { "S3", 0x800 }, { "S4", 0x1000 }, { "S5", 0x2000 } };

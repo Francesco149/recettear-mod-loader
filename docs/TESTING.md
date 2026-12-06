@@ -27,6 +27,14 @@ Never ask the owner to reconstruct state: one command (`rml up … --save SHA`) 
 - Lockstep fidelity: `market-buy-display` under the loader matches rhost's RNG trajectory (openrecet
   `docs/findings/in-process-retail-host.md` §13).
 
+- `tools/rml up R … --ini option.pad18=51 [pad=recommended]` — recet.ini keys for the run (`pad=recommended` = the
+  launcher's recommended pad layout).
+- Pads: `tools/pad/xpad.py serve /tmp/xpad.fifo` (start it BEFORE `up`: retail enumerates joysticks once), then
+  `echo 'hold START' > /tmp/xpad.fifo`, `axis RX 32767`, `press R3 200`, `quit`.  Wine sees it as XInput pad 0 and a
+  DirectInput pad (A B X Y LB RB View Menu L3 R3 = buttons 0..9).  Retail's own pad reads need a live poll: `--record`
+  (a `--movie` replay owns the mask); XInput (`mod.input.gamepad()`) works in either.  A `--save @fresh` run without
+  lockstep parks at frame 0 under Xvfb (inactive window).
+
 ## Commands (S3)
 
 - `tools/rml up R --cfg width=1920 height=1080 scale=2 [display=windowed|borderless|exclusive] [backend=d3d8]` — graphics

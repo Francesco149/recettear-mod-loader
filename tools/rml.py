@@ -48,6 +48,43 @@ ASSETS = ["bgm", "bin", "bmpdata.bin", "ef", "lnkdatas.bin", "xfile", "xfile2", 
 LOG = "rml.log"
 
 
+
+# the launcher's recommended pad layout (launcher/core/src/recetini.rs PAD_RECOMMENDED)
+PAD_RECOMMENDED = dict(zip(["pad1%d" % i for i in range(9)] + ["skill1%d" % i for i in range(5)],
+                           [40, 41, 42, 43, 44, 45, 46, 47, 51, 48, 49, 50, 52, 53]))
+
+
+def set_ini(path, items):
+    """recet.ini edits: section.key=v; keeps every other line (the game's own GetPrivateProfileInt reads it)."""
+    sets = []
+    for it in items:
+        if it == "pad=recommended":
+            sets += [("option", k, str(v)) for k, v in PAD_RECOMMENDED.items()]
+            continue
+        sk, v = it.split("=", 1)
+        sec, k = sk.split(".", 1)
+        sets.append((sec, k, v))
+    lines = open(path, newline="").read().splitlines()
+    for sec, k, v in sets:
+        cur, hit, end = None, None, None
+        for i, l in enumerate(lines):
+            t = l.strip()
+            if t.startswith("["):
+                if cur == sec.lower() and end is None:
+                    end = i
+                cur = t.strip("[]").lower()
+            elif cur == sec.lower() and t.split("=", 1)[0].strip().lower() == k.lower():
+                hit = i
+        if hit is not None:
+            lines[hit] = f"{k}={v}"
+        elif end is not None:
+            lines.insert(end, f"{k}={v}")
+        elif cur == sec.lower():
+            lines.append(f"{k}={v}")
+        else:
+            lines += [f"[{sec}]", f"{k}={v}"]
+    open(path, "w", newline="").write("\r\n".join(lines) + "\r\n")
+
 def die(msg, code=1):
     print(msg, file=sys.stderr)
     sys.exit(code)
@@ -230,6 +267,8 @@ def cmd_up(a):
         if os.path.exists(src):
             os.symlink(os.path.realpath(src), os.path.join(d, f))
     shutil.copy(os.path.join(STAGED, "recet.ini"), d)
+    if getattr(a, "ini", None):
+        set_ini(os.path.join(d, "recet.ini"), a.ini)
     try:
         os.link(exe_src, os.path.join(d, "recettear.exe"))      # hard link: the app dir stays the run dir
     except OSError:
@@ -710,6 +749,8 @@ def main():
     p = sp.add_parser("up"); p.add_argument("run"); p.add_argument("--exe", default="unpacked")
     p.add_argument("--mods"); p.add_argument("--save"); p.add_argument("--cfg", nargs="*")
     p.add_argument("--modcfg", nargs="*", help="rml_mods.cfg <modid>.<key>=v (per-mod saved settings)")
+    p.add_argument("--ini", nargs="*", help="recet.ini <section>.<key>=v (e.g. option.pad18=51; 'pad=recommended' = "
+                   "the launcher's recommended pad layout)")
     p.add_argument("--keep-modcfg", action="store_true", help="keep the run dir's rml_mods.cfg (restart persistence)")
     p.add_argument("--no-proxy", action="store_true", help="vanilla: no d3d8.dll (baseline)")
     p.add_argument("--settle", type=float, default=20, help="--no-proxy: seconds to wait before returning")
