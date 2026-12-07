@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-07, S20 done: custom content — the Fortune Summoners crossover; API 1.20)
+## Where we are (2026-12-07, S21 done: owner's summoners notes, strips via setup download; API 1.22)
 
 - S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
   pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
@@ -63,6 +63,14 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
+
+## S21 (2026-12-07): the owner's summoners notes, strips from a release, Deck save (API 1.22)
+
+- SESSIONS "S21 result". [L] `mod.net` (setup downloads), `img:scale` linear, `adventurers.add` voices; [M] summoners
+  0.2.0 (flip, SE full-figure standees / framed busts, HUD faces from busts, SotES combat voices; setup v3),
+  wide-backgrounds 0.2.0 (strips from the release `wide-backgrounds-strips-7`, not yet published: owner's call,
+  `tools/widebg/release_strips.py --publish`). Deck: unlocked game in File 20 (backup `save.dat.bak-2026-12-07`).
+- Next: S22 guest movesets, S23 a SotES place in town (both RE'd: openrecet probes/mod-loader-s21-*).
 
 ## S9.1 (2026-12-07): aluet seam, HD strips, pixel sprites, default set, loader 0.6.0
 
