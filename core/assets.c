@@ -19,8 +19,11 @@
 #define VA_LOAD_UI  0x47193cu   // void __cdecl (int group, int *slot, const char *path, int w, int h)
 #define VA_D3DX_MEM 0x4cd30eu   // D3DXCreateTextureFromFileInMemoryEx (static d3dx8, stdcall, 15 args)
 #define VA_TEX_FREE 0x4718d2u   // void __cdecl (IDirect3DTexture8 *): release + clear its slot + unregister (table 0x73a97e8)
+#define VA_LOAD_MESH 0x471b24u  // void __cdecl (int *slot, char *path): a mesh's texture (archives only; .tga -> .bmp swap)
 
 typedef void (__cdecl *load_fn)(int, int *, const char *, int, int);
+typedef void (__cdecl *mesh_fn)(int *, char *);
+static mesh_fn g_mesh_orig;
 typedef void (__cdecl *free_fn)(void *);
 typedef HRESULT (WINAPI *d3dx_fn)(void *, const void *, UINT, UINT, UINT, UINT, DWORD, DWORD, DWORD, DWORD, DWORD,
                                   DWORD, void *, void *, void **);
@@ -162,13 +165,56 @@ static uint8_t *transform(const char *path, const void *src, size_t n, size_t *o
     return out;
 }
 
+// ---- replacements (mod.assets.replace, API 1.20): a game picture's bytes swapped for a file's ---------------------
+// Keyed by the normalised game path; the bytes are read once on the main thread and handed to D3DX in place of what
+// retail read (loose file / archives), on whatever thread loads it.  w / h > 0 = the texture size retail asks D3DX
+// for (and writes into the slot) instead of the caller's.
+#define NREPL 96
+typedef struct { char path[88]; uint8_t *bytes; size_t n; int w, h; unsigned hits; } repl_t;
+static repl_t g_repl[NREPL];
+static unsigned g_nrepl;
+// caller holds g_cs
+static repl_t *repl_find(const char *k) {
+    for (unsigned i = 0; i < NREPL; i++) if (g_repl[i].bytes && !strcmp(g_repl[i].path, k)) return &g_repl[i];
+    return NULL;
+}
+// the bytes for path k (a malloc'd copy the caller frees) or NULL; *w / *h the size override (0 = none)
+static uint8_t *repl_take(const char *k, size_t *n, int *w, int *h) {
+    uint8_t *r = NULL;
+    if (!g_nrepl) return NULL;
+    EnterCriticalSection(&g_cs);
+    repl_t *q = repl_find(k);
+    if (q && (r = malloc(q->n)) != NULL) { memcpy(r, q->bytes, q->n); *n = q->n; if (w) *w = q->w; if (h) *h = q->h; q->hits++; }
+    LeaveCriticalSection(&g_cs);
+    return r;
+}
+static int repl_dims(const char *k, int *w, int *h) {
+    int ok = 0;
+    if (!g_nrepl) return 0;
+    EnterCriticalSection(&g_cs);
+    repl_t *q = repl_find(k);
+    if (q && q->w > 0 && q->h > 0) { *w = q->w; *h = q->h; ok = 1; }
+    LeaveCriticalSection(&g_cs);
+    return ok;
+}
+
 static HRESULT WINAPI d3dx_detour(void *dev, const void *src, UINT n, UINT w, UINT h, UINT mips, DWORD usage,
                                   DWORD fmt, DWORD pool, DWORD filter, DWORD mipf, DWORD key, void *info,
                                   void *pal, void **tex) {
     const char *path = g_tls != TLS_OUT_OF_INDEXES ? (const char *)TlsGetValue(g_tls) : NULL;
     if (path && src && n) {
+        size_t rn = 0;
+        int rw = 0, rh = 0;
+        uint8_t *rb = repl_take(path, &rn, &rw, &rh);
+        if (rb) { src = rb; n = (UINT)rn; if (rw > 0 && rh > 0) { w = (UINT)rw; h = (UINT)rh; } }
         size_t nn = 0;
         uint8_t *buf = transform(path, src, n, &nn);
+        if (!buf && rb) {
+            HRESULT hr = g_d3dx_orig(dev, rb, (UINT)rn, w, h, mips, usage, fmt, pool, filter, mipf, key, info, pal, tex);
+            free(rb);
+            return hr;
+        }
+        free(rb);   // transform() made its own buffer from it
         if (buf) {
             HRESULT hr = g_d3dx_orig(dev, buf, (UINT)nn, w, h, mips, usage, fmt, pool, filter, mipf, key, info, pal, tex);
             free(buf);
@@ -183,9 +229,23 @@ static void __cdecl load_detour(int key, int *slot, const char *path, int w, int
     norm(k, path, sizeof k);
     void *prev = g_tls != TLS_OUT_OF_INDEXES ? TlsGetValue(g_tls) : NULL;
     if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, k);
+    // retail sizes its read buffer from w / h (w·h·8 for the ORIGINAL file): they stay; a replacement's own size goes to
+    // D3DX (d3dx_detour) and into the slot afterwards (the UVs divide by slot[1] / slot[2])
     g_orig(key, slot, path, w, h);
     if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, prev);
+    int rw, rh;
+    if (slot && slot[0] && repl_dims(k, &rw, &rh)) { slot[1] = rw; slot[2] = rh; }
     if (slot && slot[0] && path) { put((const void *)(uintptr_t)slot[0], path); put_slot(slot, path); }
+}
+
+static void __cdecl mesh_detour(int *slot, char *path) {
+    char k[128];
+    norm(k, path, sizeof k);
+    void *prev = g_tls != TLS_OUT_OF_INDEXES ? TlsGetValue(g_tls) : NULL;
+    if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, k);
+    g_mesh_orig(slot, path);
+    if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, prev);
+    if (slot && slot[0]) put((const void *)(uintptr_t)slot[0], k);
 }
 
 static int glob_match(const char *g, const char *s) {
@@ -427,6 +487,63 @@ static int l_free(lua_State *L) {
     lua_pushboolean(L, 0);
     return 1;
 }
+// mod.assets.replace(path, file | nil [, w, h]) → true | nil, err: from now on retail's loads of the game picture
+// `path` (UI / sprite loader 0x47193c and mesh textures 0x471b24) get the bytes of `file` (any format D3DX reads:
+// TGA / BMP / PNG / DDS); w / h = the texture size to create (default: the size retail asks for).  nil = retail's
+// bytes again.  Resident pictures keep theirs until mod.assets.reload(path).
+static int l_replace(lua_State *L) {
+    char k[88];
+    norm(k, luaL_checkstring(L, 1), sizeof k);
+    int w = (int)luaL_optinteger(L, 3, 0), h = (int)luaL_optinteger(L, 4, 0);
+    uint8_t *bytes = NULL;
+    size_t n = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        const char *file = luaL_checkstring(L, 2);
+        FILE *f = fopen(file, "rb");
+        if (!f) { lua_pushnil(L); lua_pushfstring(L, "cannot open %s", file); return 2; }
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > (64 << 20) || !(bytes = malloc((size_t)sz)) || fread(bytes, 1, (size_t)sz, f) != (size_t)sz) {
+            fclose(f); free(bytes);
+            lua_pushnil(L); lua_pushfstring(L, "cannot read %s", file); return 2;
+        }
+        fclose(f);
+        n = (size_t)sz;
+    }
+    EnterCriticalSection(&g_cs);
+    repl_t *q = repl_find(k);
+    if (!q && bytes) for (unsigned i = 0; i < NREPL; i++) if (!g_repl[i].bytes) { q = &g_repl[i]; g_nrepl++; break; }
+    if (!q) {
+        LeaveCriticalSection(&g_cs);
+        free(bytes);
+        if (!lua_isnoneornil(L, 2)) { lua_pushnil(L); lua_pushliteral(L, "too many replacements"); return 2; }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    free(q->bytes);
+    if (bytes) { snprintf(q->path, sizeof q->path, "%s", k); q->bytes = bytes; q->n = n; q->w = w; q->h = h; q->hits = 0; }
+    else { memset(q, 0, sizeof *q); g_nrepl--; }
+    LeaveCriticalSection(&g_cs);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+// mod.assets.replaced() → {path = {bytes, w, h, hits}}
+static int l_replaced(lua_State *L) {
+    lua_newtable(L);
+    EnterCriticalSection(&g_cs);
+    for (unsigned i = 0; i < NREPL; i++) {
+        if (!g_repl[i].bytes) continue;
+        lua_newtable(L);
+        lua_pushinteger(L, (lua_Integer)g_repl[i].n); lua_setfield(L, -2, "bytes");
+        lua_pushinteger(L, g_repl[i].w);              lua_setfield(L, -2, "w");
+        lua_pushinteger(L, g_repl[i].h);              lua_setfield(L, -2, "h");
+        lua_pushinteger(L, g_repl[i].hits);           lua_setfield(L, -2, "hits");
+        lua_setfield(L, -2, g_repl[i].path);
+    }
+    LeaveCriticalSection(&g_cs);
+    return 1;
+}
 // mod.assets.stats() → {textures, transforms, transform_ms}
 static int l_stats(lua_State *L) {
     lua_newtable(L);
@@ -446,6 +563,8 @@ void assets_push_lua(lua_State *L) {
     lua_pushcfunction(L, l_hash);        lua_setfield(L, -2, "hash");
     lua_pushcfunction(L, l_load);        lua_setfield(L, -2, "load");
     lua_pushcfunction(L, l_free);        lua_setfield(L, -2, "free");
+    lua_pushcfunction(L, l_replace);     lua_setfield(L, -2, "replace");
+    lua_pushcfunction(L, l_replaced);    lua_setfield(L, -2, "replaced");
 }
 
 void assets_install(void) {
@@ -466,6 +585,11 @@ void assets_install(void) {
         MH_EnableHook((void *)VA_D3DX_MEM) != MH_OK) {
         ml_log("[assets] hook on D3DXCreateTextureFromFileInMemoryEx 0x%08x failed: no transforms", VA_D3DX_MEM);
         g_d3dx_orig = NULL;
+    }
+    if (MH_CreateHook((void *)VA_LOAD_MESH, (void *)mesh_detour, (void **)&g_mesh_orig) != MH_OK ||
+        MH_EnableHook((void *)VA_LOAD_MESH) != MH_OK) {
+        ml_log("[assets] hook on the mesh texture loader 0x%08x failed: mesh textures not replaceable", VA_LOAD_MESH);
+        g_mesh_orig = NULL;
     }
     ml_log("[assets] UI texture loader 0x%08x hooked (texture -> path, transforms%s)", VA_LOAD_UI,
            g_d3dx_orig ? "" : " OFF");

@@ -15,3 +15,5 @@ tests/mods/*/inv_*.txt
 tests/mods/*/seq.txt
 launcher/target/
 tests/mods/*/*.bmp
+tests/mods/*/*.tga
+tests/mods/*/*.spr

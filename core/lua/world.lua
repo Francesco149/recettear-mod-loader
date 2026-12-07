@@ -1696,4 +1696,302 @@ function B.events(mem, sym, hook, log)
   return E
 end
 
+-- ── sprites (API 1.20): a custom character drawn in place of a retail one ──────────────────────────────────────
+-- Retail's character sprites (openrecet scene1-char-sprite-render.md; leaf 0x45a56f, anim tick 0x482a71): 68 char
+-- ids, each with a descriptor (0x438ce88 + 0x5058·c: name[32], idx path[32], +0x40 texture w / h (the load size: retail
+-- reads the file into a w·h·8 buffer — never shrink it; a replacement's size goes through mod.assets.replace),
+-- +0x48 frame w, +0x4c frame h, +0x50 scale ×100, +0x54 y origin, +0x58 LUT: 20 anims × 0x100 dwords, a frame = 6
+-- dwords {form for facing banks 0..4, duration in ticks}, 0x3ff×6 = HALT (hold), −1 in dword 0 = the end), a
+-- formdata block (the blob's malloc'd pointer at 0x438abe0: BE u32 offset at +4·c; from it u16 BE tables: +0x400 + 2f cell count of
+-- form f, +0x600 + 2f its first atlas cell, +0x800 + 2i the atlas cell's place in the frame (row-major, frame w / 32
+-- per row, rows down from y origin)), and a texture slot 0x73a9b18 + 16·c ({tex, w, h, group}) loaded from
+-- bmp/chr/chrNN.bmp (an atlas of 32×32 cells, row-major).  Only the leaf reads frame w / scale / y origin and the
+-- forms (render); the tick reads the durations (sim): an overlay keeps every duration and marker of the char's own
+-- LUT, so the sim runs exactly as retail's — only what each frame shows changes.
+local SPR = { DESC = 0x438ce88, DSTRIDE = 0x5058, LUT = 0x58, FORMDATA_PTR = 0x438abe0, SLOTS = 0x73a9b18, N = 68 }
+local spr_state = {}     -- char → {desc = backup bytes, base = old BE offset bytes, buf = our block (kept alive), def}
+local spr_pending, spr_hooked = {}, false   -- overlays asked for before retail parsed the descriptors (boot: 0x475270)
+function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local S = { N = SPR.N }
+  local assets = extras and extras.assets
+  local function desc(c) return SPR.DESC + SPR.DSTRIDE * c end
+  local function fdata() return mem.read_u32(SPR.FORMDATA_PTR) or 0 end
+  local function lut_row(c, a, f) return desc(c) + SPR.LUT + 4 * (0x100 * a + 6 * f) end
+  -- the char's animations as retail has them now: {[a] = {{forms = {5}, dur}, …, halt = true?}} (a 0-based)
+  function S.anims(c)
+    local t = {}
+    for a = 0, 19 do
+      local fr = {}
+      for f = 0, 41 do
+        local r = lut_row(c, a, f)
+        local f0 = mem.read_i32(r)
+        if f0 == nil or f0 == -1 then break end
+        if f0 == 0x3ff then fr.halt = true; break end
+        fr[#fr + 1] = { forms = { f0, mem.read_i32(r + 4), mem.read_i32(r + 8), mem.read_i32(r + 12), mem.read_i32(r + 16) },
+                        dur = mem.read_i32(r + 20) }
+      end
+      if #fr == 0 and not fr.halt then break end
+      t[a] = fr
+    end
+    return t
+  end
+  function S.info(c)
+    local d = desc(c)
+    return { name = mem.read_cstr(d, 32), idx = mem.read_cstr(d + 0x20, 32), tex_w = mem.read_i32(d + 0x40),
+             tex_h = mem.read_i32(d + 0x44), frame_w = mem.read_i32(d + 0x48), frame_h = mem.read_i32(d + 0x4c),
+             scale = mem.read_i32(d + 0x50), y_origin = mem.read_i32(d + 0x54), sheet = ('bmp/chr/chr%02d.bmp'):format(c),
+             overlaid = spr_state[c] ~= nil, anims = S.anims(c), slot = SPR.SLOTS + 16 * c,
+             loaded = (mem.read_u32(SPR.SLOTS + 16 * c) or 0) ~= 0 }
+  end
+  -- load(path) → def: a sprite description file (a Lua table literal, no code: see MOD-FORMAT "sprites")
+  function S.load(path)
+    local f = io.open(path, 'rb')
+    if not f then return nil, 'cannot open ' .. path end
+    local text = f:read('*a'); f:close()
+    local fn, err = loadstring('return ' .. text, '=' .. path)
+    if not fn then return nil, err end
+    setfenv(fn, {})
+    local ok, def = pcall(fn)
+    if not ok or type(def) ~= 'table' then return nil, ok and 'not a table' or def end
+    def.dir = def.dir or path:match('^(.*[\\/])') or ''
+    return def
+  end
+  local function be16(buf, o, v) buf[o] = bit.band(bit.rshift(v, 8), 255); buf[o + 1] = bit.band(v, 255) end
+  -- overlay(c, def [, map]) → true | nil, err.  def = {atlas (file), atlas_w, atlas_h, frame_w, frame_h, scale,
+  -- y_origin, forms = {{n, start}…} (form f = forms[f + 1]), cells = {place…} (atlas cell i = cells[i + 1]),
+  -- anims = {name = {frames = {form | {5 forms}…}}…}}; map = {[retail anim a] = def anim name} (default def.map).
+  -- Each of the char's frames shows the def frame at the same fraction of its animation (retail's durations kept).
+  -- Mods init during boot's loading screen, before retail's tables loader 0x475270 parses the .idx descriptors (which
+  -- would overwrite ours): an overlay asked for then waits for that loader's return.
+  function S.ready() return (mem.read_u8(desc(0)) or 0) ~= 0 and fdata() ~= 0 end
+  function S.overlay(c, def, map)
+    if c < 0 or c >= SPR.N then return nil, 'bad char' end
+    if not S.ready() then
+      spr_pending[c] = { def, map }
+      if not spr_hooked and hook then
+        spr_hooked = hook.typed(0x475270, 'void __cdecl (void)', { post = function()
+          for pc, p in pairs(spr_pending) do
+            spr_pending[pc] = nil
+            local ok, err = S.overlay(pc, p[1], p[2])
+            if not ok then log('[sprites] overlay ' .. pc .. ': ' .. tostring(err)) end
+          end
+        end }) and true or false
+      end
+      return true, 'pending'
+    end
+    map = map or def.map or {}
+    if #def.cells + 0x400 > 0x7fff or #def.forms > 256 then return nil, 'too many cells / forms' end
+    local d = desc(c)
+    local st = spr_state[c]
+    if not st then
+      if fdata() == 0 then return nil, 'formdata not loaded yet' end
+      st = { desc = mem.read_bytes(d, SPR.DSTRIDE), base = mem.read_bytes(fdata() + 4 * c, 4) }
+      if not st.desc or not st.base then return nil, 'descriptor not readable' end
+    else   -- re-overlay: start from retail's LUT again
+      mem.write_bytes(d, st.desc)
+    end
+    local orig = S.anims(c)
+    -- the formdata block
+    local size = 0x800 + 2 * #def.cells
+    local buf = ffi.new('uint8_t[?]', size)
+    for f, e in ipairs(def.forms) do be16(buf, 0x400 + 2 * (f - 1), e[1]); be16(buf, 0x600 + 2 * (f - 1), e[2]) end
+    for i, p in ipairs(def.cells) do be16(buf, 0x800 + 2 * (i - 1), p) end
+    -- the LUT: forms swapped, durations / markers untouched
+    local nf = #def.forms
+    for a, fr in pairs(orig) do
+      local mine = def.anims[map[a] or ''] or (def.anims.default)
+      local seq = mine and mine.frames
+      if seq and #seq > 0 then
+        local total, acc = 0, 0
+        for _, e in ipairs(fr) do total = total + math.max(e.dur, 1) end
+        for k, e in ipairs(fr) do
+          local t = total > 0 and acc / total or 0
+          acc = acc + math.max(e.dur, 1)
+          local pick = seq[math.min(#seq, math.floor(t * #seq + 1e-6) + 1)]
+          if mine.hold and k == #fr then pick = seq[#seq] end
+          local forms = type(pick) == 'table' and pick or { pick, pick, pick, pick, pick }
+          local r = lut_row(c, a, k - 1)
+          for b = 0, 4 do
+            local fm = forms[b + 1] or forms[1]
+            if fm < 0 or fm >= nf then fm = forms[1] end
+            mem.write_i32(r + 4 * b, fm)
+          end
+        end
+      end
+    end
+    mem.write_i32(d + 0x48, def.frame_w); mem.write_i32(d + 0x4c, def.frame_h or def.frame_w)
+    mem.write_i32(d + 0x50, def.scale or 100); mem.write_i32(d + 0x54, def.y_origin)
+    local off = (tonumber(ffi.cast('uint32_t', buf)) - fdata()) % 4294967296
+    mem.write_bytes(fdata() + 4 * c, string.char(bit.band(bit.rshift(off, 24), 255), bit.band(bit.rshift(off, 16), 255),
+                                                       bit.band(bit.rshift(off, 8), 255), bit.band(off, 255)))
+    st.buf, st.def = buf, def
+    spr_state[c] = st
+    local sheet = ('bmp/chr/chr%02d.bmp'):format(c)
+    if assets then
+      local atlas = def.atlas:match('^%a:') and def.atlas or (def.dir or '') .. def.atlas
+      local ok, err = assets.replace(sheet, atlas, def.atlas_w, def.atlas_h)
+      if not ok then log('[sprites] ' .. sheet .. ': ' .. tostring(err)) end
+      if (mem.read_u32(SPR.SLOTS + 16 * c) or 0) ~= 0 then assets.reload(sheet) end
+    end
+    return true
+  end
+  -- restore(c): retail's descriptor, formdata offset and sheet back (the sheet reloads if resident)
+  function S.restore(c)
+    spr_pending[c] = nil
+    local st = spr_state[c]
+    if not st then return false end
+    mem.write_bytes(desc(c), st.desc)
+    mem.write_bytes(fdata() + 4 * c, st.base)
+    spr_state[c] = nil
+    local sheet = ('bmp/chr/chr%02d.bmp'):format(c)
+    if assets then
+      assets.replace(sheet, nil)
+      if (mem.read_u32(SPR.SLOTS + 16 * c) or 0) ~= 0 then assets.reload(sheet) end
+    end
+    return true
+  end
+  function S.overlaid(c) return spr_state[c] and spr_state[c].def or nil end
+  function S.list() local t = {} for c in pairs(spr_state) do t[#t + 1] = c end table.sort(t) return t end
+  -- pack(frames, anims, opts) → def | nil, err: RGBA frames → an atlas TGA (written to opts.atlas, an absolute path) +
+  -- the def overlay() takes.  frames[i] = {w, h, px (RGBA bytes, top-down: a Lua string or a uint8_t pointer), ax, ay
+  -- (the foot point in the picture)}; anims = {name = {frames = {i | {5 indices for the facing banks}…}, hold}} with
+  -- 1-based frame indices; opts = {atlas, scale (×100, default 100), atlas_w (default 512), map, flip (true = the
+  -- frames face left; retail's sheets face right in the side bank)}.  Identical frames share a form; empty cells are
+  -- left out.
+  function S.pack(frames, anims, opts)
+    opts = opts or {}
+    local up, down, half = 1, 1, 1
+    for _, f in ipairs(frames) do
+      up = math.max(up, f.ay); down = math.max(down, f.h - f.ay)
+      half = math.max(half, f.ax, f.w - f.ax)
+    end
+    local function c32(v) return math.ceil(v / 32) * 32 end
+    local fw = c32(2 * half)
+    local yo = c32(up) - 0                    -- the frame's top above the feet
+    local fh = c32(yo + down)
+    local cpr = fw / 32
+    local AW = opts.atlas_w or 512
+    local acols = AW / 32
+    local cells, forms, form_of, cellbytes = {}, {}, {}, {}
+    local canvas = ffi.new('uint8_t[?]', fw * fh * 4)
+    for i, f in ipairs(frames) do
+      ffi.fill(canvas, fw * fh * 4, 0)
+      local src = type(f.px) == 'string' and ffi.cast('const uint8_t *', f.px) or f.px
+      local ox, oy = fw / 2 - f.ax, yo - f.ay
+      if opts.flip then ox = fw / 2 - (f.w - f.ax) end
+      for y = 0, f.h - 1 do
+        local cy = oy + y
+        if cy >= 0 and cy < fh then
+          for x = 0, f.w - 1 do
+            local sx = opts.flip and (f.w - 1 - x) or x
+            local cx = ox + x
+            local so = 4 * (y * f.w + sx)
+            if cx >= 0 and cx < fw and src[so + 3] > 0 then
+              local co = 4 * (cy * fw + cx)
+              canvas[co], canvas[co + 1], canvas[co + 2], canvas[co + 3] = src[so], src[so + 1], src[so + 2], src[so + 3]
+            end
+          end
+        end
+      end
+      -- cut into cells
+      local key, list = {}, {}
+      for p = 0, cpr * (fh / 32) - 1 do
+        local col, row = p % cpr, math.floor(p / cpr)
+        local any = false
+        local parts = {}
+        for y = 0, 31 do
+          local o = 4 * ((row * 32 + y) * fw + col * 32)
+          parts[y + 1] = ffi.string(canvas + o, 128)
+          if not any then
+            for x = 0, 31 do if canvas[o + 4 * x + 3] ~= 0 then any = true break end end
+          end
+        end
+        if any then
+          local b = table.concat(parts)
+          list[#list + 1] = { p, b }
+          key[#key + 1] = p .. ':' .. b
+        end
+      end
+      local k = table.concat(key, '|')
+      local hit
+      for fi, fk in pairs(form_of) do if fk == k then hit = fi break end end
+      if hit then forms[i] = forms[hit]
+      else
+        local start = #cells
+        for _, e in ipairs(list) do cells[#cells + 1] = e[1]; cellbytes[#cellbytes + 1] = e[2] end
+        forms[i] = { #list, start, uid = i }
+        form_of[i] = k
+      end
+    end
+    -- forms in first-use order → 0-based form ids
+    local fid, flist = {}, {}
+    for i = 1, #frames do
+      local e = forms[i]
+      if not fid[e] then flist[#flist + 1] = { e[1], e[2] }; fid[e] = #flist - 1 end
+    end
+    if #flist > 256 then return nil, 'more than 256 distinct frames' end
+    local rows = math.ceil(#cells / acols) * 32
+    local AH = 32
+    while AH < rows do AH = AH * 2 end
+    if AH > 2048 then return nil, ('%d cells do not fit a %d-wide atlas'):format(#cells, AW) end
+    -- the atlas: 32-bit TGA, top-left origin
+    local f, err = io.open(opts.atlas, 'wb')
+    if not f then return nil, 'cannot write ' .. tostring(opts.atlas) end
+    f:write(string.char(0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, AW % 256, math.floor(AW / 256), AH % 256, math.floor(AH / 256), 32, 0x28))
+    local img = ffi.new('uint8_t[?]', AW * AH * 4)
+    for i, b in ipairs(cellbytes) do
+      local a = i - 1
+      local ax, ay = (a % acols) * 32, math.floor(a / acols) * 32
+      local sp = ffi.cast('const uint8_t *', b)
+      for y = 0, 31 do
+        local d = 4 * ((ay + y) * AW + ax)
+        for x = 0, 31 do   -- RGBA → BGRA
+          local so = 4 * (32 * y + x)
+          img[d + 4 * x], img[d + 4 * x + 1], img[d + 4 * x + 2], img[d + 4 * x + 3] = sp[so + 2], sp[so + 1], sp[so], sp[so + 3]
+        end
+      end
+    end
+    f:write(ffi.string(img, AW * AH * 4))
+    f:close()
+    local A = {}
+    for name, an in pairs(anims) do
+      local seq = {}
+      for j, v in ipairs(an.frames) do
+        if type(v) == 'table' then
+          local t = {}
+          for b = 1, 5 do t[b] = fid[forms[v[b] or v[1]]] end
+          seq[j] = t
+        else seq[j] = fid[forms[v]] end
+      end
+      A[name] = { frames = seq, hold = an.hold }
+    end
+    return { atlas = opts.atlas, atlas_w = AW, atlas_h = AH, frame_w = fw, frame_h = fh, y_origin = yo,
+             scale = opts.scale or 100, forms = flist, cells = cells, anims = A, map = opts.map }
+  end
+  -- save(def, path): the def as a sprite file (S.load reads it back)
+  function S.save(def, path)
+    local function ser(v, ind)
+      if type(v) == 'table' then
+        local out, n = {}, #v
+        for i = 1, n do out[#out + 1] = ser(v[i], ind) end
+        for k, x in pairs(v) do
+          if not (type(k) == 'number' and k >= 1 and k <= n and k % 1 == 0) then
+            local kk = type(k) == 'string' and k:match('^[%a_][%w_]*$') and k or ('[' .. ser(k) .. ']')
+            out[#out + 1] = kk .. '=' .. ser(x, ind)
+          end
+        end
+        return '{' .. table.concat(out, ',') .. '}'
+      elseif type(v) == 'string' then return ('%q'):format(v)
+      else return tostring(v) end
+    end
+    local f = io.open(path, 'wb')
+    if not f then return false end
+    f:write(ser(def)); f:close()
+    return true
+  end
+  -- the char id retail draws an adventurer with in dungeons (0x474a9a's switch)
+  S.ADVENTURER_CHR = { [0] = 3, 27, 28, 30, 40, 31, 41, 42 }
+  return S
+end
+
 return B
