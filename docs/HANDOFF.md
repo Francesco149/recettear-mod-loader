@@ -5,6 +5,12 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 
 ## Where we are (2026-12-07, S20 done: custom content — the Fortune Summoners crossover; API 1.20)
 
+- S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
+  pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
+  CPU); [M] **wide-backgrounds** 0.1.0 (strips: `../recettear-mods/tools/widebg`, gitignored), **hd-textures** 0.1.0
+  (bin: `tools/hd/stage.sh`, gitignored). Review page: `/mnt/ephemeral/rml-hd/report/s9.html`. Outpaint rounds live in
+  `/mnt/ephemeral/rml-hd/wb1` (ComfyUI on ampere: H3-Image restored from cold, 2026-12-07).
+
 - S20 (SESSIONS "S20 result"): setup system, `mod.game.sprites / adventurers / dungeons`, `mod.assets.replace /
   extract / list`, `mod.image.text`, `mod.media.to_wav`, `audio.load_track / set_track`; [M] **summoners** 0.1.0 (needs
   the user's Fortune Summoners).  Engine facts: openrecet `docs/findings/probes/mod-loader-s20-custom-content.md`.
@@ -58,7 +64,11 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
 
-## Next: S9 (HD textures), after the S12 leftovers
+## Next: S9 follow-ups (owner decisions first), then the S12 leftovers
+
+- S9 open: how the strips ship (commit vs release asset) and where rml-hd's 20 MB bin lives (mod vs loader zip);
+  owner eyes on the picks (review page) and on hd-textures in play; HD glyphs for 1440p+ (hook 0x47cf22's upload);
+  bmp/chr sprite sheets (pixel art; off by default); mesh textures (xfile/) not in the pack.
 
 - **Rebalance + QoL** ([M] `docs/mods/rebalance.md`, progress table in [M] `mods/rebalance/README.md`; owner rule: what
   it needs lands as reusable core API, the mod holds policy + numbers). Rounds 1 and 2 + 4.12 + S16 done (SESSIONS "S13
