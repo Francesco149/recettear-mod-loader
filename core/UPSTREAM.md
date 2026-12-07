@@ -14,7 +14,9 @@ Global rename in every forked file: `OSS_`→`RML_`, `Oss*`→`Rml*`, `oss_`→`
 | `native_bridge.c/h` | same name | rename; early-boot vtable + `when_text_ready` waiter dropped |
 | `devserver.c/h` | same name | `ping` reports `edition_tag()` + `presents` (no `syms.c`) |
 | `executor.c/h` | same name | queue / on_frame / deferred inits unchanged; window-subclass bootstrap, flip hook, launcher dismiss, keepactive, DInput kick, ddraw capture **removed**; `exec_bringup()` hooks render `0x4547ab` (code-byte check) from the main thread |
-| `lua_host.c/h` | same name | `mod` table trimmed to log/identity/config/mem/game/main/on_frame/hook/edition/packaging/frame/screen; SotES modules (input, title, script, sprites, items, fs/image/maps, ui, sym, res, setup) dropped; `lh_run_setup` dropped |
+| `lua_host.c/h` | same name | `mod` table trimmed to log/identity/config/mem/game/main/on_frame/hook/edition/packaging/frame/screen; SotES modules (input, title, script, sprites, items, maps, ui, sym, res) dropped; fs / image / setup back in S20 (below) |
+| `setup.c/h` | same name (sotes `25de0ac`) | S20: no boot gate (bring-up is already on the main thread before the device: `setup_mod` runs in the mods scan); dialogs owned by the game window, progress pump filtered to its own window; `needs_steam_app` / `needs_dir` / `needs_marker` take lists (first found wins) → `mod.setup.source`; `setup_running()` (no `mod.store` in setup.lua: it would hook before `sym_verify`) |
+| `lua/fs.lua`, `lua/image.lua` | same name (sotes `25de0ac`) | S20: `OSS_STEAM` → `RML_STEAM`; image: `img:tga()` writer (32-bit, raw / RLE) added, sprites' `_indexed_meta` dropped |
 | `lua/dev.lua` | same name | no `sym` global |
 | `embed.S` | same name | dev.lua only |
 | `minhook/` | same | unchanged (BSD-2) |
@@ -34,6 +36,6 @@ rewritten for `d3d8.dll` (no `realver.dll`; marker-string identity, `d3d8_chain.
 drop-downs, exe-relative bundled DLL, Steam app id env on launch, smoke `--proxy --launch`, several `--install`.
 `../loader.toml` is new (our cfg keys).
 
-Not forked yet: `ui.cpp` + ImGui snapshot pipeline (not needed, see above), `setup.c` first-run setup (S8),
-`prof.c`, `syms.c` (S2 brings `symgen.py` from openrecet instead), every `sotes_*` / `voice` / `music` / `resov` /
+Not forked yet: `ui.cpp` + ImGui snapshot pipeline (not needed, see above), `prof.c`, `syms.c` (S2 brings
+`symgen.py` from openrecet instead), every `sotes_*` / `voice` / `music` / `resov` /
 `dinput_inject` / `ddraw_present` TU (SotES-specific).

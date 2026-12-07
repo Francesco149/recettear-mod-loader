@@ -32,6 +32,7 @@ void recet_bindings_register(void);
 #include "lockstep.h"
 #include "sym.h"
 #include "assets.h"
+#include "setup.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -332,6 +333,27 @@ static int l_lose(lua_State *L)   { if (!shim9_active()) { lua_pushnil(L); lua_p
                                     shim9_fake_lost(); lua_pushboolean(L, 1); return 1; }
 static int l_resets(lua_State *L) { lua_pushinteger(L, (lua_Integer)shim9_resets()); return 1; }
 
+// Pure-Lua shared modules (API 1.20, from sotes): core/lua/fs.lua → mod.fs + mod.steam, core/lua/image.lua → mod.image.
+// Each chunk is called once with (log) and returns {name = module}; every mod's `mod` table gets the same modules.
+extern const char rml_lua_fs[], rml_lua_image[];
+static struct { char name[16]; int ref; } g_lib[8];
+static int g_nlib;
+static void lib_lua_init(lua_State *L, const char *what, const char *src) {
+    if (luaL_loadbuffer(L, src, strlen(src), what) != 0) { ml_log("[lua] %s: %s", what, lua_tostring(L, -1)); lua_pop(L, 1); return; }
+    lua_pushcfunction(L, l_ui_log);
+    if (lua_pcall(L, 1, 1, 0) != 0) { ml_log("[lua] %s: %s", what, lua_tostring(L, -1)); lua_pop(L, 1); return; }
+    if (lua_istable(L, -1)) {
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            if (lua_type(L, -2) == LUA_TSTRING && g_nlib < 8) {
+                _snprintf(g_lib[g_nlib].name, sizeof g_lib[0].name, "%s", lua_tostring(L, -2));
+                g_lib[g_nlib++].ref = luaL_ref(L, LUA_REGISTRYINDEX);   // pops the value
+            } else lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
 // Build + push a fresh per-mod `mod` table (its own name/dir/log closure).
 static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_newtable(L);
@@ -393,7 +415,18 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     // rml_mods.cfg.  Built by the embedded factory (CONFIG_LUA).  get/set/schema; nil if the factory
     // failed to build (a mod with no mod.toml still gets a working config with an empty schema).
     // mod.store (API 1.12) — per-save data beside save.dat, following retail's save / load calls (core/lua/store.lua)
-    push_store_view(L, name);                lua_setfield(L, -2, "store");
+    {   // mod.data_dir: <game>\mod_data\<name>\ — the mod's own writable folder (setup output, caches); mod.setup (1.20)
+        char dd[MAX_PATH];
+        setup_data_dir(name, dd, MAX_PATH);
+        lua_pushstring(L, dd);               lua_setfield(L, -2, "data_dir");
+        setup_push_lua(L, name, dir);        lua_setfield(L, -2, "setup");
+    }
+    for (int i = 0; i < g_nlib; i++) {       // the pure-Lua shared modules: mod.fs / mod.steam / mod.image (1.20)
+        lua_rawgeti(L, LUA_REGISTRYINDEX, g_lib[i].ref);
+        lua_setfield(L, -2, g_lib[i].name);
+    }
+    // a setup.lua runs inside bring-up, before the code-hash check: building mod.store would arm its hooks there
+    if (!setup_running()) { push_store_view(L, name); lua_setfield(L, -2, "store"); }
     if (g_mkconfig_ref != LUA_NOREF) {
         char tp[MAX_PATH];
         _snprintf(tp, MAX_PATH, "%s\\mod.toml", dir);
@@ -480,6 +513,8 @@ int lh_init(void) {
     input_install_lua(g_L);     // the shared mod.input table
     sym_install_lua(g_L);       // the shared mod.sym table            // the chained hook registry (mod.hook.entry / typed / remove)
     config_lua_init(g_L);       // the mod.config factory (mod.toml [config] schema + rml_mods.cfg)
+    lib_lua_init(g_L, "=fs.lua", rml_lua_fs);          // mod.fs / mod.steam (1.20)
+    lib_lua_init(g_L, "=image.lua", rml_lua_image);    // mod.image (1.20)
 
     ml_log("[lua] LuaJIT up (%s, JIT off, FFI on)", LUAJIT_VERSION);
     return 0;
@@ -510,6 +545,66 @@ void lh_run_mod(const char *name, const char *dir, const char *init_lua_path) {
         return;
     }
     ml_log("[lua] mod ok: %s", name);
+}
+
+// Run a mod's setup.lua (bring-up, main thread, before the executor arms: no other Lua runs).  1 = ok; else `err`.
+int lh_run_setup(const char *name, const char *dir, const char *setup_path, char *err, unsigned nerr) {
+    if (err && nerr) err[0] = 0;
+    if (!g_L) { if (err) _snprintf(err, nerr, "the Lua host is down"); return 0; }
+    if (!mod_api_ok(name, dir)) { if (err) _snprintf(err, nerr, "the mod needs a different loader API version (see the log)"); return 0; }
+    if (luaL_loadfile(g_L, setup_path) != 0) {
+        if (err) _snprintf(err, nerr, "%s", lua_tostring(g_L, -1));
+        lua_pop(g_L, 1);
+        return 0;
+    }
+    lh_push_env(g_L, name, dir);
+    lua_setfenv(g_L, -2);
+    if (lua_pcall(g_L, 0, 2, 0) != 0) {
+        if (err) _snprintf(err, nerr, "%s", lua_tostring(g_L, -1));
+        lua_pop(g_L, 1);
+        return 0;
+    }
+    int ok = 1;                                           // `return false[, "why"]` = a failure too
+    if (lua_isboolean(g_L, -2) && !lua_toboolean(g_L, -2)) {
+        ok = 0;
+        if (err) _snprintf(err, nerr, "%s", lua_isstring(g_L, -1) ? lua_tostring(g_L, -1) : "the setup reported a failure");
+    }
+    lua_pop(g_L, 2);
+    lua_gc(g_L, LUA_GCCOLLECT, 0);                        // setup works on big buffers: give them back before the game runs
+    if (err && nerr) err[nerr - 1] = 0;
+    return ok;
+}
+
+// The loader's own Steam finder (core/lua/fs.lua steam.app) for a mod's [setup] needs_steam_app: no mod code runs.
+// 1 = found (found = its folder), 0 = not found (why: the finder's reason), -1 = the finder is unavailable.
+int lh_steam_app_found(int appid, const char *dir, const char *marker, char *found, unsigned nfound, char *why, unsigned nwhy) {
+    if (why && nwhy) why[0] = 0;
+    if (found && nfound) found[0] = 0;
+    if (!g_L) return -1;
+    int top = lua_gettop(g_L), res = -1;
+    for (int i = 0; i < g_nlib; i++) {
+        if (strcmp(g_lib[i].name, "steam")) continue;
+        lua_rawgeti(g_L, LUA_REGISTRYINDEX, g_lib[i].ref);
+        lua_getfield(g_L, -1, "app");
+        if (!lua_isfunction(g_L, -1)) break;
+        lua_pushinteger(g_L, appid);
+        lua_newtable(g_L);
+        if (dir && *dir) { lua_pushstring(g_L, dir); lua_setfield(g_L, -2, "dir"); }
+        if (marker && *marker) { lua_pushstring(g_L, marker); lua_setfield(g_L, -2, "marker"); }
+        if (lua_pcall(g_L, 2, 2, 0) != 0) { if (why) _snprintf(why, nwhy, "%s", lua_tostring(g_L, -1)); break; }
+        res = lua_istable(g_L, -2) ? 1 : 0;
+        if (res && found) {
+            lua_getfield(g_L, -2, "dir");
+            if (lua_isstring(g_L, -1)) _snprintf(found, nfound, "%s", lua_tostring(g_L, -1));
+            lua_pop(g_L, 1);
+        }
+        if (!res && why && lua_isstring(g_L, -1)) _snprintf(why, nwhy, "%s", lua_tostring(g_L, -1));
+        break;
+    }
+    if (why && nwhy) why[nwhy - 1] = 0;
+    if (found && nfound) found[nfound - 1] = 0;
+    lua_settop(g_L, top);
+    return res;
 }
 
 void lh_push_env(lua_State *L, const char *name, const char *dir) {

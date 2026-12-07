@@ -36,6 +36,7 @@
 #include "wide.h"
 #include "d3d9_shim.h"
 #include "bgmloop.h"
+#include "setup.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -152,6 +153,7 @@ static int load_lua_dir(const char *dirname) {
     _snprintf(moddir, MAX_PATH, "%smods\\%s", g_gamedir, dirname);
     _snprintf(init, MAX_PATH, "%s\\init.lua", moddir);
     if (GetFileAttributesA(init) == INVALID_FILE_ATTRIBUTES) return 0;
+    if (!setup_mod(dirname, moddir)) return 0;   // a pending first-time setup (setup.lua): asked + run here, synchronously
     exec_defer_mod(dirname, moddir, init);
     return 1;
 }

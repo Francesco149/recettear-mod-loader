@@ -22,6 +22,12 @@ int  lh_init(void);
 // load/run error is caught + logged; the mod is flagged, the loader continues.
 void lh_run_mod(const char *name, const char *dir, const char *init_lua_path);
 
+// First-time setup (core/setup.c, API 1.20): run <setup_path> in the mod's env (bring-up, main thread).  1 = ok, else
+// 0 with `err` (an error, or setup.lua returned false[, why]).
+int  lh_run_setup(const char *name, const char *dir, const char *setup_path, char *err, unsigned nerr);
+// The loader's Steam finder (core/lua/fs.lua steam.app): 1 = found (`found` = its folder), 0 = not (why), -1 = unknown.
+int  lh_steam_app_found(int appid, const char *dir, const char *marker, char *found, unsigned nfound, char *why, unsigned nwhy);
+
 struct lua_State;
 // Push a fresh sandbox env (globals fall through to _G) whose `mod` is a per-mod table for `name`.
 // Used by lh_run_mod and the dev server's persistent env.
