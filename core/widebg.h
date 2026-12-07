@@ -1,0 +1,38 @@
+// core/widebg.h — wide pictures from side strips (S9): a mod registers, for a 4:3 full-screen picture (a game path),
+// two strip pictures that continue it to the left and right (outpainted art).  In widescreen, when that picture is
+// drawn covering the whole 4:3 view (fullbg auto / cover), wide.c keeps it centred and the D3D8 wrapper draws the
+// strips beside it: same vertices (fade colour, winding) with x / u / v re-targeted, the strip texture bound, clamped
+// addressing.  Margins wider than the strips stay black (pillarbox).
+//
+// Strip geometry: each strip file is the full height of the picture's rect (any scale: a 2× strip of a 480-row
+// picture is 960 px tall); its width in picture texels = file width × rect h / file height.  The left strip's right
+// edge touches the picture's left edge; the right strip's left edge its right edge.  On a narrower screen only the
+// inner part of each strip shows.
+#ifndef RML_WIDEBG_H
+#define RML_WIDEBG_H
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct lua_State;
+typedef struct widebg widebg_t;
+
+// a game picture (path as the asset layer normalises it) → its strips; files = any format retail's D3DX reads
+// (PNG / TGA / BMP / DDS / JPG).  left / right NULL = drop the entry.  rect = the picture inside its texture, in texels
+// of retail's logical texture (default 0 0 640 480).  0 = ok, else *err says why (static string).
+int  widebg_set(const char *path, const char *left, const char *right, const int rect[4], const char **err);
+const widebg_t *widebg_find(const char *path);   // NULL = none (path = assets_path's normalised form)
+int  widebg_count(void);
+// draw-time (the engine's render thread; dev8 = the device retail uses, for D3DX): the strip texture (created on first
+// use) and its geometry: *w = strip width in picture-rect texels, *u1 / *v1 = the image's extent in the texture
+// (non-power-of-two images sit in a bigger texture).  NULL = not loadable (logged once).
+void *widebg_tex(const widebg_t *e, int side, void *dev8, float *w, float *u1, float *v1);
+void  widebg_rect(const widebg_t *e, int rect[4]);
+void  widebg_push_lua(struct lua_State *L);       // mod.screen.widen / widened (fields on the table at the top)
+
+#ifdef __cplusplus
+}
+#endif
+#endif

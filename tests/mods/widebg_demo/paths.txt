@@ -1,0 +1,2 @@
+boukenguild_bg bmp/boukenguild_bg.bmp
+worldmap_nomal bmp/worldmap_nomal.bmp

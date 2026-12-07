@@ -227,12 +227,33 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitive(IDirec
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawPrimitiveUP(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT n,
                                                                      CONST void *v, UINT stride) {
     wide_hist(2);
+    wide_strip_device(This);
     const void *w = wide_remap((int)t, n, v, prim_verts(t, n), stride);
     long r[8];
+    IDirect3DDevice8 *real = ((WrapDev *)This)->real;
     if (w && wide_take_clear(r))
-        IDirect3DDevice8_Clear(((WrapDev *)This)->real, 2, (const D3DRECT *)r, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
+        IDirect3DDevice8_Clear(real, 2, (const D3DRECT *)r, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
     UINT n2 = w ? wide_out_prims() : 0;
-    return IDirect3DDevice8_DrawPrimitiveUP(((WrapDev *)This)->real, t, n2 ? n2 : n, w ? w : v, stride);
+    HRESULT hr = IDirect3DDevice8_DrawPrimitiveUP(real, t, n2 ? n2 : n, w ? w : v, stride);
+    void *st; int sp; uint32_t snp, sstride; const void *sv;
+    if (w && wide_take_strip(&st, &sp, &snp, &sv, &sstride)) {   // outpainted side strips (widebg.h)
+        IDirect3DBaseTexture8 *cur = NULL;
+        DWORD au = 0, av = 0;
+        IDirect3DDevice8_GetTexture(real, 0, &cur);
+        IDirect3DDevice8_GetTextureStageState(real, 0, D3DTSS_ADDRESSU, &au);
+        IDirect3DDevice8_GetTextureStageState(real, 0, D3DTSS_ADDRESSV, &av);
+        IDirect3DDevice8_SetTextureStageState(real, 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+        IDirect3DDevice8_SetTextureStageState(real, 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+        do {
+            IDirect3DDevice8_SetTexture(real, 0, (IDirect3DBaseTexture8 *)st);
+            IDirect3DDevice8_DrawPrimitiveUP(real, (D3DPRIMITIVETYPE)sp, snp, sv, sstride);
+        } while (wide_take_strip(&st, &sp, &snp, &sv, &sstride));
+        IDirect3DDevice8_SetTexture(real, 0, cur);
+        if (cur) IDirect3DBaseTexture8_Release(cur);
+        IDirect3DDevice8_SetTextureStageState(real, 0, D3DTSS_ADDRESSU, au);
+        IDirect3DDevice8_SetTextureStageState(real, 0, D3DTSS_ADDRESSV, av);
+    }
+    return hr;
 }
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitiveUP(IDirect3DDevice8 *This, D3DPRIMITIVETYPE t, UINT mn,
                                                                             UINT nv, UINT n, CONST void *idx, D3DFORMAT fmt,

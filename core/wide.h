@@ -34,6 +34,10 @@ void wide_set_texture(void *tex8, int is_rt, uint32_t w, uint32_t h);   // stage
 // RHW draws: returns a remapped copy of `verts` (n vertices, stride bytes) or NULL = draw the original
 const void *wide_remap(int prim, uint32_t nprim, const void *verts, uint32_t n, uint32_t stride);
 uint32_t wide_out_prims(void);   // after wide_remap: the primitive count of the returned buffer if it differs, else 0
+// side strips (widebg.h): the device retail draws with (for D3D8 textures, before wide_remap), then after the picture's
+// draw each queued strip: bind tex (stage 0, clamped), draw nprim prims of prim from verts; 0 = none left
+void wide_strip_device(void *dev8);
+int  wide_take_strip(void **tex, int *prim, uint32_t *nprim, const void **verts, uint32_t *stride);
 // the previous frame's remapped 2D quads (virtual 640×480 coords before the remap; act: C centred, S stretched,
 // L / R anchored); clipped-away quads are left out
 typedef struct { const void *tex; const char *path; int kind; char act; float x0, y0, x1, y1; } wide_draw_t;

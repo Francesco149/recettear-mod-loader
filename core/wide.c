@@ -13,12 +13,13 @@
 #include "callsite.h"
 #include "config.h"
 #include "loader_internal.h"
+#include "widebg.h"
 
 #define VA_PERSPECTIVE 0x4a3ee8u   // D3DXMatrixPerspectiveFovRH(out, fovy, aspect, zn, zf), stdcall
 #define VA_PROJECT     0x490d29u   // world → 640×480 virtual (out[0..2]), cdecl; sole caller 0x490c78
 
 enum { PT_POINTLIST = 1, PT_LINELIST, PT_LINESTRIP, PT_TRIANGLELIST, PT_TRIANGLESTRIP, PT_TRIANGLEFAN };
-enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X', A_ONCOVER = 'Z', A_PROP = 'P', A_NEAR = 'N' };
+enum { A_CENTRE = 'C', A_STRETCH = 'S', A_LEFT = 'L', A_RIGHT = 'R', A_COVER = 'F', A_EXTEND = 'X', A_ONCOVER = 'Z', A_PROP = 'P', A_NEAR = 'N', A_WIDEN = 'W' };
 enum { BG_AUTO, BG_PILLAR, BG_COVER, BG_STRETCH };
 
 static int   g_on;
@@ -35,7 +36,7 @@ static int   g_fvf_rhw, g_uv_off;
 static int   g_target_game;  // the current target is game-sized (back buffer / scene RT)
 static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: solid fills), 3 image
 static const void *g_tex;
-static float g_tex_w;
+static float g_tex_w, g_tex_h;
 static int   g_need_clear;   // a pillarboxed full-screen picture: clear the margins before drawing it
 static int   g_margins_used; // this frame drew into the margins (3D, a stretched or anchored quad): a full-screen
                              // picture now is an overlay (pause_bg_rete.tga over the scene RT) — keep what is there
@@ -214,7 +215,7 @@ void wide_set_fvf(uint32_t fvf) {
 }
 void wide_set_target(uint32_t w, uint32_t h) { g_target_game = w == (uint32_t)g_gfx.game_w && h == (uint32_t)g_gfx.game_h; }
 void wide_set_texture(void *tex, int is_rt, uint32_t w, uint32_t h) {
-    g_tex = tex; g_tex_w = (float)w;
+    g_tex = tex; g_tex_w = (float)w; g_tex_h = (float)h;
     g_tex_kind = !tex ? 0 : is_rt ? 1 : (w <= 16 || h <= 16) ? 2 : 3;
     g_tex_path = g_tex_kind == 3 ? assets_path(tex) : NULL;
     for (int i = 0; i < g_nrule; i++)
@@ -284,6 +285,67 @@ static int clip_group(uint8_t *v, uint32_t n, uint32_t stride, float lo, float h
     return 1;
 }
 
+// ── A_WIDEN: a full-screen picture with side strips (widebg.h) ──────────────────────────────────────────────────
+// The picture is centred; each strip is the picture's own vertices (colour / fade, winding) with x / u / v re-targeted
+// onto the strip texture, queued for the D3D8 wrapper to draw after the picture (wide_take_strip).
+#define MAX_STRIPS 4
+typedef struct { void *tex; int prim; uint32_t n, nprim, stride; uint8_t v[6 * 64]; } strip_draw_t;
+static strip_draw_t g_strip[MAX_STRIPS];
+static int g_nstrip, g_strip_prim;
+static void *g_strip_dev;
+void wide_strip_device(void *dev8) { g_strip_dev = dev8; }
+int wide_take_strip(void **tex, int *prim, uint32_t *nprim, const void **verts, uint32_t *stride) {
+    if (!g_nstrip) return 0;
+    strip_draw_t *d = &g_strip[--g_nstrip];
+    *tex = d->tex; *prim = d->prim; *nprim = d->nprim; *verts = d->v; *stride = d->stride;
+    return 1;
+}
+// returns 1 if every strip went in (else the margins need a clear)
+static int widen_strips(const widebg_t *wb, const uint8_t *v, uint32_t n, uint32_t stride, float lo, float hi) {
+    if (g_uv_off < 0 || (uint32_t)g_uv_off + 8 > stride || stride > 64 || n > 6) return 0;
+    int rect[4];
+    widebg_rect(wb, rect);
+    // the picture's logical texture size (retail's slot; an HD replacement keeps it), for texel rows
+    int *slot = g_tex_path ? assets_slot(g_tex_path) : NULL;
+    float th = slot && slot[2] > 0 ? (float)slot[2] : g_tex_h;
+    float ulo = 1e30f, uhi = -1e30f;
+    for (uint32_t i = 0; i < n; i++) {
+        float u = *(const float *)(v + i * stride + g_uv_off);
+        if (u < ulo) ulo = u;
+        if (u > uhi) uhi = u;
+    }
+    float tw = slot && slot[1] > 0 ? (float)slot[1] : g_tex_w;
+    float pxpt = (hi - lo) / ((uhi - ulo) * tw);   // screen px per picture texel
+    int all = 1;
+    for (int side = 0; side < 2; side++) {
+        float sw_t, u1, v1;
+        void *tex = widebg_tex(wb, side, g_strip_dev, &sw_t, &u1, &v1);
+        if (!tex || g_nstrip >= MAX_STRIPS) { all = 0; continue; }
+        float sw = sw_t * pxpt;
+        if (sw < g_ox && g_ox <= sw * 1.15f) sw = g_ox;   // a screen a bit wider than the strips: stretch them (≤ 15%)
+        float vis = sw < g_ox ? sw : g_ox;
+        if (sw < g_ox - 0.5f) all = 0;
+        strip_draw_t *d = &g_strip[g_nstrip++];
+        d->tex = tex; d->prim = g_strip_prim; d->n = n; d->stride = stride;
+        d->nprim = g_strip_prim == PT_TRIANGLELIST ? n / 3 : n - 2;
+        memcpy(d->v, v, (size_t)n * stride);
+        for (uint32_t i = 0; i < n; i++) {
+            uint8_t *o = d->v + (size_t)i * stride;
+            int at_lo = *(const float *)(v + i * stride) == lo;
+            float *x = (float *)o, *u = (float *)(o + g_uv_off), *vv = (float *)(o + g_uv_off + 4);
+            if (side == 0) {   // left: its right edge on the picture's left edge (lo + g_ox)
+                *x = at_lo ? lo + g_ox - vis : lo + g_ox;
+                *u = at_lo ? u1 * (1.0f - vis / sw) : u1;
+            } else {
+                *x = at_lo ? hi + g_ox : hi + g_ox + vis;
+                *u = at_lo ? 0.0f : u1 * (vis / sw);
+            }
+            *vv = (*vv * th - (float)rect[1]) / (float)rect[3] * v1;
+        }
+    }
+    return all;
+}
+
 static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
     float lo = 1e30f, hi = -1e30f, ylo = 1e30f, yhi = -1e30f;
     for (uint32_t i = 0; i < n; i++) {
@@ -315,7 +377,23 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         // the table's per-picture choice applies in auto and cover (cover's exceptions: a C rule keeps the picture)
         const rule_t *r = (!fill && g_nrule && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER))
                         ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
+        const widebg_t *wb = !fill && screen && g_tex_path && g_strip_prim && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER)
+                           ? widebg_find(g_tex_path) : NULL;
         if (fill || g_fullbg == BG_STRETCH) act = A_STRETCH;
+        else if (wb) {   // outpainted side strips: the picture centred, the strips beside it
+            if (!widen_strips(wb, v, n, stride, lo, hi)) g_need_clear = 1;
+            for (uint32_t i = 0; i < n; i++) *(float *)(v + i * stride) += g_ox;
+            g_margins_used = 1;
+            g_census[1]++;
+            int k = g_ninv[g_cur];
+            if (k < MAX_INV) {
+                wide_draw_t *d = &g_inv[g_cur][k];
+                d->tex = g_tex; d->path = g_tex_path; d->kind = g_tex_kind; d->act = A_WIDEN;
+                d->x0 = lo * kx; d->x1 = hi * kx; d->y0 = ylo * ky; d->y1 = yhi * ky;
+                g_ninv[g_cur] = k + 1;
+            }
+            return A_WIDEN;
+        }
         else if (r && (r->side == A_STRETCH || r->side == A_COVER || r->side == A_EXTEND)) act = r->side;
         else if (g_fullbg == BG_COVER && screen && !(r && r->side == A_CENTRE)) act = A_COVER;
         else if (screen && !g_margins_used) g_need_clear = 1;
@@ -467,6 +545,7 @@ const void *wide_remap(int prim, uint32_t nprim, const void *verts, uint32_t n, 
     else if (prim == PT_LINELIST) grp = 2;
     else if (prim == PT_POINTLIST) grp = 1;
     g_extend = 0;
+    g_strip_prim = prim;   // 0 = an indexed call: no strips
     char acts[512]; uint32_t ng = 0;
     for (uint32_t i = 0; i + grp <= n; i += grp, ng++) {
         char a = remap_group(g_buf + (size_t)i * stride, grp, stride);

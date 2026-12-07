@@ -28,6 +28,7 @@ void recet_bindings_register(void);
 #include "pace.h"
 #include "d3d9_shim.h"
 #include "wide.h"
+#include "widebg.h"
 #include "input.h"
 #include "lockstep.h"
 #include "sym.h"
@@ -396,6 +397,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_draws);           lua_setfield(L, -2, "draws");
     lua_pushcfunction(L, l_reload_hud);      lua_setfield(L, -2, "reload_hud");
     lua_pushcfunction(L, l_anchor);          lua_setfield(L, -2, "anchor");
+    widebg_push_lua(L);                                                       // widen / widened (S9)
     lua_setfield(L, -2, "screen");
     lua_newtable(L);                                                          // mod.gfx (S5): live settings
     lua_pushcfunction(L, l_gfx_apply);       lua_setfield(L, -2, "apply");
