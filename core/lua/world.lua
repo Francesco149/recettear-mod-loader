@@ -1573,6 +1573,15 @@ function B.dungeon(mem, sym, hook, log)
     LOAD(mem.read_i32(0x438b4dc) or 0, 0, 0, G.floor() or 0)
     return true
   end
+  -- warp(floor) (API 1.20): retail's own floor change to another floor of this dungeon (0-based), as a portal does
+  -- (tests / tools: changes the run; the deepest-floor record follows retail's own rule)
+  function G.warp(floor)
+    if not G.here() then return false end
+    if (mem.read_i32(0x6a49954) or 1) ~= 0 or (mem.read_i32(0x6a49964) or 1) ~= 0 then return false end
+    mem.write_i32(0x438be98, 0); mem.write_i32(0x438be94, 0)
+    LOAD(mem.read_i32(0x438b4dc) or 0, 0, 0, floor)
+    return true
+  end
   function G.on_drop(fn)
     assert(type(fn) == 'function', 'on_drop(fn)')
     if not drop_hooked then
@@ -2320,7 +2329,7 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
     mem.write_u32(DNG.NAMES + 4 * ap.base, ap.name)
     for t, bytes in pairs(ap.enemies) do mem.write_bytes(DNG.ENEMY + DNG.ESIZE * t, bytes) end
     for c in pairs(ap.chrs) do SP.restore(c) end
-    if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil) end end
+    if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil); assets.reload(path) end end
     if ap.rows then mem.write_i32(DNG.ROWS + 4 * ap.base, ap.rows) end
     dng.applied = nil
     fire('revert', ap.v)
@@ -2366,6 +2375,7 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
     if assets then
       for path, f in pairs(v.textures or {}) do
         if type(f) == 'table' then assets.replace(path, f[1], f[2], f[3]) else assets.replace(path, f) end
+        assets.reload(path)
       end
     end
     local rows = mem.read_i32(DNG.ROWS + 4 * base)

@@ -17,6 +17,7 @@
 --   img:key(r, g, b[, tol])          make that colour transparent (green-screen sheets); returns img
 --   img:bounds([alpha]) -> x0, y0, x1, y1 | nil     the opaque pixels' box
 --   img:bmp([key]) -> bytes          a 24-bit BMP (transparent pixels in `key` = {r, g, b}, default magenta)
+--   mod.image.text(str[, {font, size, bold, italic, color, outline, outline_px, glow, glow_px, pad}]) -> img   (1.20; GDI)
 --   img:tga([{rle = false, bottom_up = false}]) -> bytes   a 32-bit TGA with alpha (BGRA; top-left origin unless
 --                                    bottom_up; rle = type 10).  mod.fs.write(path, img:tga()).
 local log = ...
@@ -375,6 +376,113 @@ function M.unpack_indexed(s)
   for i = 0, 255 do local r, g, b = s:byte(13 + i * 3, 15 + i * 3) out.pal[i] = { r, g, b } end
   ffi.copy(out.px, ffi.cast('const uint8_t *', s) + 12 + 768, w * h)
   return out
+end
+
+-- text(str, opts) -> img (API 1.20): a line of text rendered by Windows GDI into a new image, for pictures a game
+-- draws its names from (banners, plates).  opts = {font = "Georgia", size = 32 (px), bold, italic, color = 0xffRRGGBB,
+-- outline = 0xffRRGGBB | nil, outline_px = 2, glow = 0xaaRRGGBB | nil, glow_px = 6, pad}.  Antialiased; the
+-- outline / glow are the text's alpha grown by a disc / faded with distance.
+local gdi_ok, gdi
+local function gdi_init()
+  if gdi_ok ~= nil then return gdi_ok end
+  pcall(ffi.cdef, [[
+    typedef struct { uint32_t biSize; int32_t biWidth, biHeight; uint16_t biPlanes, biBitCount; uint32_t biCompression,
+                     biSizeImage; int32_t biXPelsPerMeter, biYPelsPerMeter; uint32_t biClrUsed, biClrImportant; } RML_BIH;
+    typedef struct { int32_t cx, cy; } RML_SIZE;
+    void *CreateCompatibleDC(void *);
+    void *CreateDIBSection(void *, const RML_BIH *, unsigned, void **, void *, unsigned);
+    void *SelectObject(void *, void *);
+    int DeleteObject(void *);
+    int DeleteDC(void *);
+    void *CreateFontA(int, int, int, int, int, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const char *);
+    unsigned SetTextColor(void *, unsigned);
+    int SetBkMode(void *, int);
+    int TextOutA(void *, int, int, const char *, int);
+    int GetTextExtentPoint32A(void *, const char *, int, RML_SIZE *);
+  ]])
+  gdi_ok, gdi = pcall(ffi.load, 'gdi32')
+  return gdi_ok
+end
+function M.text(str, o)
+  o = o or {}
+  if not gdi_init() then return nil, 'gdi32 not available' end
+  local size, ss = o.size or 32, 2                       -- rendered at 2× and averaged down
+  local dc = gdi.CreateCompatibleDC(nil)
+  local font = gdi.CreateFontA(-size * ss, 0, 0, 0, o.bold and 700 or 400, o.italic and 1 or 0, 0, 0, 1, 0, 0, 4, 0, o.font or 'Georgia')
+  local oldf = gdi.SelectObject(dc, font)
+  local sz = ffi.new('RML_SIZE')
+  gdi.GetTextExtentPoint32A(dc, str, #str, sz)
+  local grow = math.max(o.outline and (o.outline_px or 2) or 0, o.glow and (o.glow_px or 6) or 0)
+  local pad = (o.pad or 2) + grow
+  local W, H = sz.cx + 2 * pad * ss, sz.cy + 2 * pad * ss
+  local bih = ffi.new('RML_BIH', { 40, W, -H, 1, 32, 0, 0, 0, 0, 0, 0 })
+  local bits = ffi.new('void *[1]')
+  local bmp = gdi.CreateDIBSection(dc, bih, 0, bits, nil, 0)
+  local oldb = gdi.SelectObject(dc, bmp)
+  local px = ffi.cast('uint8_t *', bits[0])
+  ffi.fill(px, W * H * 4, 0)
+  gdi.SetBkMode(dc, 1)
+  gdi.SetTextColor(dc, 0xffffff)
+  gdi.TextOutA(dc, pad * ss, pad * ss, str, #str)
+  -- coverage at 1×
+  local w, h = math.floor(W / ss), math.floor(H / ss)
+  local cov = ffi.new('float[?]', w * h)
+  for y = 0, h - 1 do for x = 0, w - 1 do
+    local a = 0
+    for dy = 0, ss - 1 do for dx = 0, ss - 1 do a = a + px[4 * ((y * ss + dy) * W + x * ss + dx) + 1] end end
+    cov[y * w + x] = a / (255 * ss * ss)
+  end end
+  gdi.SelectObject(dc, oldb); gdi.DeleteObject(bmp)
+  gdi.SelectObject(dc, oldf); gdi.DeleteObject(font)
+  gdi.DeleteDC(dc)
+  local img = new(w, h)
+  local function argb(c) return bit.band(bit.rshift(c, 16), 255), bit.band(bit.rshift(c, 8), 255), bit.band(c, 255),
+                                bit.band(bit.rshift(c, 24), 255) / 255 end
+  local function grown(r, fade)
+    local out = ffi.new('float[?]', w * h)
+    for y = 0, h - 1 do for x = 0, w - 1 do
+      local best = 0
+      for dy = -r, r do
+        local yy = y + dy
+        if yy >= 0 and yy < h then
+          for dx = -r, r do
+            local d2 = dx * dx + dy * dy
+            local xx = x + dx
+            if d2 <= r * r and xx >= 0 and xx < w then
+              local v = cov[yy * w + xx]
+              if fade then v = v * (1 - math.sqrt(d2) / (r + 1)) end
+              if v > best then best = v end
+            end
+          end
+        end
+      end
+      out[y * w + x] = best
+    end end
+    return out
+  end
+  -- layers back to front: glow, outline, text ("over" compositing on the transparent image)
+  local layers = {}
+  if o.glow then layers[#layers + 1] = { grown(o.glow_px or 6, true), argb(o.glow) } end
+  if o.outline then layers[#layers + 1] = { grown(o.outline_px or 2, false), argb(o.outline) } end
+  layers[#layers + 1] = { cov, argb(o.color or 0xffffffff) }
+  for _, L in ipairs(layers) do
+    local a, r, g, b, k = L[1], L[2], L[3], L[4], L[5]
+    for i = 0, w * h - 1 do
+      local sa = a[i] * k
+      if sa > 0 then
+        local q = 4 * i
+        local da = img.px[q + 3] / 255
+        local oa = sa + da * (1 - sa)
+        if oa > 0 then
+          img.px[q] = math.floor((r * sa + img.px[q] * da * (1 - sa)) / oa + 0.5)
+          img.px[q + 1] = math.floor((g * sa + img.px[q + 1] * da * (1 - sa)) / oa + 0.5)
+          img.px[q + 2] = math.floor((b * sa + img.px[q + 2] * da * (1 - sa)) / oa + 0.5)
+          img.px[q + 3] = math.floor(oa * 255 + 0.5)
+        end
+      end
+    end
+  end
+  return img
 end
 
 return { image = M }
