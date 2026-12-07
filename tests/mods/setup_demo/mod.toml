@@ -1,0 +1,10 @@
+[mod]
+id = "setup_demo"
+name = "Setup demo"
+version = "0.0.1"
+authors = ["tests"]
+target_games = ["recettear_steam_en_1108"]
+
+[setup]
+version = "1"
+summary = "Test only: writes a small TGA, a BMP and a text file into mod_data\\setup_demo. Changes nothing else."

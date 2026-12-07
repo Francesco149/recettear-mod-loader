@@ -1,0 +1,7 @@
+[mod]
+id = "setup_fail"
+name = "Setup failure"
+version = "0.0.1"
+
+[setup]
+summary = "Test only: the setup fails (error), the mod must stay off."

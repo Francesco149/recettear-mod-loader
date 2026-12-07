@@ -1,0 +1,11 @@
+[mod]
+id = "setup_list"
+name = "Source game from a list"
+version = "0.0.1"
+
+[setup]
+version = "2"
+summary = "Test only: the second of two Steam apps is installed (RML_STEAM=tests/fixtures/steamlib)."
+needs_steam_app = [4242001, 4242002]           # first found wins
+needs_dir = ["RML First Game", "RML Second Game"]
+needs_marker = "data.bin"                      # one value: every app

@@ -1,0 +1,9 @@
+[mod]
+id = "setup_nosteam"
+name = "Missing source game (list)"
+version = "0.0.1"
+
+[setup]
+summary = "Test only: needs a Steam game nobody has; must stay off without a dialog."
+needs_steam_app = [999999901, 999999902]
+needs_dir = ["RML No Such Game", "RML No Such Game 2"]
