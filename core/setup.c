@@ -178,9 +178,56 @@ static WCHAR *widen(const char *s) {                       // UTF-8 → UTF-16 (
     if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n); else w[0] = 0;
     return w;
 }
+// A controller answers our dialogs too (Steam Deck Game Mode: the pad is no keyboard there): a helper thread polls
+// XInput while the box is up; A = Yes / OK, B = No (a button already down when the box opens counts after release).
+typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } pad_t;
+typedef struct { DWORD packet; pad_t pad; } padstate_t;
+typedef DWORD (WINAPI *PFN_XGet)(DWORD, padstate_t *);
+static struct { volatile LONG stop; DWORD tid; const WCHAR *title; UINT kind; } g_pad;
+static BOOL CALLBACK find_box(HWND h, LPARAM lp) {
+    WCHAR t[200];
+    if (GetWindowTextW(h, t, 200) && !wcscmp(t, g_pad.title)) { *(HWND *)lp = h; return FALSE; }
+    return TRUE;
+}
+static DWORD WINAPI pad_thread(LPVOID unused) {
+    (void)unused;
+    static const char *dlls[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+    PFN_XGet get = NULL;
+    for (unsigned d = 0; d < sizeof dlls / sizeof *dlls && !get; d++) {
+        HMODULE x = LoadLibraryA(dlls[d]);
+        if (x) get = (PFN_XGet)(void *)GetProcAddress(x, "XInputGetState");
+    }
+    if (!get) return 0;
+    WORD prev[4] = { 0xffff, 0xffff, 0xffff, 0xffff };   // all "down" at first: a held button needs a release
+    DWORD scan = 0;
+    while (!g_pad.stop) {
+        Sleep(30);
+        for (DWORD i = 0; i < 4; i++) {
+            if (prev[i] == 0x7777 && GetTickCount() - scan < 2000) continue;   // an empty slot: rescan every 2 s
+            padstate_t st;
+            if (get(i, &st) != 0) { prev[i] = 0x7777; scan = GetTickCount(); continue; }
+            WORD b = st.pad.buttons, down = prev[i] == 0x7777 ? 0 : (WORD)(b & ~prev[i]);
+            prev[i] = b;
+            int id = down & 0x1000 ? (g_pad.kind == MB_OK ? IDOK : IDYES)        // A
+                   : down & 0x2000 ? (g_pad.kind == MB_OK ? IDOK : IDNO) : 0;    // B
+            if (!id) continue;
+            HWND box = NULL;
+            EnumThreadWindows(g_pad.tid, find_box, (LPARAM)&box);
+            if (box) {
+                ml_log("[setup] pad %lu: %s", (unsigned long)i, id == IDNO ? "B = No" : "A = Yes / OK");
+                PostMessageW(box, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), (LPARAM)GetDlgItem(box, id));
+            }
+        }
+    }
+    return 0;
+}
 static int msgbox(const char *title, const char *text, UINT flags) {
     WCHAR *wt = widen(title), *wx = widen(text);
+    g_pad.stop = 0; g_pad.tid = GetCurrentThreadId(); g_pad.title = wt ? wt : L""; g_pad.kind = flags & 0xf;
+    HANDLE th = CreateThread(NULL, 0, pad_thread, NULL, 0, NULL);
     int r = MessageBoxW(game_wnd(), wx ? wx : L"", wt ? wt : L"", flags | MB_TOPMOST | MB_SETFOREGROUND);
+    g_pad.stop = 1;
+    if (th) { WaitForSingleObject(th, 1000); CloseHandle(th); }
     free(wt); free(wx);
     return r;
 }
@@ -383,7 +430,8 @@ int setup_mod(const char *name, const char *dir) {
             "this mod and the place you got it from.\n\n"
             "Run the setup now?\n\n"
             "Yes: run the setup, then start the game with this mod.\n"
-            "No: start the game without this mod (you will be asked again next time).",
+            "No: start the game without this mod (you will be asked again next time).\n\n"
+            "On a controller: A = Yes, B = No.",
             title, name, mver, authors[0] ? "  by " : "", authors, dir, summary);
         text[sizeof text - 1] = 0;
         ml_log("[setup] %s: asking for consent (setup version %s)", name, ver);
