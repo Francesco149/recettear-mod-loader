@@ -36,7 +36,7 @@ local SE = ffi.cast('void (__cdecl *)(int)', 0x499519)
 local SETTSS = ffi.typeof('long (__stdcall *)(void *, unsigned, unsigned, unsigned)')   -- vtable 63
 local SETTEX = ffi.typeof('long (__stdcall *)(void *, unsigned, void *)')               -- vtable 61
 local PPV, PPPV, PINT, PVOID = ffi.typeof('void **'), ffi.typeof('void ***'), ffi.typeof('int *'), ffi.typeof('void *')
-local COLOROP, MODULATE, MODULATE2X = 1, 4, 5
+local COLOROP, MODULATE, MODULATE2X, ADDSIGNED = 1, 4, 5, 8
 
 local function dev() local d = ffi.cast(PPV, DEV)[0]; return d ~= nil and d or nil end
 local function vt(d, i, T) return ffi.cast(T, ffi.cast(PPPV, d)[0][i]) end
@@ -71,10 +71,11 @@ function N.fill(x, y, w, h, argb)
   FLUSH()
 end
 -- glyph text (ASCII / Shift-JIS).  align 'l' | 'c' (x = centre) | 'r' (x = right edge).  Colours are retail's
--- MODULATE2X pair by default (0xff7f7f7f white-ish, 0xff7f7f00 yellow = selected): `op` = 'x2' (default) or 'x1'.
+-- MODULATE2X pair by default (0xff7f7f7f white-ish, 0xff7f7f00 yellow = selected): `op` = 'x2' (default), 'x1', or
+-- 'add' (1.24: ADDSIGNED, the dark ink of retail's paper menus — the guild's rows: grey 0x7f7f7f = the font as drawn).
 function N.text(x, y, s, argb, scale, align, op)
   s = tostring(s)
-  colorop(op == 'x1' and MODULATE or MODULATE2X)
+  colorop(op == 'x1' and MODULATE or op == 'add' and ADDSIGNED or MODULATE2X)
   local c = bit.tobit(argb or 0xff7f7f7f)
   if align == 'c' then TEXTC(x, y, s, c, scale or 1) elseif align == 'r' then TEXTR(x, y, s, c, scale or 1)
   else TEXT(x, y, s, c, scale or 1) end
@@ -168,6 +169,39 @@ function N.help_box(x, y, lines, w, scale)
   if w == 0 then for _, l in ipairs(lines) do w = math.max(w, N.measure(l, scale)) end; w = w + 32 end
   N.panel(x, y, w, #lines * lh + 28)
   for i, l in ipairs(lines) do N.text(x + 16, y + 14 + (i - 1) * lh, l, 0xff7f7f7f, scale) end
+end
+-- ── retail's paper list menu (API 1.24): the Merchants' Guild / Market main menu's look (0x49404b: the item_win.tga
+-- panel src (0, 0, 400, 320) at (256, −8); rows 34 px apart in the dark font under ADDSIGNED, the selected one larger
+-- (1.0769 vs 0.8615, others 2 px lower); a sparkling "New" badge; the white hand at (328, 84 + 34·row), bobbing as
+-- retail's (0x435747: hand.tga src (192, 0, 232, 40), x − 8·sin(t / 10))).  Render only; the mod owns the state.
+-- list_menu{rows = {label | {label, new = bool, dim = bool}…}, sel (1-based), open (0..1: the panel slides in from
+-- the right), tick (for the bob / sparkle), x, y (panel origin, default 256, −8), title}
+local HAND_SLOT = 0x73cc770
+function N.hand(x, y, tick)
+  return N.quad(HAND_SLOT, x - math.sin((tick or 0) * 0.1) * 8, y - 20, 40, 40, 192, 0, 232, 40, 0xffffffff)
+end
+function N.list_menu(o)
+  local open = math.max(0, math.min(1, o.open or 1))
+  local px, py = (o.x or 256) + (1 - open) * (1 - open) * 420, o.y or -8
+  local tick = o.tick or 0
+  local ok = N.quad(slot('bmp/item_win.tga'), px, py, 400, 320, 0, 0, 400, 320, 0xffffffff)
+  if not ok then N.panel(px + 60, py + 40, 300, 60 + 34 * #o.rows) end
+  local ink = ok and 'add' or 'x2'
+  if o.title then N.text(px + 200, py + 44, o.title, 0xff7f7f7f, 0.7, 'c', ink) end
+  for i = #o.rows, 1, -1 do
+    local r = o.rows[i]
+    local label = type(r) == 'table' and (r.label or r[1]) or r
+    local sel = i == o.sel
+    local rx, ry = px + 120, py + 72 + (i - 1) * 34 + (o.title and 20 or 0)
+    local a = type(r) == 'table' and r.dim and 0x70 or 0xff
+    N.text(rx, ry + 12 + (sel and 0 or 2), label, a * 0x1000000 + 0x7f7f7f, sel and 1.0769231 or 0.8615385, 'l', ink)
+    if type(r) == 'table' and r.new then
+      local sp = math.sin(tick * 0.1)
+      local col = 0xff000000 + math.floor(sp * 64 + 191) * 0x10000 + math.floor(sp * 32 + 159) * 0x100 + 0x7f
+      N.text(rx - 38, ry + 16, 'New', col, 0.5, 'l', ink)   -- in the margin (retail's sits on the label's corner)
+    end
+  end
+  if o.sel and open >= 1 then N.hand(px + 72, py + 92 + (o.sel - 1) * 34 + (o.title and 20 or 0), tick) end
 end
 -- a colour swatch (argb) with a frame
 function N.swatch(x, y, w, h, argb)

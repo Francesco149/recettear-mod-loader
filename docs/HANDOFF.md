@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-07, S22 + S23 done: guest movesets, the Summoners' Camp; API 1.23)
+## Where we are (2026-12-08, S24 done: summoners polish; API 1.24)
 
 - S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
   pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
@@ -63,6 +63,16 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
+
+## S24 (2026-12-08): summoners polish (API 1.24, summoners 0.4.0)
+
+- SESSIONS "S24 result".  [L] reloads wait for retail's load thread (the Exit-Game-in-the-Catacombs crash), sprites
+  `extra` rows, adventurers `anims` / `on_skill`, `list_menu`, town `wide` / `layout`; [M] real attack clips for the
+  three guests, the ice raised early, the camp with framed cards + a guild-style menu + map hint + mirrored wide strips.
+- Owner checks: Exit Game inside the Catacombs (Deck: the crash was there); the feel of the new clips; the camp at the
+  owner's aspect (cards spread outward in widescreen; 21:9 not looked at).
+- Open: painted camp strips (ComfyUI on lame / ampere was not up; `tools/widebg` needs a `--scenes FILE` option for a
+  picture outside Recettear's data).
 
 ## S22 + S23 (2026-12-07): guest movesets, the Summoners' Camp (API 1.23)
 

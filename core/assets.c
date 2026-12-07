@@ -13,6 +13,7 @@
 #include "recolor.h"
 #include "MinHook.h"
 #include "loader_internal.h"
+#include "executor.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -308,11 +309,39 @@ static int glob_match(const char *g, const char *s) {
     return !*s;
 }
 
+// Retail links the single-threaded CRT (no stream / heap locks: no _lock, _mtinit in the exe) and does its file IO on
+// ONE thread at a time: while a stage / dialogue load runs on its worker (nowload 0x6a49958, dialogue load 0x6a49960)
+// the engine thread must not enter retail's loader — two threads in one FILE table read each other's bytes (seen
+// 2026-12-07 on the Deck: Exit Game inside a mod dungeon → the variants revert at the title while it loads → "left
+// the slot empty", then an AV in the archive decompressor 0x4349e5).  A reload asked for then waits for the load to end.
+#define VA_NOWLOAD   0x6a49958u
+#define VA_NOWLOAD2  0x6a49960u
+static int retail_loading(void) { return *(volatile int *)VA_NOWLOAD != 0 || *(volatile int *)VA_NOWLOAD2 != 0; }
+static char g_defer[64][128];
+static int g_ndefer, g_defer_job;
+static void defer_tick(void *u) {
+    (void)u;
+    if (!g_ndefer || retail_loading()) return;
+    char q[64][128];
+    int n = g_ndefer;
+    memcpy(q, g_defer, sizeof q[0] * (size_t)n);
+    g_ndefer = 0;
+    int done = 0;
+    for (int i = 0; i < n; i++) done += assets_reload(q[i]);
+    ml_log("[assets] %d deferred reload(s) after the load: %d slot(s)", n, done);
+}
+
 // re-run retail's loader for every resident slot whose path matches (main thread only: device + Lua's thread)
 int assets_reload(const char *glob) {
     if (!g_orig) return 0;
     char g[128];
     norm(g, glob, sizeof g);
+    if (retail_loading()) {
+        for (int i = 0; i < g_ndefer; i++) if (!strcmp(g_defer[i], g)) return 0;
+        if (g_ndefer < 64) strcpy(g_defer[g_ndefer++], g);
+        if (!g_defer_job) { g_defer_job = 1; exec_on_ev_c(EXEC_EV_TICK, defer_tick, NULL); }
+        return 0;
+    }
     struct { int *slot; char orig[128], path[88]; } todo[64];
     int n = 0;
     EnterCriticalSection(&g_cs);
@@ -508,6 +537,7 @@ static int l_load(lua_State *L) {
     if (!*(void **)0x73dfcbcu) { lua_pushnil(L); lua_pushliteral(L, "no device"); return 2; }
     int *s = assets_slot(path);
     if (!s) {
+        if (retail_loading()) { lua_pushnil(L); lua_pushliteral(L, "retail is loading (try again after it)"); return 2; }
         int k = -1;
         for (int i = 0; i < NMODSLOT; i++) if (!g_modslot[i][0]) { k = i; break; }
         if (k < 0) { lua_pushnil(L); lua_pushliteral(L, "all mod slots in use (free some)"); return 2; }

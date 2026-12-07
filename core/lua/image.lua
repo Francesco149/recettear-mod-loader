@@ -13,6 +13,7 @@
 --   img:get(x, y) -> r, g, b, a      img:set(x, y, r, g, b[, a])
 --   img:crop(x, y, w, h) -> img      (outside the source = transparent)
 --   img:blit(src, sx, sy, w, h, dx, dy[, over])     copy a block; over = true: only where src is opaque (alpha >= 128)
+--                                    over = 'blend' (1.24): source-over alpha compositing (text with soft edges onto a plate)
 --   img:flip_h() -> img              img:scale(w, h[, {filter = 'linear'}]) -> img   (area average when shrinking; growing: nearest, or
 --                                    bilinear with filter = 'linear' (1.22))
 --   img:key(r, g, b[, tol])          make that colour transparent (green-screen sheets); returns img
@@ -57,7 +58,19 @@ function I:blit(src, sx, sy, w, h, dx, dy, over)
   for y = 0, h - 1 do
     local s = src.px + ((sy + y) * src.w + sx) * 4
     local d = self.px + ((dy + y) * self.w + dx) * 4
-    if over then
+    if over == 'blend' then        -- source-over: soft edges (text, feathered cut-outs) keep what is under them
+      for x = 0, w - 1 do
+        local sp, dp = s + x * 4, d + x * 4
+        local sa = sp[3]
+        if sa == 255 then ffi.copy(dp, sp, 4)
+        elseif sa > 0 then
+          local da = dp[3]
+          local oa = sa + da * (255 - sa) / 255
+          for c = 0, 2 do dp[c] = floor((sp[c] * sa + dp[c] * da * (255 - sa) / 255) / oa + 0.5) end
+          dp[3] = floor(oa + 0.5)
+        end
+      end
+    elseif over then
       for x = 0, w - 1 do
         if s[x * 4 + 3] >= 128 then ffi.copy(d + x * 4, s + x * 4, 4) end
       end

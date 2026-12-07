@@ -44,6 +44,34 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S24 result (2026-12-08) — summoners polish: the Exit Game crash, real attack clips, the camp as a guild-style place (API 1.24, summoners 0.4.0)
+
+Owner (2026-12-07, after playing 0.3.0 on the Deck): the camp label's plate is see-through behind the text; a hint +
+arrow from Recettear to the camp; framed, smaller portraits for everyone (Recette / Tear too), high enough that the
+bubble never covers them; the SotES background widened like the others; the camp menu like the guild's; Arche looks
+stuck in a parry while attacking, Stella's attack is a taunt (keep it for charging); raise the ice crystal early by
+pressing again; use more of the poses; Exit Game inside the Catacombs crashes every time.
+- Crash: the Deck's `rml.log` had it twice — `[assets] reload bmp/hpmp_base.tga: … slot empty`, then an AV in retail's
+  archive decompressor `0x4349e5` under our reload.  Retail's CRT is single-threaded; the variants' revert at the title
+  called its loader while the title's load ran on the worker.  [L] `assets_reload` queues while nowload `0x6a49958` /
+  `0x6a49960` is set (run on the first tick after), `assets.load` refuses then.  Not reproducible under lockstep (it
+  waits for workers); the guard itself is tested with the flag forced.  Owner check: Exit Game in the Catacombs on the Deck.
+- [L] sprites `extra` (whole clips with their own timing in free LUT rows), adventurers `anims` (pose of a retail move:
+  rec +0 vs +20), `on_skill`, `m.records / charge / flag`, `m.anim(name, restart)`; `img:blit 'blend'`;
+  `ui.native.list_menu / hand`, text op `'add'`; town `wide`, `layout`, `on_map`; `widened()` left / right / rect.
+- [M] Arche: slash 104–108, rising slash 160–164, turn-and-lunge 168–172, charge 146 / 147 (sword drawn back), thrust
+  112 / 113 / 117–119; Louie's skills drawn as her somersault (136–142) and a wave slash.  Timings unchanged (owner: the
+  combo feels fine).  Stella: dagger 104–108, charging = the eyes-shut pose 144–146 (the old "attack"), throw 64–67,
+  book chant 80–84, a pose per spell.  Sana: staff 65–71, book, point, poke, twirl, bow.  Ice (record 97): the skill
+  key again raises the crystal where the marker is — during the cast (Lua wrapper) or from idle (`on_skill`, no recast).
+- [M] camp: every speaker is a framed 214×234 card (busts ×1.25 on their own beige; Recette / Tear cut from retail's
+  standees), at face height; the menu = host card + her line in retail's event bubble + `list_menu`; map label
+  blended; the hint under Recettear's plate + an arrow at the camp's; widescreen = `strips\camp_L / R` when shipped,
+  else the picture's own outer columns mirrored and softened (made on the user's PC).
+- Open: painted strips for the camp (the widebg recipe) need ComfyUI on lame / ampere — both were serving an LLM, not
+  switched (owner's call).  21:9: the cards' spread there is unchecked.  Engine facts: openrecet
+  `docs/findings/probes/mod-loader-s24-polish.md`.
+
 ## S22 + S23 result (2026-12-07) — guest movesets, the Summoners' Camp (API 1.23, summoners 0.3.0)
 
 Owner (2026-12-07): build movesets + the custom area; the Catacombs hint right over Jade Way; camp jokes about the

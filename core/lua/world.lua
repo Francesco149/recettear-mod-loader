@@ -1965,6 +1965,28 @@ function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
         end
       end
     end
+    -- extra animations (1.24): def.extra = {[a] = {anim = def anim name, dur = ticks | {per frame}, loop}} written
+    -- whole into LUT row a (0..19; a row the char's own code never plays, or one it plays that retail left empty):
+    -- the def's frames with their own durations, then HALT (hold the last frame) or −1 (loop).  The anim tick 0x482a71
+    -- reads the row like any other, so 0x482a51(anim rec, a) plays it.
+    for a, ex in pairs(def.extra or {}) do
+      local an = def.anims[ex.anim or '']
+      if type(a) == 'number' and a >= 0 and a <= 19 and an and #an.frames > 0 then
+        local n = math.min(#an.frames, 41)
+        for k = 1, n do
+          local pick = an.frames[k]
+          local forms = type(pick) == 'table' and pick or { pick, pick, pick, pick, pick }
+          local r = lut_row(c, a, k - 1)
+          for b = 0, 4 do
+            local fm = forms[b + 1] or forms[1]
+            if fm < 0 or fm >= nf then fm = forms[1] end
+            mem.write_i32(r + 4 * b, fm)
+          end
+          mem.write_i32(r + 20, math.max(1, type(ex.dur) == 'table' and (ex.dur[k] or ex.dur[#ex.dur]) or ex.dur or 4))
+        end
+        mem.write_i32(lut_row(c, a, n), ex.loop and -1 or 0x3ff)
+      end
+    end
     mem.write_i32(d + 0x48, def.frame_w); mem.write_i32(d + 0x4c, def.frame_h or def.frame_w)
     mem.write_i32(d + 0x50, def.scale or 100); mem.write_i32(d + 0x54, def.y_origin)
     local off = (tonumber(ffi.cast('uint32_t', buf)) - fdata()) % 4294967296
@@ -2003,7 +2025,8 @@ function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
   -- (the foot point in the picture)}; anims = {name = {frames = {i | {5 indices for the facing banks}…}, hold}} with
   -- 1-based frame indices; opts = {atlas, scale (×100, default 100), atlas_w (default 512), map, flip (true = mirror
   -- the frames: retail's sheets face LEFT in the side banks — the leaf 0x45a56f mirrors facings 0..4 — so frames
-  -- drawn facing right need it; checked on Louie / Charme 2026-12-07)}.  Identical frames share a form; empty cells are
+  -- drawn facing right need it; checked on Louie / Charme 2026-12-07), extra (1.24: {[retail anim row] = {anim, dur,
+  -- loop}}: whole animations with their own timing in free LUT rows, see overlay)}.  Identical frames share a form; empty cells are
   -- left out.
   function S.pack(frames, anims, opts)
     opts = opts or {}
@@ -2113,7 +2136,7 @@ function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
       A[name] = { frames = seq, hold = an.hold }
     end
     return { atlas = opts.atlas, atlas_w = AW, atlas_h = AH, frame_w = fw, frame_h = fh, y_origin = yo,
-             scale = opts.scale or 100, forms = flist, cells = cells, anims = A, map = opts.map }
+             scale = opts.scale or 100, forms = flist, cells = cells, anims = A, map = opts.map, extra = opts.extra }
   end
   -- save(def, path): the def as a sprite file (S.load reads it back)
   function S.save(def, path)
@@ -2248,7 +2271,35 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local vstr = {}
   -- the move context: one table, refreshed per call
   local m = { A = 0x10, B = 0x20, SKILLS = 0x3e00, p = P }
-  function m.anim(n) F_ANIM(P + PO.ANIM, n) end
+  -- anim(n | name): a retail anim row, or (1.24) one of the sprite's extra animations by its def name
+  local function anim_index(v, n)
+    if type(n) ~= 'string' then return n end
+    local sp = v and v.sprite
+    if not sp or not sp.extra then return nil end
+    if not sp.extra_index then
+      sp.extra_index = {}
+      for a, ex in pairs(sp.extra) do if ex.anim and sp.extra_index[ex.anim] == nil then sp.extra_index[ex.anim] = a end end
+    end
+    return sp.extra_index[n]
+  end
+  function m.anim(n, restart)
+    local a = anim_index(m.v, n)
+    if not a then return false end
+    if restart then mem.write_i32(P + PO.ANIM + 20, -1) end
+    F_ANIM(P + PO.ANIM, a)
+    return true
+  end
+  function m.charge() return mem.read_i32(P + 3644) or 0 end      -- retail's per-move charge counter / flag
+  function m.flag() return mem.read_i32(P + 3648) or 0 end
+  -- records(kind) → the party's live hit records of that kind {addr…} (+0x98 timer, +0x5c pos, +0x68 velocity)
+  function m.records(kind)
+    local out = {}
+    for i = 0, MV.NREC - 1 do
+      local a = MV.REC + MV.RSIZE * i
+      if mem.read_i32(a) == kind and mem.read_u32(a + 0x10) == P then out[#out + 1] = a end
+    end
+    return out
+  end
   function m.se(id) SE(id) end
   function m.voice(path) if not vstr[path] then vstr[path] = ffi.new('char[?]', #path + 1, path) end F_VOICE(vstr[path]) end
   function m.held(mask) local ip = mem.read_u32(P + PO.INPUT) return ip and ip ~= 0 and bit.band(mem.read_u16(ip) or 0, mask or 0x10) ~= 0 end
@@ -2320,13 +2371,42 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     ffi.cast('void (__cdecl *)(int)', m.va)(P)
   end
   local scratch = {}
+  local STATE_NAME = {}
+  for k, st in pairs(MV.STATES) do STATE_NAME[st] = k end
+  -- anims (1.24): the pose a retail move shows.  Retail's code keeps asking for its own anim (0x482a51 compares the
+  -- rec's +20); the rec's +0 is the row the tick / the leaf read — after the state function ran, +0 gets the variant's
+  -- row while +20 keeps retail's, so retail's next set is still a no-op and its own next anim resets both.
+  local function anims_apply(ap, s, t)
+    local A = ap.v.anims
+    local req, shown = mem.read_i32(P + PO.ANIM + 20), mem.read_i32(P + PO.ANIM)
+    if not req or req ~= shown then return end
+    local name = STATE_NAME[s]
+    local want
+    if type(A) == 'function' then
+      m.v, m.t, m.state = ap.v, t, s
+      local ok, r = pcall(A, name, req, m)
+      if not ok then log('[adventurers] anims: ' .. tostring(r)); ap.v.anims = nil return end
+      want = r
+    else
+      want = A[name] and A[name][req]
+    end
+    local a = want ~= nil and anim_index(ap.v, want) or nil
+    if a and a ~= req then mem.write_i32(P + PO.ANIM, a) end
+  end
   moves_install = function(def)
     local chr = SP.ADVENTURER_CHR[def.moveset or def.base]
     for st, va in pairs(MV.FN[chr] or {}) do
-      if not MV.hooked[va] and def.moves then
+      if not MV.hooked[va] and (def.moves or def.anims) then
         MV.hooked[va] = true
-        hook.typed(va, 'void __cdecl (int)', { pre = function(ctx)
+        hook.typed(va, 'void __cdecl (int)', { post = function(ctx)
           local ap = adv.applied
+          local e = ctx.rml_anim
+          if e and ap and ap.v.anims and ctx.args[1] == P then anims_apply(ap, e[1], e[2]) end
+        end, pre = function(ctx)
+          local ap = adv.applied
+          if ap and ap.v.anims and ctx.args[1] == P then
+            ctx.rml_anim = { mem.read_i32(P + PO.ACT), (mem.read_i32(P + PO.ACTT) or 0) + 1 }
+          end
           local mv = ap and ap.v.moves
           if not mv or ctx.args[1] ~= P then return end
           local s = mem.read_i32(P + PO.ACT)
@@ -2348,6 +2428,20 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
           end
         end })
       end
+    end
+    -- on_skill (1.24): fn(k 1..5, m) → false = that skill press does nothing (no SP spent, no state): the skill
+    -- start 0x489c79 (the skill-key path 0x489d52 and the B path both end there; +3872 = the skill index)
+    if def.on_skill and not MV.skill_hooked then
+      MV.skill_hooked = true
+      hook.typed(0x489c79, 'int __cdecl (int)', { pre = function(ctx)
+        local ap = adv.applied
+        local f = ap and ap.v.on_skill
+        if not f or ctx.args[1] ~= P then return end
+        m.v, m.t, m.state = ap.v, mem.read_i32(P + PO.ACTT) or 0, mem.read_i32(P + PO.ACT) or 0
+        local ok, r = pcall(f, (mem.read_i32(P + 3872) or 0) + 1, m)
+        if not ok then log('[adventurers] on_skill: ' .. tostring(r)); ap.v.on_skill = nil return end
+        if r == false then ctx.blocked = true; ctx.ret = 0 end
+      end })
     end
     if def.hits and not MV.spawn_hooked then
       MV.spawn_hooked = true
@@ -2453,7 +2547,7 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     adv.by_id[def.id] = def
     adv.list[def.base] = adv.list[def.base] or {}
     table.insert(adv.list[def.base], def)
-    if def.moves or def.hits then moves_install(def) end
+    if def.moves or def.hits or def.anims or def.on_skill then moves_install(def) end
     return true
   end
   function A.variants(base) return adv.list[base] or {} end
@@ -2968,10 +3062,32 @@ function B.town(mem, sym, hook, log, cfg_get, cfg_set, extras)
     local ok, v = pcall(p.state)
     return ok and tonumber(v) or 1
   end
+  -- widescreen (1.24): the scene's picture path is retail's plaza (bg_hiro1): while the place is on, that path's wide
+  -- strips (another mod's, for the plaza) are swapped for the place's own (def.wide = {left, right, inset}) or taken
+  -- off, and put back when it closes
+  local screen = extras and extras.screen
+  local function wide_on(p)
+    if not screen or town.wide_prev ~= nil then return end
+    local cur = screen.widened()[TW.BG]
+    town.wide_prev = cur or false
+    local w = p.wide
+    if w and w.left and w.right then
+      local ok, err = screen.widen(TW.BG, w.left, w.right, nil, { inset = w.inset or 0 })
+      if not ok then log('[town] wide strips: ' .. tostring(err)); screen.widen(TW.BG, nil) end
+    elseif cur then screen.widen(TW.BG, nil) end
+  end
+  local function wide_off()
+    if not screen or town.wide_prev == nil then return end
+    local prev = town.wide_prev
+    town.wide_prev = nil
+    if prev then screen.widen(TW.BG, prev.left, prev.right, prev.rect, { inset = prev.inset or 0 })
+    else screen.widen(TW.BG, nil) end
+  end
   local function deactivate()
     if not town.active then return end
     town.active, town.leaving = false, false
     if town.bgcol then mem.patch(TW.BGCOL, town.bgcol); town.bgcol = nil end
+    wide_off()
     if assets and town.place.background then assets.replace(TW.BG, nil) end
     if town.place.on_exit then pcall(town.place.on_exit, T) end
   end
@@ -3008,6 +3124,7 @@ function B.town(mem, sym, hook, log, cfg_get, cfg_set, extras)
         local ok, err = assets.replace(TW.BG, p.background)
         if not ok then log('[town] background: ' .. tostring(err)) end
       end
+      wide_on(p)
     end })
     hook.typed(0x45e2dd, 'void __cdecl (void)', { pre = function(ctx)
       local p = town.place
@@ -3055,6 +3172,13 @@ function B.town(mem, sym, hook, log, cfg_get, cfg_set, extras)
     return true
   end
   function T.place() return town.place end
+  -- layout(i) → x, y, row: place i's label plate on the map's 640×480 frame (0x5fd590 + 12·i; 0 = home, 7 = the mod
+  -- place) — for hints drawn over the map (ui.native on_draw "map")
+  function T.layout(i)
+    local a = 0x5fd590 + 12 * i
+    return mem.read_f32(a), mem.read_f32(a + 4), mem.read_i32(a + 8)
+  end
+  function T.on_map() return mem.read_i32(TW.MODE) == 8 and mem.read_i32(TW.COUNT) == 8 end
   function T.active() return town.active end
   function T.cursor() return mem.read_i32(TW.SEL) end            -- the map's selection (7 = the mod place)
   function T.ticks() return town.ticks end

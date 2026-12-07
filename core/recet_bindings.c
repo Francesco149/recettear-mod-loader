@@ -1,5 +1,6 @@
 // core/recet_bindings.c — Recettear's mod.game bindings (title / save / scene), built from the embedded
 // core/lua/game.lua.  Each is a togglable binding (game_bindings.h): mod.game.disable("save") hides it.
+#include "widebg.h"
 #include "interp.h"
 #include "game_bindings.h"
 #include "lua_host.h"
@@ -54,6 +55,7 @@ static void build(lua_State *L, const char *id) {
     lua_newtable(L); interp_push_lua(L);   // extras: the gfx interp functions (camera: interp_view)
     store_push_module(L); lua_setfield(L, -2, "store");
     assets_push_lua(L); lua_setfield(L, -2, "assets");    // sprites: sheet replacement + reload
+    lua_newtable(L); widebg_push_lua(L); lua_setfield(L, -2, "screen");   // town: the place's own wide strips
     exec_push_on_ev(L, EXEC_EV_TICK); lua_setfield(L, -2, "on_tick");   // adventurers: the trip watch   // + the mod.store module (save: the run identity)
     if (lua_pcall(L, 7, 1, 0) != 0) { ml_log("[game] binding %s failed: %s", id, lua_tostring(L, -1)); lua_pop(L, 1); lua_newtable(L); }
 }

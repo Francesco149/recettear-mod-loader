@@ -186,6 +186,12 @@ static int l_widened(lua_State *L) {
         lua_pushnumber(L, e->s[1].w); lua_setfield(L, -2, "right_w");
         lua_pushboolean(L, e->s[0].hd && e->s[1].hd); lua_setfield(L, -2, "hd");
         lua_pushinteger(L, e->inset); lua_setfield(L, -2, "inset");
+        lua_pushstring(L, e->s[0].file); lua_setfield(L, -2, "left");     // 1.24: the registration itself, so a
+        lua_pushstring(L, e->s[1].file); lua_setfield(L, -2, "right");    // temporary swap can put it back
+        lua_createtable(L, 0, 4);
+        { static const char *f[4] = { "x", "y", "w", "h" };
+          for (int k = 0; k < 4; k++) { lua_pushinteger(L, e->rect[k]); lua_setfield(L, -2, f[k]); } }
+        lua_setfield(L, -2, "rect");
         lua_setfield(L, -2, e->path);
     }
     return 1;

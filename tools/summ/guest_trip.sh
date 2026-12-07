@@ -3,7 +3,9 @@
 R=$1; B=$2; ID=$3; UP=${4:-0}
 cd /opt/src/recettear-mod-loader; export RML_HOME=${RML_HOME:-/mnt/ephemeral/recettear-mod-loader}
 tools/rml down $R >/dev/null 2>&1
-timeout 230 tools/rml up $R --movie guild-roster-8 --cut 1330 --mods summoners --cfg setup_trust=summoners --modcfg 'summoners.sotes_dir=Z:\mnt\ephemeral\opensummoners\game\enold\' | tail -1
+timeout 230 tools/rml up $R --movie guild-roster-8 --cut 1330 --mods summoners --cfg setup_trust=summoners $SUMM_CFG --modcfg 'summoners.sotes_dir=Z:\mnt\ephemeral\opensummoners\game\enold\' | tail -1
+# the camp's node (Down from home) is hidden until the movie's own input is over: it would walk into the camp
+tools/rml lua $R 'local p = mod.game.town.place() if p then p.visible = function() return mod.frame() > 1370 end end' >/dev/null
 timeout 200 tools/rml wait $R 'return mod.frame() > 1370' >/dev/null
 tools/rml lua $R "mod.mem.write_i32(0x5c5a9c, $((B+1))) return {row=mod.game.adventurers.guild_row(), sel=mod.game.adventurers.select($B, '$ID')}"
 tools/rml tap $R --wait '.*10' A '.*40' A '.*40' A '.*40' >/dev/null

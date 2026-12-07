@@ -325,3 +325,18 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   `D` ×3 from the guild reaches sel 7, `A` enters (scene 16, story scene 1), `A` through the lines → menu; `D A` =
   the gift (storage +1), `B` leaves (mode 8, `time.owed()` true, `0x45e377` back to 0xff000000).
 
+## Commands (S24)
+
+- `tools/summ/guest_trip.sh R BASE ID [UP]` / `camp_map.sh R`: `SUMM_CFG="width=854 height=480 aspect=fill"` adds
+  loader cfg (one `--cfg` list: a second `--cfg` would drop `setup_trust`).  Both hide the camp's node until the
+  movie's input is over.  With `UP=1` the first Catacombs visit stops on the bag screen's tutorial banner: `A .*40 A`.
+- Frame-accurate move strips: a tick hook that calls `mod.screen.shot` while the party's state `0x56db048` ≠ 0, then a
+  contact sheet (the game free-runs between `rml` commands, so shots taken between taps are not tick-aligned).
+- Ice raised early: `2 .*40 2` (inside the cast) and `2 .*74 2` (from idle): record 97's timer `+0x98` jumps to 68,
+  the state log shows one cast only.
+- Load-thread guard: `mod.mem.write_i32(0x6a49958, 1)`, `mod.assets.reload(path)` → 0, `mod.assets.load(…)` → nil,
+  "retail is loading", flag back to 0 in the same chunk; the log then has `[assets] 1 deferred reload(s) after the
+  load`.  Exit Game inside the Catacombs under lockstep reaches the title either way (lockstep waits for the worker).
+- Camp: story scene (cards at 4:3: x 43..257 / 383..597, y 64..298; the bubble from y 304), then the menu (host card,
+  her bubble, `list_menu`); map hint with the cursor on Recettear.
+
