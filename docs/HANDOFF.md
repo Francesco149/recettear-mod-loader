@@ -76,6 +76,12 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   setup_trust=summoners`: 9 mods, summoners setup, HD pack on the RTX 5060, title strips HD); Deck `--setup` from a
   local registry (9 mods installed, handheld cfg; old install in `~/rml-backup-2026-12-07` on the Deck); wine
   (consent dialog answered Yes by xdotool, setup 308 files).  Not yet: the game on the Deck (owner was playing).
+- Owner 2026-12-07: backgrounds are NOT AI-upscaled (detail loss): hd-textures excludes bg_* / worldmap_* / title_bg2 /
+  boukenguild_bg and no longer passes --widen (strips + pictures = the game's own magnification); the wide strips stay.
+  A fresh Windows install = borderless + fill.  Setup dialogs take the pad (A = Yes, B = No; Deck-tested).
+- Deck (2026-12-07): fresh `--setup` → Game Mode: consent by pad, summoners setup, HD pack on the GPU under Proton
+  (491 pictures, 202 s), widened title at 16:10.  Pages: `/mnt/ephemeral/rml-hd/report/widebg_v6.html` (strips),
+  `hd_showcase.html` (stock vs HD as shipped; shots `/mnt/ephemeral/rml-hd/showcase2`).
 - Unreleased: wide-backgrounds / hd-textures / summoners need the strips + hd bin served (gitignored) and loader 0.6.0.
 
 ## Next: S9 follow-ups (owner decisions first), then the S12 leftovers
