@@ -58,15 +58,22 @@ static void release_tex(strip_t *s) {
 }
 static void release(strip_t *s) { release_tex(s); memset(s, 0, sizeof *s); }
 static int readable(const char *f) { FILE *fp = fopen(f, "rb"); if (fp) fclose(fp); return fp != NULL; }
-// the HD pack's version of a strip file: <hd dir>widebg\<file name>.png, else NULL
-static uint8_t *hd_strip(const char *file, size_t *n) {
+// the HD pack's version of a strip file: <hd dir>widebg\<file name>.png ("" = no pack)
+static void hd_path(const char *file, char *f, size_t nf) {
     const char *d = assets_hd_dir();
-    if (!d || !d[0]) return NULL;
+    f[0] = 0;
+    if (!d || !d[0]) return;
     const char *b = file;
     for (const char *c = file; *c; c++) if (*c == '\\' || *c == '/') b = c + 1;
-    char f[MAX_PATH * 2];
-    _snprintf(f, sizeof f, "%swidebg\\%s.png", d, b);
-    f[sizeof f - 1] = 0;
+    _snprintf(f, nf, "%swidebg\\%s.png", d, b);
+    f[nf - 1] = 0;
+}
+// a strip's HD bytes, only when the pack has both sides (never an HD strip beside a native one)
+static uint8_t *hd_strip(const strip_t *s, const strip_t *other, size_t *n) {
+    char f[MAX_PATH * 2], o[MAX_PATH * 2];
+    hd_path(s->file, f, sizeof f);
+    hd_path(other->file, o, sizeof o);
+    if (!f[0] || !readable(o)) return NULL;
     return slurp(f, n);
 }
 void widebg_flush(void) { InterlockedIncrement(&g_gen); }
@@ -115,7 +122,7 @@ void *widebg_tex(const widebg_t *ce, int side, void *dev8, float *w, float *u1, 
     if (s->gen != gen && dev8) { release_tex(s); s->gen = gen; }   // the HD pack changed: pick the file again
     if (!s->tex && !s->failed && s->file[0] && dev8) {
         size_t n = 0;
-        uint8_t *bytes = hd_strip(s->file, &n);
+        uint8_t *bytes = hd_strip(s, &e->s[(side & 1) ^ 1], &n);
         s->hd = bytes != NULL;
         if (!bytes) bytes = slurp(s->file, &n);
         if (!bytes) { ml_log("[widebg] %s: cannot read %s", e->path, s->file); s->failed = 1; return NULL; }

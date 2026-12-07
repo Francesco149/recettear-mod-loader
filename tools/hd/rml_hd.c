@@ -698,6 +698,7 @@ typedef struct { char name[132]; uint32_t crc; int w, h, x0, y0, cw, ch, opaque,
 #define MAXINC 32
 static const char *g_inc[MAXINC], *g_exc[MAXINC], *g_pinc[MAXINC];
 static int g_ninc, g_nexc, g_npinc;
+static const char *g_widen;   // --widen DIR
 static int pixel_mode(const char *name) {   // the pixel-art engine's mode for this picture, PIX_NONE = the model's
     for (int i = 0; g_pixel && i < g_npinc; i++) if (!strncmp(name, g_pinc[i], strlen(g_pinc[i]))) return g_pixel;
     return PIX_NONE;
@@ -735,7 +736,7 @@ static int manifest_has(const char *name, uint32_t crc, const char *engine) {
 // --prune: the outputs of pictures this run does not want are deleted, their manifest lines dropped
 static void manifest_prune(const char *out) {
     int drop = 0;
-#define KEEP(n) (wanted(n) || !strncmp(n, "widebg/", 7))   // --widen's entries are not game paths
+#define KEEP(n) (strncmp(n, "widebg/", 7) ? wanted(n) : g_widen != NULL)   // --widen's entries: kept while it is given
     for (int i = 0; i < g_nman; i++) if (!KEEP(g_man[i].name)) drop++;
     if (!drop) return;
     char mp[1100], tmp[1110];
@@ -816,7 +817,6 @@ static int g_prune;
 
 // ── --widen: HD wide-background strips, upscaled together with the picture they continue ─────────────────────────
 typedef struct { char path[132], left[160], right[160]; int rect[4], inset; uint32_t crc; double mp; } wjob_t;
-static const char *g_widen;
 static wjob_t *g_wj; static int g_nwj;
 static const char *base_name(const char *p) { const char *b = p; for (; *p; p++) if (*p == '/' || *p == '\\') b = p + 1; return b; }
 static uint8_t *load_rgba(const char *file, int *w, int *h) {
@@ -912,7 +912,11 @@ static int widen_one(const char *out, const wjob_t *j, const char *model_engine,
             free(up);
             if (!rc) {
                 FILE *mf = fopen(manifest, "a");
-                if (mf) { fprintf(mf, "widebg/%s %08x %d %s %d %d\n", base_name(j->left), j->crc, g_scale, model_engine, W, h); fclose(mf); }
+                if (mf) {   // both strips listed (--prune without --widen deletes both); the left one is the up-to-date key
+                    fprintf(mf, "widebg/%s %08x %d %s %d %d\n", base_name(j->right), j->crc, g_scale, model_engine, W, h);
+                    fprintf(mf, "widebg/%s %08x %d %s %d %d\n", base_name(j->left), j->crc, g_scale, model_engine, W, h);
+                    fclose(mf);
+                }
             }
         }
     }
