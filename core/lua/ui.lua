@@ -561,11 +561,13 @@ end
 -- done, 2D states set, minimap / enemy plate / chain counter not drawn yet).
 -- 1.20: on_draw(fn, "adventurers") = after the Adventurers' Guild scene render 0x45cc85 (scene 11: portrait, list,
 -- bag, dungeon map, floor list).
-local SITES = { house = 0x40c962, map = 0x49e3a3, guild = 0x494a73, dungeon = { 0x407cac, 0x40a9e0 }, adventurers = 0x45cc85 }
+-- 1.23: on_draw(fn, "place") = after the place scene render 0x45e353 (scene 16: a mod's town place, mod.game.town).
+local SITES = { house = 0x40c962, map = 0x49e3a3, guild = 0x494a73, dungeon = { 0x407cac, 0x40a9e0 }, adventurers = 0x45cc85,
+                place = 0x45e353 }
 local hud = {}
 function N.on_draw(fn, where)
   where = where or 'house'
-  local target = assert(SITES[where], 'on_draw: where = "house" | "map" | "guild" | "dungeon" | "adventurers"')
+  local target = assert(SITES[where], 'on_draw: where = "house" | "map" | "guild" | "dungeon" | "adventurers" | "place"')
   local only, phase = nil, 'post'
   if type(target) == 'table' then only, phase, target = target[2], 'pre', target[1] end
   local list = hud[where]

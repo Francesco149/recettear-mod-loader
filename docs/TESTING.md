@@ -311,3 +311,17 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   record (`save.bank_va(slot) + 0x2ceb0 + 0x6c·base`) == the base's own; the working bank keeps the guest's.
 - Headless wine has no audio device: DirectMusic never comes up (`0x96430fc` = 0), so `audio.load_track` answers
   "audio not up" there; music is a Windows check.  `mod.media.to_wav` does work under wine (gstreamer WMA).
+
+## Commands (S22 / S23)
+
+- Guest movesets: `tools/summ/guest_trip.sh R BASE ID` (guild-roster-8 → hire → Jade Way 1F; the summoners setup needs
+  the SotES files, as S20).  Then `tools/rml tap R A '.*8' A '.*12' A` (Arche's combo: 3 records), `'A*75' '.*60'`
+  (charge → thrust), Sana `1` (Wind Cutter: 3 records of kind 81, velocity fanned), Stella = chr 28 with Caillou's SP
+  row.  The script logs `REC` (state / tick / seq per tick) in the dev env.  Wait for the movie's cut frame before
+  input (`mod.frame() > 1370`): its own input runs to 1330.
+- Revert: `mod.game.adventurers.select(1, "stella")` / `select(1, nil)` → `0x437313` / `0x474b9d` 28 → 27 and the SP /
+  skill rows back.
+- Camp: `tools/summ/camp_map.sh R` (leaves the guild to the map; hides node 7 until the movie's input is over), then
+  `D` ×3 from the guild reaches sel 7, `A` enters (scene 16, story scene 1), `A` through the lines → menu; `D A` =
+  the gift (storage +1), `B` leaves (mode 8, `time.owed()` true, `0x45e377` back to 0xff000000).
+

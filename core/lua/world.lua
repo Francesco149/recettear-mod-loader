@@ -159,6 +159,15 @@ function B.inventory(mem, sym, hook, log)
     for i = 0, (V.count() or 0) - 1 do t[#t + 1] = bd(mem, 6 + i) end
     return hlist(mem, t)
   end
+  -- give(id [, plus]) (API 1.23): one item into storage through retail's own add 0x468d22 (the first free slot of
+  -- the bank list +24, count +0x2bb18, the encyclopedia mark 0x49126b) — what the map's day-one gift 0x49e27d does.
+  -- Saved like any retail item.  false when storage is full or the id is not an item.
+  function V.give(id, plus)
+    if type(id) ~= 'number' or id < 0 or lookup_slot(id) < 0 then return false end
+    if (V.count() or 0) >= 20000 then return false end
+    ffi.cast('void (__cdecl *)(int)', 0x468d22)(bit.bor(bit.lshift(id, 6), plus or 0))
+    return true
+  end
   function V.bag_size() return mem.read_i32(0x5c5a98) end      -- 20 / 25 / 30 / 35 by merchant level
   function V.bag()
     local t = {}
@@ -987,8 +996,65 @@ function B.debt(mem, sym, hook, log)
 end
 
 -- ── dialog / event scripts (iv/iv%d_%d.ivt; openrecet scene1_dialogue*) ──
-function B.dialog(mem)
+-- mod scripts (API 1.23): dialog.source(g, s, text | fn(g, s) → text) — an event script of the mod's own, compiled
+-- by retail like any iv/iv<g>_<s>.ivt.  The compiler 0x46ddea tries the loose file first (fopen at 0x46de1f): for a
+-- registered id that call opens a file the loader writes (rml_iv\ beside the exe) from the text at that moment.  Ids:
+-- groups 20..46 (retail uses 0..19; the seen bytes 60·g + s stay inside the bank and the save header).  The text gets
+-- CRLF line ends (msg text is copied up to CR), ';' → ',' (a ';' is the compiler's modal syntax-error box) and an
+-- end: line if missing.  The seen bytes end: writes (bank +0x2d3a0 + 60·g + s, header 0x56e5790 + 60·g + s) are put
+-- back when the script is over: saves stay vanilla.  openrecet probes/mod-loader-s17-text-and-scenes.md §1b.
+local dsrc = { map = {}, hooked = false, keep = {}, seen = nil }
+function B.dialog(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local D = {}
+  local function seen_at(g, s) return bank(mem) + 0x2d3a0 + 60 * g + s, 0x56e5790 + 60 * g + s end
+  function D.source(g, s, src)
+    if type(g) ~= 'number' or g < 20 or g > 46 or type(s) ~= 'number' or s < 0 or s > 59 then
+      error('dialog.source: mod scripts are groups 20..46, numbers 0..59', 2)
+    end
+    dsrc.map[g * 100 + s] = src
+    if dsrc.hooked or not hook then return true end
+    dsrc.hooked = true
+    pcall(ffi.cdef, 'int CreateDirectoryA(const char *, void *);')
+    pcall(ffi.C.CreateDirectoryA, 'rml_iv', nil)
+    hook.callsite(0x46de1f, { pre = function(ctx)
+      local gg, ss = mem.read_i32(0x5c7a2c) or -1, mem.read_i32(0x5c7a30) or -1
+      local e = dsrc.map[gg * 100 + ss]
+      if not e then return end
+      local text = e
+      if type(e) == 'function' then
+        local ok, r = pcall(e, gg, ss)
+        if not ok then log('[dialog] source ' .. gg .. '_' .. ss .. ': ' .. tostring(r)) return end
+        text = r
+      end
+      if type(text) ~= 'string' then return end
+      text = text:gsub('\r\n', '\n'):gsub('\r', '\n'):gsub(';', ',')
+      if not text:find('\nend:') and not text:find('^end:') then text = text .. '\nend:\n' end
+      text = text:gsub('\n', '\r\n')
+      local path = ('rml_iv\\iv%d_%d.ivt'):format(gg, ss)
+      local f = io.open(path, 'wb')
+      if not f then log('[dialog] cannot write ' .. path) return end
+      f:write(text); f:close()
+      local b = dsrc.keep[path] or ffi.new('char[?]', #path + 1, path)
+      dsrc.keep[path] = b
+      mem.write_u32(ctx.esp, tonumber(ffi.cast('uint32_t', b)))
+      local a, h = seen_at(gg, ss)
+      dsrc.seen = { a, mem.read_u8(a), h, mem.read_u8(h), started = false }
+    end })
+    if extras and extras.on_tick then
+      extras.on_tick(function()
+        local sn = dsrc.seen
+        if not sn then return end
+        local st = D.state() or 0
+        if st ~= 0 then sn.started = true
+        elseif sn.started then
+          mem.write_u8(sn[1], sn[2]); mem.write_u8(sn[3], sn[4])
+          dsrc.seen = nil
+        end
+      end)
+    end
+    return true
+  end
+  function D.sourced(g, s) return dsrc.map[g * 100 + s] ~= nil end
   function D.state() return mem.read_i32(0x438b1c8) end       -- 0 none, 2 loading, 1 running
   function D.active() return (D.state() or 0) ~= 0 end
   function D.script() return mem.read_i32(0x5c7a2c), mem.read_i32(0x5c7a30) end   -- group, number (current / last)
@@ -2088,6 +2154,7 @@ end
 local ADV = { NAMES = 0x5c65d4, PROFILE = 0x5c6550, REC = 0x5cc680, STATS = 0x73ae058, PORTRAIT = 0x73da0a0,
               LIST_ON = 0x6a49b5c, ROW = 0x5c5a9c, IDS = 0x7477e70, EDGE = 0x73dddd4, MODE = 0x438b1c0,
               STAGE = 0x438b4dc, COMMIT = 0x6a49b44, HIRED = 0x438b7d8, L = 0x20000, R = 0x10000 }
+local MV_, moves_install   -- movesets (API 1.23): tables + hooks shared by every B.adventurers call
 local adv = { list = {}, by_id = {}, sel = {}, applied = nil, keep = {}, names = {}, installed = false,
               departing = false, trip = false, ports = {}, port_wait = {}, port_said = {}, fns = {} }
 function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
@@ -2101,6 +2168,257 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local function hex(s) return (s:gsub('.', function(c) return ('%02x'):format(c:byte()) end)) end
   local function unhex(h) return (h:gsub('..', function(x) return string.char(tonumber(x, 16)) end)) end
   local function fire(ev, ...) for _, f in ipairs(adv.fns[ev] or {}) do pcall(f, ...) end end
+
+  -- ── movesets (API 1.23; openrecet probes/mod-loader-s21-adventurer-movesets.md) ──────────────────────────────
+  -- Two ids drive a party member: chara 0x438b7d8 (record, stats, SP costs, skills, voices, guard) and chr
+  -- 0x56da1cc (the sprite char AND the action-code key of the per-tick dispatch 0x48cdcc).  chr is written per floor
+  -- load from chara by two switches (0x436f97, sheet load 0x474a9a), so:
+  --   moveset = donor base → while the variant is applied the base's two switch arms give the donor's chr (imm32 of
+  --     `mov [0x56da1cc], imm` and imm8 of `push imm` — Louie's arm has no imm: a jmp to the donor's arm), the
+  --     sprite goes on the donor's chr, the donor's SP-cost row (0x5ce520 + 20·chara) and skill-level row (0x5c5060
+  --     + 24·chara) are copied over the base's (def.sp_costs / def.skill_levels override them);
+  --   moves = {attack | follow | skill1..skill5 = fn(m)} → that state's retail function (per chr, table MV.FN) runs
+  --     the Lua script instead (fn(m) once per tick; m = the move context below; m.retail() = run retail's tick);
+  --   hits = {[kind] = rule} | fn(kind) → rule: the party's hit-record spawns 0x44376a are re-parameterised (rule =
+  --     {kind (spawn this kind instead), power, power_mul, reach, speed (velocity ×), crit, particle = {kind, scale, n
+  --     [, dx, dy, dz]}, se, fan = {n, spread (rad)}: n records, the extras turned ±spread, ±2·spread …}).
+  -- Hit records: table 0x69324b0 + 0x124·i (512): owner +0x10, velocity +0x68..70, reach +0xa8, power +0xb4, crit
+  -- +0xb8, seq +0x11c (from the counter 0x6a46fb8, one per spawn).
+  local MV = MV_ or {
+    STATES = { attack = 2, follow = 3, skill1 = 4, skill2 = 5, skill3 = 6, skill4 = 7, skill5 = 8 },
+    FN = { [3] = { [2] = 0x49831c, [4] = 0x496fca, [5] = 0x496f12 },
+           [27] = { [2] = 0x4977df, [4] = 0x494f87, [5] = 0x49511d, [6] = 0x49508c },
+           [28] = { [2] = 0x497e3a, [4] = 0x495a32, [5] = 0x495c3c, [6] = 0x495d8f, [7] = 0x495f3b, [8] = 0x49630d },
+           [30] = { [2] = 0x49791f, [4] = 0x4964bf, [5] = 0x4965af, [6] = 0x49671f, [7] = 0x4967c1 },
+           [31] = { [2] = 0x497c83, [4] = 0x496a63, [5] = 0x496c68, [6] = 0x496d6f, [7] = 0x496e50 },
+           [40] = { [2] = 0x494ca4, [3] = 0x494dc5, [4] = 0x495305, [5] = 0x495524, [6] = 0x49594e, [7] = 0x495601 },
+           [41] = { [2] = 0x4984bf, [4] = 0x49708e, [5] = 0x49733d, [6] = 0x497408 },
+           [42] = { [2] = 0x4986ee, [4] = 0x49755c, [5] = 0x496f12 } },
+    CHR_IMM = { [1] = 0x437313, [2] = 0x437324, [3] = 0x437334, [4] = 0x437345, [5] = 0x437356 },
+    SHEET_IMM = { [1] = 0x474b9d, [2] = 0x474ba6, [3] = 0x474bae, [4] = 0x474bb7, [5] = 0x474bc0 },
+    CHR_ARM = { [1] = 0x43730d, [2] = 0x43731e, [3] = 0x43732e, [4] = 0x43733f, [5] = 0x437350 },
+    SHEET_ARM = { [1] = 0x474b9c, [2] = 0x474ba5, [3] = 0x474bad, [4] = 0x474bb6, [5] = 0x474bbf },
+    LOUIE_CHR = 0x437300, LOUIE_SHEET = 0x474b93, SP_ROW = 0x5ce520, SKILL_ROW = 0x5c5060,
+    P = 0x56da1b8, CHR = 0x56da1cc, REC = 0x69324b0, RSIZE = 0x124, NREC = 512, SEQ = 0x6a46fb8, HITSTOP = 0x438bed8,
+    hooked = {}, spawn_hooked = false,
+  }
+  MV_ = MV
+  local P = MV.P
+  -- the party struct (0x56da1b8): pos +32/36/40, velocity +2308/2312/2316 (+2344 its ticks), anim rec +2352, input
+  -- ptr +3624 (word +0 held, +4 pressed: A 0x10, B 0x20, skill keys 0x3e00), state +3728, tick +3732, facing +3748
+  -- (rad), crit +3756, invulnerability +3900, +3648 / +3644 = retail's per-move flag / charge counter
+  local PO = { X = 32, Y = 36, Z = 40, VX = 2308, VY = 2312, VZ = 2316, VT = 2344, ANIM = 2352, INPUT = 3624,
+               ACT = 3728, ACTT = 3732, FACE = 3748, CRIT = 3756, INV = 3900 }
+  local F_ANIM = ffi.cast('void (__cdecl *)(int, int)', 0x482a51)
+  local F_SPAWN = ffi.cast('int (__cdecl *)(int, int, int)', 0x44376a)
+  local F_PART = ffi.cast('int (__cdecl *)(int, float, float, float, int, float, int)', 0x447f4f)
+  local F_RAND = ffi.cast('float (__cdecl *)(void)', 0x471089)
+  local F_SKILL_KEY = ffi.cast('void (__cdecl *)(int)', 0x489d52)
+  local F_SKILL_B = ffi.cast('void (__cdecl *)(int)', 0x489c79)
+  local F_VOICE = ffi.cast('int (__cdecl *)(const char *)', 0x49933c)
+  local function records_since(s0, owner)
+    local s1 = mem.read_i32(MV.SEQ) or s0
+    local out = {}
+    if s1 <= s0 then return out end
+    for i = 0, MV.NREC - 1 do
+      local a = MV.REC + MV.RSIZE * i
+      local s = mem.read_i32(a + 0x11c)
+      if s and s >= s0 and s < s1 and mem.read_u32(a + 0x10) == owner then out[#out + 1] = a end
+    end
+    return out
+  end
+  local function shape(recs, o)
+    for _, a in ipairs(recs) do
+      if o.power then mem.write_f32(a + 0xb4, o.power) end
+      if o.power_mul then mem.write_f32(a + 0xb4, (mem.read_f32(a + 0xb4) or 1) * o.power_mul) end
+      if o.reach then mem.write_f32(a + 0xa8, o.reach) end
+      if o.speed then for k = 0, 2 do mem.write_f32(a + 0x68 + 4 * k, (mem.read_f32(a + 0x68 + 4 * k) or 0) * o.speed) end end
+      if o.vx or o.vy or o.vz then
+        if o.vx then mem.write_f32(a + 0x68, o.vx) end
+        if o.vy then mem.write_f32(a + 0x6c, o.vy) end
+        if o.vz then mem.write_f32(a + 0x70, o.vz) end
+      end
+      if o.crit ~= nil then mem.write_i32(a + 0xb8, o.crit and 1 or 0) end
+    end
+  end
+  local function particle(kind, dx, dy, dz, scale, n)
+    F_PART(0, (mem.read_f32(P + PO.X) or 0) + (dx or 0), (mem.read_f32(P + PO.Y) or 0) + (dy or 0),
+           (mem.read_f32(P + PO.Z) or 0) + (dz or 0), kind, scale or 1, n or 1)
+  end
+  local vstr = {}
+  -- the move context: one table, refreshed per call
+  local m = { A = 0x10, B = 0x20, SKILLS = 0x3e00, p = P }
+  function m.anim(n) F_ANIM(P + PO.ANIM, n) end
+  function m.se(id) SE(id) end
+  function m.voice(path) if not vstr[path] then vstr[path] = ffi.new('char[?]', #path + 1, path) end F_VOICE(vstr[path]) end
+  function m.held(mask) local ip = mem.read_u32(P + PO.INPUT) return ip and ip ~= 0 and bit.band(mem.read_u16(ip) or 0, mask or 0x10) ~= 0 end
+  function m.pressed(mask) local ip = mem.read_u32(P + PO.INPUT) return ip and ip ~= 0 and bit.band(mem.read_u16(ip + 4) or 0, mask or 0x10) ~= 0 end
+  function m.connected() return bit.band(mem.read_u32(P) or 0, 2) ~= 0 end
+  function m.crit_roll()       -- retail's: rand < the stat row's crit rate (chara's row: the variant's stats)
+    local chara = mem.read_i32(ADV.HIRED) or 0
+    if F_RAND() < (mem.read_f32(ADV.STATS + 0x40 * chara + 0x24) or 0) then mem.write_i32(P + PO.CRIT, 1) return true end
+    return false
+  end
+  function m.crit() return (mem.read_i32(P + PO.CRIT) or 0) ~= 0 end
+  function m.crit_flash()      -- retail's crit beat: invulnerable ≥ 8, hit-stop 30, SE 342, the flash particle 44
+    m.inv(8); m.hitstop(30); SE(342); particle(44, 0, 1.5, 0, 1.0, 1)
+  end
+  function m.inv(n) if (mem.read_i32(P + PO.INV) or 0) < n then mem.write_i32(P + PO.INV, n) end end
+  function m.hitstop(n) mem.write_i32(MV.HITSTOP, n) end
+  function m.face() return mem.read_f32(P + PO.FACE) or 0 end
+  function m.pos() return mem.read_f32(P + PO.X), mem.read_f32(P + PO.Y), mem.read_f32(P + PO.Z) end
+  function m.push(speed, ticks)  -- velocity along the facing (retail's dash: sin / cos of +3748, +2344 = 20)
+    local f = m.face()
+    mem.write_f32(P + PO.VX, math.sin(f) * speed); mem.write_f32(P + PO.VZ, math.cos(f) * speed)
+    mem.write_i32(P + PO.VT, ticks or 20)
+  end
+  function m.vy(v) mem.write_f32(P + PO.VY, v) end
+  function m.particle(kind, dx, dy, dz, scale, n) particle(kind, dx, dy, dz, scale, n) end
+  function m.ahead(d)          -- a point d units in front: dx, dz
+    local f = m.face() return math.sin(f) * d, math.cos(f) * d
+  end
+  -- hit(kind, o) → records: retail's spawner (preamble: owner, crit, seq; per-kind body), then o's fields
+  function m.hit(kind, o)
+    local s0 = mem.read_i32(MV.SEQ) or 0
+    m.in_hit = true
+    F_SPAWN(P, kind, -1)
+    m.in_hit = false
+    local recs = records_since(s0, P)
+    if o then shape(recs, o) end
+    return recs
+  end
+  -- rotate(recs, a): the records' velocity turned by a radians about the vertical axis (a fan of projectiles)
+  local function rotate(recs, a)
+    local c, sn = math.cos(a), math.sin(a)
+    for _, r in ipairs(recs) do
+      local vx, vz = mem.read_f32(r + 0x68) or 0, mem.read_f32(r + 0x70) or 0
+      mem.write_f32(r + 0x68, vx * c + vz * sn); mem.write_f32(r + 0x70, vz * c - vx * sn)
+    end
+  end
+  m.rotate = rotate
+  -- fan(kind, n, spread, o) → records: n spawns of kind, turned (i − (n − 1) / 2)·spread radians each
+  function m.fan(kind, n, spread, o)
+    local all = {}
+    for i = 0, n - 1 do
+      local recs = m.hit(kind, o)
+      rotate(recs, (i - (n - 1) / 2) * spread)
+      for _, r in ipairs(recs) do all[#all + 1] = r end
+    end
+    return all
+  end
+  function m.skill_keys()      -- retail's chain after a connected hit: a skill key or B starts that skill
+    local ip = mem.read_u32(P + PO.INPUT)
+    local e = ip and ip ~= 0 and mem.read_u16(ip + 4) or 0
+    if bit.band(e, 0x3e00) ~= 0 then F_SKILL_KEY(P) return true end
+    if bit.band(e, 0x20) ~= 0 then F_SKILL_B(P) return true end
+    return false
+  end
+  function m.done() mem.write_i32(P + PO.ACTT, 0); mem.write_i32(P + PO.ACT, 0) end
+  function m.restart() mem.write_i32(P + PO.ACTT, 0); m.t = 0 end
+  function m.retail()          -- retail's own tick for this state (the hook is busy: goes straight to the original)
+    mem.write_i32(P + PO.ACTT, m.t - 1)
+    ffi.cast('void (__cdecl *)(int)', m.va)(P)
+  end
+  local scratch = {}
+  moves_install = function(def)
+    local chr = SP.ADVENTURER_CHR[def.moveset or def.base]
+    for st, va in pairs(MV.FN[chr] or {}) do
+      if not MV.hooked[va] and def.moves then
+        MV.hooked[va] = true
+        hook.typed(va, 'void __cdecl (int)', { pre = function(ctx)
+          local ap = adv.applied
+          local mv = ap and ap.v.moves
+          if not mv or ctx.args[1] ~= P then return end
+          local s = mem.read_i32(P + PO.ACT)
+          local c = mem.read_i32(MV.CHR)
+          local fn
+          for k, f in pairs(mv) do if MV.STATES[k] == s then fn = f end end
+          if not fn or not MV.FN[c] or MV.FN[c][s] ~= ctx.va then return end
+          ctx.blocked = true
+          local t = (mem.read_i32(P + PO.ACTT) or 0) + 1
+          mem.write_i32(P + PO.ACTT, t)
+          local key = ap.v.id .. ':' .. s
+          if t == 1 or not scratch[key] then scratch[key] = {} end
+          m.t, m.state, m.va, m.data, m.v = t, s, ctx.va, scratch[key], ap.v
+          local ok, err = pcall(fn, m)
+          if not ok then
+            log('[adventurers] move ' .. key .. ': ' .. tostring(err) .. ' (retail move from now on)')
+            ap.v.moves = nil
+            m.done()
+          end
+        end })
+      end
+    end
+    if def.hits and not MV.spawn_hooked then
+      MV.spawn_hooked = true
+      hook.typed(0x44376a, 'int __cdecl (int, int, int)', { pre = function(ctx)
+        local ap = adv.applied
+        local H = ap and ap.v.hits
+        if not H or ctx.args[1] ~= P or m.in_hit then return end
+        local kind = ctx.args[2]
+        local r = type(H) == 'function' and H(kind) or (type(H) == 'table' and H[kind])
+        if not r then return end
+        if r.kind then ctx.args[2] = r.kind end
+        ctx.rml_rule = { r, mem.read_i32(MV.SEQ) or 0 }
+      end, post = function(ctx)
+        local e = ctx.rml_rule
+        if not e then return end
+        local r = e[1]
+        local kind = ctx.args[2]
+        shape(records_since(e[2], P), r)
+        if r.fan and r.fan[1] > 1 then     -- the extra copies either side of the first (which flies straight)
+          for i = 1, r.fan[1] - 1 do
+            local s0 = mem.read_i32(MV.SEQ) or 0
+            m.in_hit = true; F_SPAWN(P, kind, -1); m.in_hit = false
+            local recs = records_since(s0, P)
+            shape(recs, r)
+            rotate(recs, (i % 2 == 1 and 1 or -1) * math.ceil(i / 2) * (r.fan[2] or 0.3))
+          end
+        end
+        if r.particle then particle(r.particle[1], r.particle[4], r.particle[5] or 0.5, r.particle[6], r.particle[2], r.particle[3]) end
+        if r.se then SE(r.se) end
+      end })
+    end
+  end
+  local function moveset_on(ap)
+    local v, base, d = ap.v, ap.base, ap.v.moveset
+    if not d then return end
+    local bk = { patches = {} }
+    local function patch(addr, bytes)
+      bk.patches[#bk.patches + 1] = { addr, mem.read_bytes(addr, #bytes) }
+      mem.patch(addr, bytes)
+    end
+    local chr = SP.ADVENTURER_CHR[d]
+    if base == 0 then
+      patch(MV.LOUIE_CHR, string.char(0xeb, MV.CHR_ARM[d] - (MV.LOUIE_CHR + 2)))
+      patch(MV.LOUIE_SHEET, string.char(0xeb, MV.SHEET_ARM[d] - (MV.LOUIE_SHEET + 2)))
+    else
+      patch(MV.CHR_IMM[base], string.char(chr, 0, 0, 0))
+      patch(MV.SHEET_IMM[base], string.char(chr))
+    end
+    bk.sp = mem.read_bytes(MV.SP_ROW + 20 * base, 20)
+    bk.sk = mem.read_bytes(MV.SKILL_ROW + 24 * base, 24)
+    local sp = mem.read_bytes(MV.SP_ROW + 20 * d, 20)
+    local sk = mem.read_bytes(MV.SKILL_ROW + 24 * d, 24)
+    if v.sp_costs then
+      local b = ffi.new('int32_t[5]') for i = 0, 4 do b[i] = v.sp_costs[i + 1] or 0 end sp = ffi.string(b, 20)
+    end
+    if v.skill_levels then
+      local b = ffi.new('int32_t[6]') b[0] = math.min(5, #v.skill_levels)
+      for i = 1, 5 do b[i] = v.skill_levels[i] or 0 end sk = ffi.string(b, 24)
+    end
+    mem.write_bytes(MV.SP_ROW + 20 * base, sp)
+    mem.write_bytes(MV.SKILL_ROW + 24 * base, sk)
+    ap.moveset = bk
+  end
+  local function moveset_off(ap)
+    local bk = ap.moveset
+    if not bk then return end
+    for i = #bk.patches, 1, -1 do mem.patch(bk.patches[i][1], bk.patches[i][2]) end
+    mem.write_bytes(MV.SP_ROW + 20 * ap.base, bk.sp)
+    mem.write_bytes(MV.SKILL_ROW + 24 * ap.base, bk.sk)
+    ap.moveset = nil
+  end
 
   -- add(def) → true | nil, err.  def = {id, base (0..7), name, title (the list's "Level:N <title>"), profile {≤ 4
   -- lines}, portrait (a 512×512 picture file), sprite (a sprites def or .spr path; map = retail anim → def anim),
@@ -2117,9 +2435,25 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
       if not d then return nil, err end
       def.sprite = d
     end
+    if def.moveset ~= nil then
+      local d = def.moveset
+      if type(d) ~= 'number' or d < 0 or d > 7 or d == def.base then return nil, 'bad moveset' end
+      if def.base >= 6 then return nil, 'moveset: base 6 / 7 (computed chr) not supported' end
+      if def.base == 0 and (d < 1 or d > 5) then return nil, 'moveset: Louie\'s slot takes donors 1..5' end
+    end
+    if def.moves ~= nil then
+      if type(def.moves) ~= 'table' then return nil, 'bad moves' end
+      local chr = SP.ADVENTURER_CHR[def.moveset or def.base]
+      for k, fn in pairs(def.moves) do
+        local st = MV.STATES[k]
+        if not st or type(fn) ~= 'function' then return nil, 'moves.' .. tostring(k) .. ': not a move' end
+        if not (MV.FN[chr] or MV.FN[3])[st] then return nil, ('moves.%s: chr %d has no state %d'):format(k, chr, st) end
+      end
+    end
     adv.by_id[def.id] = def
     adv.list[def.base] = adv.list[def.base] or {}
     table.insert(adv.list[def.base], def)
+    if def.moves or def.hits then moves_install(def) end
     return true
   end
   function A.variants(base) return adv.list[base] or {} end
@@ -2177,7 +2511,8 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     if cur and store and not ap.stale then store.set('rec.' .. ap.v.id, hex(cur)) end
     if not ap.stale then mem.write_bytes(ap.rec, ap.base_rec) end
     mem.write_bytes(ADV.STATS + 0x40 * ap.base, ap.stats)
-    SP.restore(SP.ADVENTURER_CHR[ap.base])
+    moveset_off(ap)
+    SP.restore(ap.chr or SP.ADVENTURER_CHR[ap.base])
     if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil); assets.reload(path) end end
     if mem.read_i32(ADV.MODE) ~= 11 then for b in pairs(adv.names) do labels_off(b) end end
     adv.applied = nil
@@ -2203,8 +2538,9 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     end
     mem.write_bytes(ra, mine)
     if v.stats then mem.write_bytes(ADV.STATS + 0x40 * base, stats_bytes(v.stats, stats)) end
+    local chr = SP.ADVENTURER_CHR[v.moveset or base]
     if v.sprite then
-      local ok, err = SP.overlay(SP.ADVENTURER_CHR[base], v.sprite, v.sprite.map)
+      local ok, err = SP.overlay(chr, v.sprite, v.sprite.map)
       if not ok then log('[adventurers] sprite ' .. v.id .. ': ' .. tostring(err)) end
     end
     if assets then
@@ -2213,7 +2549,8 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
         if ok then assets.reload(path) else log('[adventurers] ' .. path .. ': ' .. tostring(err)) end
       end
     end
-    adv.applied = { base = base, v = v, rec = ra, base_rec = base_rec, stats = stats }
+    adv.applied = { base = base, v = v, rec = ra, base_rec = base_rec, stats = stats, chr = chr }
+    moveset_on(adv.applied)
     fire('apply', v, base)
   end
   local function choose(base, v)
@@ -2603,6 +2940,136 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
   end
   install()
   return D
+end
+
+-- ── town (API 1.23): a mod's own place on the town map, run as retail's unused place scene 16 ───────────────────
+-- openrecet probes/mod-loader-s21-town-location-events.md.  The map (mode 8) has 7 places from hard-coded counts and
+-- .data tables; after its init 0x49de20 (each map entry, on the stage-load thread) the engine tick sets: place count 0x5fd588 = 8, map-pos 0x96435d8[7] = 7,
+-- state 0x9643588[7] (0 shut: dim, Z only beeps / 1 open / 2 pulsing: something new), shut 0x964362c[7] = 0; the free
+-- layout entry 0x5fd5e4 = {x, y, mappoint row 10} and the empty grid cell row 4 / column 1 (0x5fd620 + 4·13) = 7:
+-- Down from home (row 3) reaches it, Up from the Chapel (row 1, column 1: row 0 is empty, the nav wraps) too; every
+-- other move is retail's.  mappoint.tga rows 10.. are empty: the mod's picture (retail's + its label in row 10).
+-- Select: the shared Market / Guild call 0x49e2fe (0x490e16) is skipped for sel 7 and the mode set to 16 (with 0x6a5d400 =
+-- 0x6a5d404 = 0, what its unused init 0x45e2ce does); the tail then loads scene 16 (its own bg string 0x5c8b3c
+-- 'bmp/ivent/bg_hiro1.bmp' → the place's background while it is on) and the render 0x45e353 draws it lit (the colour imm
+-- 0x45e377, black in retail).  Scene 16's tick 0x45e2dd runs only while no script plays; the place's on_tick(T) runs
+-- there (true = hold the scene: retail's tick, which leaves on Z, is skipped).  T.leave() = retail's own exit (fade
+-- 0x4526f5(0, 17); when done the owed stop +0x2ce08 = 1, the map): a visit costs time like any town place.
+local TW = { COUNT = 0x5fd588, STATE = 0x9643588, SHUT = 0x964362c, MAPPOS = 0x96435d8, SLOT7 = 0x5fd5e4, GRID = 0x5fd620,
+             SEL = 0x9643684, MODE = 0x438b1c0, EXITING = 0x6a5d400, TICKS = 0x6a5d404, BGCOL = 0x45e377, EDGE = 0x73dddd4,
+             SELECT_SITE = 0x49e2fe, BG = 'bmp/ivent/bg_hiro1.bmp', MAPPOINT = 'bmp/mappoint.tga' }
+local town = { place = nil, active = false, installed = false, leaving = false, ticks = 0 }
+function B.town(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local T = {}
+  local assets = extras and extras.assets
+  local FADE = ffi.cast('void (__cdecl *)(int, int)', 0x4526f5)
+  local function state_of(p)
+    if not p.state then return 1 end
+    local ok, v = pcall(p.state)
+    return ok and tonumber(v) or 1
+  end
+  local function deactivate()
+    if not town.active then return end
+    town.active, town.leaving = false, false
+    if town.bgcol then mem.patch(TW.BGCOL, town.bgcol); town.bgcol = nil end
+    if assets and town.place.background then assets.replace(TW.BG, nil) end
+    if town.place.on_exit then pcall(town.place.on_exit, T) end
+  end
+  local function install()
+    if town.installed or not hook then return end
+    town.installed = true
+    -- the map init 0x49de20 runs on the stage-load thread (0x45293d case 8): the node goes in from the engine tick
+    -- once the count is retail's 7 again (each map entry)
+    local function node()
+      local p = town.place
+      if not p or (p.visible and not p.visible()) then return end
+      if mem.read_i32(TW.MODE) ~= 8 or mem.read_i32(TW.COUNT) ~= 7 then return end
+      if (mem.read_i32(0x6a49958) or 0) ~= 0 or (mem.read_i32(0x6a49960) or 0) ~= 0 then return end   -- still loading
+      mem.write_i32(TW.COUNT, 8)
+      mem.write_i32(TW.MAPPOS + 4 * 7, 7)
+      mem.write_i32(TW.STATE + 4 * 7, state_of(p))
+      mem.write_i32(TW.SHUT + 4 * 7, 0)
+      if not town.slot7 then
+        town.slot7 = mem.read_bytes(TW.SLOT7, 12)
+        town.grid0 = mem.read_bytes(TW.GRID + 4 * 13, 4)
+      end
+      mem.write_f32(TW.SLOT7, p.x); mem.write_f32(TW.SLOT7 + 4, p.y); mem.write_i32(TW.SLOT7 + 8, 10)
+      mem.write_i32(TW.GRID + 4 * 13, 7)
+    end
+    hook.callsite(TW.SELECT_SITE, { pre = function(ctx)
+      local p = town.place
+      if not p or mem.read_i32(TW.SEL) ~= 7 then return end
+      ctx.skip = true
+      mem.write_i32(TW.MODE, 16)
+      mem.write_i32(TW.EXITING, 0); mem.write_i32(TW.TICKS, 0)
+      town.active, town.leaving, town.ticks = true, false, 0
+      if not town.bgcol then town.bgcol = mem.read_bytes(TW.BGCOL, 4); mem.patch(TW.BGCOL, '\255\255\255\255') end
+      if assets and p.background then
+        local ok, err = assets.replace(TW.BG, p.background)
+        if not ok then log('[town] background: ' .. tostring(err)) end
+      end
+    end })
+    hook.typed(0x45e2dd, 'void __cdecl (void)', { pre = function(ctx)
+      local p = town.place
+      if not town.active or not p or town.leaving or (mem.read_i32(TW.EXITING) or 0) ~= 0 then return end
+      town.ticks = town.ticks + 1
+      if town.ticks == 1 and p.on_enter then
+        local ok, err = pcall(p.on_enter, T)
+        if not ok then log('[town] on_enter: ' .. tostring(err)) end
+      end
+      local hold = true
+      if p.on_tick then
+        local ok, r = pcall(p.on_tick, T)
+        if not ok then log('[town] on_tick: ' .. tostring(r)); r = false end
+        hold = r and true or false
+      end
+      if hold and not town.leaving then
+        ctx.blocked = true
+        mem.write_i32(TW.TICKS, (mem.read_i32(TW.TICKS) or 0) + 1)
+      end
+    end })
+    if extras and extras.on_tick then
+      extras.on_tick(function()
+        node()
+        if not town.active then return end
+        local mode = mem.read_i32(TW.MODE)
+        if mode == 8 or mode == 0 or mode == 1 then deactivate() end
+      end)
+    end
+  end
+  -- add_place(def) → true | nil, err.  def = {id, name, x, y (the map's 640×480 frame: where the label plate sits),
+  -- mappoint (a 256×1024 picture: retail's bmp/mappoint.tga with the place's label in row 10, y 560..615),
+  -- background (a 1024×512 picture, 640×480 used: the scene between scripts), state = fn() → 0 | 1 | 2 (default 1),
+  -- visible = fn() → bool, on_enter(T), on_tick(T) → hold (true = the place keeps the scene; false lets retail's tick
+  -- run: Z leaves), on_exit(T)}.  One place (node 7).
+  function T.add_place(def)
+    if type(def) ~= 'table' or not def.id or type(def.x) ~= 'number' or type(def.y) ~= 'number' then return nil, 'bad def' end
+    if town.place and town.place.id ~= def.id then return nil, 'only one mod place (node 7); taken by ' .. town.place.id end
+    town.place = def
+    if assets and def.mappoint then
+      local ok, err = assets.replace(TW.MAPPOINT, def.mappoint)
+      if not ok then return nil, 'mappoint: ' .. tostring(err) end
+      pcall(assets.reload, TW.MAPPOINT)
+    end
+    install()
+    return true
+  end
+  function T.place() return town.place end
+  function T.active() return town.active end
+  function T.cursor() return mem.read_i32(TW.SEL) end            -- the map's selection (7 = the mod place)
+  function T.ticks() return town.ticks end
+  function T.leave()                                            -- retail's exit: fade, then the map (time owed)
+    if not town.active or town.leaving then return false end
+    town.leaving = true
+    mem.write_i32(TW.EXITING, 1)
+    FADE(0, 17)
+    return true
+  end
+  -- pad edges this tick (the map / scene input word 0x73dddd4): 'U' 'D' 'L' 'R' 'A' (Z) 'B' (X)
+  local KEYS = { U = 0x40000, D = 0x80000, L = 0x20000, R = 0x10000, A = 0x10, B = 0x20 }
+  function T.pressed(k) return bit.band(mem.read_u32(TW.EDGE) or 0, KEYS[k] or 0) ~= 0 end
+  function T.se(id) ffi.cast(FN_I_I, 0x499519)(id) end
+  return T
 end
 
 return B

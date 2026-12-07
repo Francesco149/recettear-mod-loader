@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-07, S21 done: owner's summoners notes, strips via setup download; API 1.22)
+## Where we are (2026-12-07, S22 + S23 done: guest movesets, the Summoners' Camp; API 1.23)
 
 - S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
   pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
@@ -63,6 +63,14 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
+
+## S22 + S23 (2026-12-07): guest movesets, the Summoners' Camp (API 1.23)
+
+- SESSIONS "S22 + S23 result". [L] `adventurers` moveset / moves / hits, `mod.game.town` (node 7 → scene 16),
+  `dialog.source` (fopen redirect), `inventory.give`, on_draw "place"; [M] summoners 0.3.0 (Arche combo + charged thrust,
+  Sana water / wind, Stella on Caillou's moveset, the Summoners' Camp: 7 story scenes, 10 chats, daily gift; the
+  Catacombs hint over Jade Way).  Loader version not bumped (still 0.6.0 + API 1.23; summoners 0.3.0 notes say min_loader 0.7.0: bump before its release).
+- Next: owner feel check (combo / charge timing, scene pacing); more camp activities (a shop variant, b2) if wanted.
 
 ## S21 (2026-12-07): the owner's summoners notes, strips from a release, Deck save (API 1.22)
 
