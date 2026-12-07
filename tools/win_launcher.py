@@ -24,7 +24,7 @@ STEAM = r"C:\Program Files (x86)\Steam\steamapps\common\Recettear"
 CLEAN = r"C:\rml-clean"
 STAGE = r"C:\orc-rhost\rml-stage"
 QUEUE = r"C:\orc-rhost\queue"
-OURS = "'d3d8.dll','d3d8_chain.dll','mods','rml_loader.cfg','rml_mods.cfg','rml.log','rml_installed.json','rml_crash.log'"
+OURS = "'d3d8.dll','d3d8_chain.dll','mods','mod_data','rml_saves','rml_loader.cfg','rml_mods.cfg','rml.log','rml_installed.json','rml_crash.log'"
 
 
 def ssh(cmd, check=True):
