@@ -17,3 +17,5 @@ launcher/target/
 tests/mods/*/*.bmp
 tests/mods/*/*.tga
 tests/mods/*/*.spr
+tests/mods/summ_face/summ_face.txt
+tests/mods/shot_frames2/

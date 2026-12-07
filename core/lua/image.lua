@@ -13,7 +13,8 @@
 --   img:get(x, y) -> r, g, b, a      img:set(x, y, r, g, b[, a])
 --   img:crop(x, y, w, h) -> img      (outside the source = transparent)
 --   img:blit(src, sx, sy, w, h, dx, dy[, over])     copy a block; over = true: only where src is opaque (alpha >= 128)
---   img:flip_h() -> img              img:scale(w, h) -> img   (area average when shrinking, nearest when growing)
+--   img:flip_h() -> img              img:scale(w, h[, {filter = 'linear'}]) -> img   (area average when shrinking; growing: nearest, or
+--                                    bilinear with filter = 'linear' (1.22))
 --   img:key(r, g, b[, tol])          make that colour transparent (green-screen sheets); returns img
 --   img:bounds([alpha]) -> x0, y0, x1, y1 | nil     the opaque pixels' box
 --   img:bmp([key]) -> bytes          a 24-bit BMP (transparent pixels in `key` = {r, g, b}, default magenta)
@@ -108,11 +109,37 @@ function I:bounds(alpha)
   if x1 < 0 then return nil end
   return x0, y0, x1, y1
 end
--- area average (alpha-weighted, so transparent pixels don't darken the edges) when shrinking; nearest when growing
-function I:scale(w, h)
+-- area average (alpha-weighted, so transparent pixels don't darken the edges) when shrinking; nearest when growing,
+-- or bilinear with opts.filter = 'linear' (1.22; alpha-weighted too: painted art, not pixel art)
+local function bilinear(self, o, w, h)
+  local sw, sh, sp, dp = self.w, self.h, self.px, o.px
+  local fx, fy = sw / w, sh / h
+  for y = 0, h - 1 do
+    local syf = max(0, min(sh - 1, (y + 0.5) * fy - 0.5))
+    local y0 = floor(syf); local y1 = min(sh - 1, y0 + 1); local ty = syf - y0
+    for x = 0, w - 1 do
+      local sxf = max(0, min(sw - 1, (x + 0.5) * fx - 0.5))
+      local x0 = floor(sxf); local x1 = min(sw - 1, x0 + 1); local tx = sxf - x0
+      local r, g, b, a = 0, 0, 0, 0
+      for k = 0, 3 do
+        local xx, yy = (k % 2 == 0) and x0 or x1, (k < 2) and y0 or y1
+        local wt = ((k % 2 == 0) and (1 - tx) or tx) * ((k < 2) and (1 - ty) or ty)
+        local q = sp + (yy * sw + xx) * 4
+        local al = q[3] * wt
+        r, g, b, a = r + q[0] * al, g + q[1] * al, b + q[2] * al, a + al
+      end
+      local d = dp + (y * w + x) * 4
+      if a > 0 then d[0], d[1], d[2] = min(255, floor(r / a + 0.5)), min(255, floor(g / a + 0.5)), min(255, floor(b / a + 0.5)) end
+      d[3] = min(255, floor(a + 0.5))
+    end
+  end
+  return o
+end
+function I:scale(w, h, opts)
   local o = new(w, h)
   local sw, sh, sp, dp = self.w, self.h, self.px, o.px
   local fx, fy = sw / w, sh / h
+  if fx <= 1 and fy <= 1 and opts and opts.filter == 'linear' then return bilinear(self, o, w, h) end
   if fx <= 1 and fy <= 1 then
     for y = 0, h - 1 do
       local sy = min(sh - 1, floor((y + 0.5) * fy))

@@ -1,4 +1,4 @@
--- core/lua/fs.lua — mod.fs (files and folders) + mod.steam (find the user's other Steam games).   [API 1.20; from sotes-mod-loader api 1.11]
+-- core/lua/fs.lua — mod.fs (files and folders) + mod.steam (find the user's other Steam games) + mod.net (1.22).   [API 1.20; from sotes-mod-loader api 1.11]
 --
 -- What a first-time setup step needs (setup.lua): read another game's files from where Steam put them, write the
 -- converted result into the mod's own data folder (mod.data_dir).  Plain Win32 over FFI — no engine, any thread.
@@ -221,4 +221,91 @@ function steam.app(appid, o)
     ('not installed in %d Steam librar%s'):format(#libs, #libs == 1 and 'y' or 'ies')
 end
 
-return { fs = fs, steam = steam }
+-- ── mod.net (API 1.22): HTTPS downloads for a setup step (WinHTTP + BCrypt over FFI; blocking — setup.lua only) ──
+--   mod.net.get(url[, {sha256 = hex, progress = fn(done, total)}])   -> body | nil, err      (redirects followed)
+--   mod.net.download(url, path[, opts])                              -> true | nil, err      (written only when whole
+--       and, with opts.sha256, matching; parent folders created)
+--   mod.net.sha256(data)                                             -> hex
+ffi.cdef [[
+void *WinHttpOpen(const uint16_t *, uint32_t, const uint16_t *, const uint16_t *, uint32_t);
+void *WinHttpConnect(void *, const uint16_t *, uint16_t, uint32_t);
+void *WinHttpOpenRequest(void *, const uint16_t *, const uint16_t *, const uint16_t *, const uint16_t *, const uint16_t **, uint32_t);
+int WinHttpSendRequest(void *, const uint16_t *, uint32_t, void *, uint32_t, uint32_t, uintptr_t);
+int WinHttpReceiveResponse(void *, void *);
+int WinHttpQueryHeaders(void *, uint32_t, const uint16_t *, void *, uint32_t *, uint32_t *);
+int WinHttpQueryDataAvailable(void *, uint32_t *);
+int WinHttpReadData(void *, void *, uint32_t, uint32_t *);
+int WinHttpCloseHandle(void *);
+int WinHttpSetTimeouts(void *, int, int, int, int);
+long BCryptOpenAlgorithmProvider(void **, const uint16_t *, const uint16_t *, uint32_t);
+long BCryptCreateHash(void *, void **, uint8_t *, uint32_t, uint8_t *, uint32_t, uint32_t);
+long BCryptHashData(void *, const uint8_t *, uint32_t, uint32_t);
+long BCryptFinishHash(void *, uint8_t *, uint32_t, uint32_t);
+long BCryptDestroyHash(void *);
+long BCryptCloseAlgorithmProvider(void *, uint32_t);
+uint32_t rml_net_GetLastError(void) __asm__("GetLastError");
+]]
+local net = {}
+local function W(s)                                   -- ASCII → a NUL-terminated UTF-16 buffer (URLs are ASCII)
+  local b = ffi.new('uint16_t[?]', #s + 1)
+  for i = 1, #s do b[i - 1] = s:byte(i) end
+  return b
+end
+function net.sha256(data)
+  local BC = ffi.load('bcrypt')
+  local alg, h = ffi.new('void*[1]'), ffi.new('void*[1]')
+  if BC.BCryptOpenAlgorithmProvider(alg, W('SHA256'), nil, 0) ~= 0 then return nil, 'no SHA256 provider' end
+  local out = ffi.new('uint8_t[32]')
+  BC.BCryptCreateHash(alg[0], h, nil, 0, nil, 0, 0)
+  BC.BCryptHashData(h[0], ffi.cast('const uint8_t *', data), #data, 0)
+  BC.BCryptFinishHash(h[0], out, 32, 0)
+  BC.BCryptDestroyHash(h[0]); BC.BCryptCloseAlgorithmProvider(alg[0], 0)
+  local t = {}
+  for i = 0, 31 do t[#t + 1] = ('%02x'):format(out[i]) end
+  return table.concat(t)
+end
+function net.get(url, opts)
+  opts = opts or {}
+  local scheme, host, port, path = url:match('^(https?)://([^/:]+):?(%d*)(/?.*)$')
+  if not scheme then return nil, 'bad url ' .. url end
+  if path == '' then path = '/' end
+  local WH = ffi.load('winhttp')
+  local ses = WH.WinHttpOpen(W('RecettearModLoader'), 0, nil, nil, 0)   -- 0 = WINHTTP_ACCESS_TYPE_DEFAULT_PROXY
+  if ses == nil then return nil, 'WinHttpOpen failed' end
+  WH.WinHttpSetTimeouts(ses, 15000, 15000, 30000, 60000)
+  local con = WH.WinHttpConnect(ses, W(host), tonumber(port) or (scheme == 'https' and 443 or 80), 0)
+  local req = con ~= nil and WH.WinHttpOpenRequest(con, W('GET'), W(path), nil, nil, nil,
+                                                   scheme == 'https' and 0x00800000 or 0) or nil   -- WINHTTP_FLAG_SECURE
+  local function done(...) if req ~= nil then WH.WinHttpCloseHandle(req) end
+    if con ~= nil then WH.WinHttpCloseHandle(con) end WH.WinHttpCloseHandle(ses) return ... end
+  if req == nil then return done(nil, 'cannot open ' .. host) end
+  if WH.WinHttpSendRequest(req, nil, 0, nil, 0, 0, 0) == 0 or WH.WinHttpReceiveResponse(req, nil) == 0 then
+    return done(nil, ('%s: no answer (error %d)'):format(host, ffi.C.rml_net_GetLastError()))
+  end
+  local code, sz = ffi.new('uint32_t[1]'), ffi.new('uint32_t[1]', 4)
+  WH.WinHttpQueryHeaders(req, 0x20000013, nil, code, sz, nil)   -- WINHTTP_QUERY_STATUS_CODE | FLAG_NUMBER
+  if code[0] ~= 200 then return done(nil, ('%s: HTTP %d'):format(url, code[0])) end
+  local total = ffi.new('uint32_t[1]', 0); sz[0] = 4
+  WH.WinHttpQueryHeaders(req, 0x20000005, nil, total, sz, nil)  -- WINHTTP_QUERY_CONTENT_LENGTH | FLAG_NUMBER
+  local parts, got = {}, 0
+  local avail, rd = ffi.new('uint32_t[1]'), ffi.new('uint32_t[1]')
+  while true do
+    if WH.WinHttpQueryDataAvailable(req, avail) == 0 then return done(nil, url .. ': read failed') end
+    if avail[0] == 0 then break end
+    local buf = ffi.new('uint8_t[?]', avail[0])
+    if WH.WinHttpReadData(req, buf, avail[0], rd) == 0 then return done(nil, url .. ': read failed') end
+    parts[#parts + 1] = ffi.string(buf, rd[0]); got = got + rd[0]
+    if opts.progress then pcall(opts.progress, got, total[0]) end
+  end
+  local body = table.concat(parts)
+  if total[0] > 0 and #body ~= total[0] then return done(nil, ('%s: short read (%d of %d)'):format(url, #body, total[0])) end
+  if opts.sha256 and net.sha256(body) ~= opts.sha256:lower() then return done(nil, url .. ': checksum mismatch') end
+  return done(body)
+end
+function net.download(url, path, opts)
+  local body, err = net.get(url, opts)
+  if not body then return nil, err end
+  return fs.write(path, body)
+end
+
+return { fs = fs, steam = steam, net = net }

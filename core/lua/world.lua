@@ -1935,8 +1935,9 @@ function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
   -- pack(frames, anims, opts) → def | nil, err: RGBA frames → an atlas TGA (written to opts.atlas, an absolute path) +
   -- the def overlay() takes.  frames[i] = {w, h, px (RGBA bytes, top-down: a Lua string or a uint8_t pointer), ax, ay
   -- (the foot point in the picture)}; anims = {name = {frames = {i | {5 indices for the facing banks}…}, hold}} with
-  -- 1-based frame indices; opts = {atlas, scale (×100, default 100), atlas_w (default 512), map, flip (true = the
-  -- frames face left; retail's sheets face right in the side bank)}.  Identical frames share a form; empty cells are
+  -- 1-based frame indices; opts = {atlas, scale (×100, default 100), atlas_w (default 512), map, flip (true = mirror
+  -- the frames: retail's sheets face LEFT in the side banks — the leaf 0x45a56f mirrors facings 0..4 — so frames
+  -- drawn facing right need it; checked on Louie / Charme 2026-12-07)}.  Identical frames share a form; empty cells are
   -- left out.
   function S.pack(frames, anims, opts)
     opts = opts or {}
@@ -2105,7 +2106,9 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   -- lines}, portrait (a 512×512 picture file), sprite (a sprites def or .spr path; map = retail anim → def anim),
   -- stats {lv1 = {hp, sp, at, df, mt, mf, walk, dash, crit}, lv100 = {hp, sp, at, df, mt, mf}}, fee {base, per},
   -- textures = {[game picture path] = file} (swapped in while the variant is on: e.g. a copy of bmp/hpmp_base.tga with
-  -- the variant's face in the base's HUD circle), available = fn() → bool (default: always)}
+  -- the variant's face in the base's HUD circle), voices = {[retail clip path] = file | {files…}} (1.22: played instead
+  -- of retail's clip while the variant is on; openrecet probes/mod-loader-s21-adventurer-voices.md lists the clips),
+  -- available = fn() → bool (default: always)}
   function A.add(def)
     if type(def) ~= 'table' or not def.id or not def.base or def.base < 0 or def.base > 7 then return nil, 'bad def' end
     if adv.by_id[def.id] then return nil, 'duplicate id ' .. def.id end
@@ -2263,6 +2266,31 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
       if want and not avail(want) then choose(base, nil) want = nil end
       local ap = adv.applied
       if (want or nil) ~= (ap and ap.base == base and ap.v or nil) or (ap and ap.base ~= base) then apply(base, want) end
+    end })
+    -- voices (1.22): retail's one voice call 0x49933c (path → DirectMusic segment, loaded at each play) gets the
+    -- variant's file for a retail clip while the variant is applied.  Key = retail's path ('bin/se/02li/action/
+    -- 02li_04.bin', any case / slash); value = a file or a list (one picked at random: Lua's RNG, not the game's).
+    -- Only files that exist are used: a missing one is retail's modal "File not found" box.
+    local vbuf, vok = {}, {}
+    local function vkey(p) return (p:lower():gsub('\\', '/')) end
+    local function usable(f)
+      if vok[f] == nil then local h = io.open(f, 'rb') vok[f] = h and true or false if h then h:close() end end
+      return vok[f]
+    end
+    hook.typed(0x49933c, 'int __cdecl (const char *)', { pre = function(ctx)
+      local ap = adv.applied
+      local V = ap and ap.v.voices
+      if not V or ctx.args[1] == nil then return end
+      if not ap.vmap then ap.vmap = {} for k, f in pairs(V) do ap.vmap[vkey(k)] = f end end
+      local f = ap.vmap[vkey(ffi.string(ctx.args[1]))]
+      if type(f) == 'table' then
+        local ok = {}
+        for _, x in ipairs(f) do if usable(x) then ok[#ok + 1] = x end end
+        f = ok[math.random(math.max(1, #ok))]
+      elseif f and not usable(f) then f = nil end
+      if not f then return end
+      if not vbuf[f] then vbuf[f] = ffi.new('char[?]', #f + 1, f) end
+      ctx.args[1] = vbuf[f]
     end })
     -- the portrait: our picture in the base's slot while the guild draws
     local swapped = {}
