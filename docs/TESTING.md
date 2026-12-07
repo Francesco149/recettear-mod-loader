@@ -297,3 +297,17 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   Xvfb: `tools/rml up R --mods setup_demo --timeout 20` (times out: bring-up waits), then `DISPLAY=:N xdotool key --window
   $(xdotool search --name "first-time mod setup") y` (n = decline; the failure box: `--name "mod setup failed"`,
   Return); `xwd -root` to look.
+
+- Custom content (S20): `tools/rml up R --movie dungeon0-wipe --end-at 1650 --mods spr_test,shot_frames` (frames.txt
+  1600) — a packed sprite overlaid on Louie (chr 3): same frame as vanilla, sim identical; `--mods adv_test` — a variant
+  on Louie selected in the guild list (`--cut 945`, then tap `B`: the leave path restores Louie's record / stats /
+  sprite / labels and stores the variant's record).  `--movie dungeon1-run --cut 9300 --mods dng_test` (or
+  `summoners,summ_map`) — a dungeon variant on Jade Way selected on the guild map; `mod.game.dungeon.warp(4)` = its 5F.
+  `--movie guild-roster-8 --cut 1330 --mods summoners` + `mod.mem.write_i32(0x5c5a9c, ROW)`,
+  `mod.game.adventurers.select(BASE, ID)`, taps `A …` / `U … A` / `A … A` = a guest departs (bag → map → floors).
+- The summoners mod needs the SotES files: `--cfg setup_trust=summoners --modcfg
+  'summoners.sotes_dir=Z:\mnt\ephemeral\opensummoners\game\enold\'` (setup ≈ 26 s under wine incl. the prebuild).
+- Save stays vanilla with a guest out: select a variant in the guild, `mod.game.save.write(slot)`, then the saved bank's
+  record (`save.bank_va(slot) + 0x2ceb0 + 0x6c·base`) == the base's own; the working bank keeps the guest's.
+- Headless wine has no audio device: DirectMusic never comes up (`0x96430fc` = 0), so `audio.load_track` answers
+  "audio not up" there; music is a Windows check.  `mod.media.to_wav` does work under wine (gstreamer WMA).

@@ -3,7 +3,12 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-06, S19 done: boss retry; loader 0.5.0)
+## Where we are (2026-12-07, S20 done: custom content — the Fortune Summoners crossover; API 1.20)
+
+- S20 (SESSIONS "S20 result"): setup system, `mod.game.sprites / adventurers / dungeons`, `mod.assets.replace /
+  extract / list`, `mod.image.text`, `mod.media.to_wav`, `audio.load_track / set_track`; [M] **summoners** 0.1.0 (needs
+  the user's Fortune Summoners).  Engine facts: openrecet `docs/findings/probes/mod-loader-s20-custom-content.md`.
+  The loader's version number was not bumped (0.5.x + the parallel S9 work's API 1.21): bump before a release.
 
 - `nix develop --command make -C core` → `build/d3d8.dll` (C + C++: d3d8to9, ImGui; static libstdc++).
 - Graphics: `backend=d3d9` (default) = game → d3d8_wrap (+ widescreen remap) → d3d8to9 → `d3d9_shim` → system d3d9;

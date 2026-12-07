@@ -32,6 +32,7 @@ the showcase screenshots exist (S12).
 | S16 ✅ | Rebalance + QoL: the rest of Classic+'s information rows | [L] API 1.15: `customers.limit()` (retail's budget check on your price), `items.stats / stats_text / on_window` (gear stats as retail sums them; draw in the item box), `news.text` + `active()` text / rate / last_day, `on_draw(fn, "guild")`; [M] **rebalance** 0.3.0 (unreleased): 1.5 over-budget hint, 1.9 news on the map + Market menu, 1.10 stats in the item box | `tests/lua/classic_rest.lua`, `world_deals.lua`; `rml det day2-shop` / `market-buy-display --mods rebalance` |
 | S17 ✅ | Rebalance + QoL: the rest of Classic+ and Rebalanced's friction rows | [L] API 1.16: `assets.load / free`, `customers.portrait / on_combo_break`, `orders.late_pickups`, `mod.game.text` (tuto records), `mod.game.events` (seen / loop / fast_forward), `dungeon.drops / bosses / boss_floor`, `camera.project`, `party.set_alpha`, `on_draw(fn, "dungeon")`; [M] **rebalance**: Notebook faces, 1.4 honest tutorial + first-time tips, 2.1 combo, 2.2 late pickups, 3.3 scene skip, 4.1 companions, 4.2 drop labels, 4.3 boss bar | `tests/lua/combo_late.lua`, `text_events.lua`, `dungeon_hud.lua`, `rebalance.lua`; `rml det day2-shop --mods rebalance` (sim / text rows off) |
 | S18 ✅ | Rebalance + QoL: Rebalanced's selling / shop rows + the first options | [L] API 1.17: `customers.gear / can_wear / retail_equip / on_want / on_equip`, `debt.scale` (native, `mem.thunk`), `time.short_trips`, `inventory.discard_at_home`, `shop.fix_window_table`, `save.write / tag`; `ui.quad` centred outside `anchored()`; [M] **rebalance**: 2.3 no downgrades, 2.7 discard at home, 2.8 window table fix, 3.1 debt size, 4.8 autosave, 4.11 short expeditions; S17 owner fixes (Notebook face place, tip card, grouped reminders) | `tests/lua/gear.lua`, `debt_trips.lua`, `discard.lua`, `window_table.lua`, `autosave.lua`, `rebalance.lua`, `world_deals.lua`, `world_orders.lua`; `rml det day2-shop --mods rebalance` (sim rows off) |
+| S20 ✅ | Custom content (owner 2026-12-07: a Fortune Summoners crossover as the proof of concept; reusable parts in core) | [L] API 1.20: first-time setup (`[setup]`, `needs_steam_app` lists, `mod.fs / steam / image`), `mod.game.sprites` (pack + overlay with retail's timings), `mod.game.adventurers` (variants on retail slots, own records in mod.store), `mod.game.dungeons` (variants on a base dungeon: enemylists, enemy records, skins, textures, music, own progress), `mod.assets.replace / extract / list`, `mod.image.text`, `mod.media.to_wav`, `audio.load_track / set_track`, `dungeon.warp`, `on_draw 'adventurers'`; [M] **summoners** 0.1.0 | tests/mods spr_test, adv_test, dng_test, summ_*; hooks 22/22, store 35/35; save stays vanilla with a guest out |
 | S9 (last) | HD textures + AI picture extension — **built last** (owner 2026-11-26); until then zoom + crop (`fullbg=cover`) and procedural frame extension (S4.2) | **tradeoff study first** (owner 2026-11-26): (A) an optional preprocessor the *user* runs on their own PC over their own assets — only options we can realistically ship (portable runtime, e.g. NCNN-Vulkan / ONNX-DirectML, any GPU vendor, CPU fallback, licence-compatible models, sane run time + disk) vs (B) a runtime upscale shader in the loader (texture-load-time or sampling-time: xBRZ / ScaleFX / Anime4K / FSR1-EASU-style) vs (C) hybrid; cutestation's RTX 5060 8 GB = test bench (owner 2026-11-26), not the shipping path. Then implement the winner: [M] `tools/hd/` (extract, colour-key → alpha, upscale, re-key, DDS → `mod_data\hd\`) and/or [L] shader path; [L] replacement keeping logical size, mips, sprite filter option | comparison sheets per category (sprites, standees, UI, backgrounds, mesh textures) for each option + run time / disk / VRAM / frame-time numbers on a typical PC — owner picks; then no seams / halos, UVs exact. **Wide-picture extension** (owner 2026-11-26, experiment after the HD pick): AI outpainting with a fixed seed, run by the *user* on their own assets (same preprocessor constraints as A), of the 4:3 pictures that are pillarboxed / covered / stretched today (title town `title_bg2.bmp`, event backgrounds `bmp/ivent/bg_*.bmp`, menu backdrops) → a real wide picture; deterministic = everyone gets the same picture; nothing derived ever shipped | per picture: outpaint vs cover vs pillarbox sheets at 16:9 / 21:9 — owner eyes; same seed ⇒ byte-identical output |
 
 Order rationale: S1–S2 make everything testable and land the cheapest PoC (unlock-menu) on the real hook
@@ -39,6 +40,28 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 (S6–S7) needs S2's input + S3's depth; the wardrobe (S8) builds the asset layer the HD textures reuse; **S9 (AI
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
+
+## S20 result (2026-12-07) — custom content: the Fortune Summoners crossover (summoners 0.1.0, API 1.20)
+
+- [L] setup system ported from sotes (agent): consent dialog, progress window, `mod_data\<mod>\`, `needs_steam_app` lists
+  (Fortune Summoners has two Steam apps), `mod.fs / steam / image`; `setup_trust` = headless consent (tests).
+- [L] `mod.game.sprites`: RGBA frames → 32×32-cell atlas + formdata block + LUT forms (retail's durations / markers kept:
+  the sim is retail's); overlays wait for retail's idx parse `0x475270`; sheet via `mod.assets.replace`.  Two traps
+  (openrecet probes/mod-loader-s20-custom-content.md): `0x438abe0` is a pointer; `0x47193c` reads into a w·h·8 buffer
+  sized from the caller's w / h (a replacement's own size goes only to D3DX + the slot).
+- [L] `mod.game.adventurers`: Left / Right in the guild list; labels / portrait / stats / sprite / record / HUD textures;
+  the save write sees the base's record.  New adventurer ids are impossible (eight bank records, `0x7477e74[8]`).
+- [L] `mod.game.dungeons`: Up on the guild map; enemylist sections, enemy records (`+0x24` char, `+0x44` size), skins,
+  textures, music, own progress; the base's progress dwords put back; the last floor raises only the return portal.
+  A summoned type must be listed in the floor's section (else retail's div-by-zero `0x45a742`).
+- [L] names drawn from pictures (HUD cell of `item_win.tga`, banners, per-floor boss plates) → `mod.image.text` (GDI).
+- [L] music: `mod.media.to_wav` (Media Foundation, dynamic) + `audio.load_track / set_track` (retail's loader object).
+- [M] summoners 0.1.0: Arche / Sana / Stella on Louie / Caillou / Charme; the Tonkiness Catacombs (Jade Way 1F–5F:
+  SotES slimes, bats, skeletons, ghosts, myconids; the Master Ghost on the pumpkin ghost's AI; catacomb textures; SotES
+  battle music); setup v2 prebuilds everything behind the progress window (26 s under wine).
+- Open: music not heard yet (no audio under headless wine: a Windows check); persona trip end after a real return
+  portal not seen live (the defeat + guild-leave paths were); Stella's clip picks are a guess (owner eyes); the floor
+  list shows Jade Way's best time; boss extras in Lua (phases / own spells) not built.
 
 ## S19.1 (2026-12-06) — owner: the insurance clip's defeat was forced + a slow-motion map; the custom boss bar → pin the game's own plate; the Pages video was artifacty
 
