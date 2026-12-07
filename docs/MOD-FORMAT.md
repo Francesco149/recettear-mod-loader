@@ -50,6 +50,8 @@ api          = "1.5"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/o
                            # 1.18 = mod.input.gamepad / XPAD (XInput sticks, triggers, buttons)
                            # 1.19 = dungeon floor_end / hold_floor_end / snapshot / restore / reload_floor;
                            #        ui.native yes_no / yes_no_poll / yes_no_up (retail's Yes / No box)
+                           # 1.20 = first-time setup ([setup] + setup.lua, mod.setup, mod.data_dir), mod.fs,
+                           #        mod.steam, mod.image (S20, from sotes 1.11 + needs_steam_app lists)
 min_version  = "0.1.0"
 
 [presets]                  # optional, in menu order: id = "Label" (1.12)
@@ -68,7 +70,64 @@ hidden = true              # 1.12: not on the generated page
 preset_classic = 90.0      # 1.12: this setting's value in preset `classic` (default: `default`)
 ```
 
-`requires` (other mods + versions) and `setup` (first-run asset generation, consent) as in sotes 1.11.
+`requires` (other mods + versions) as in sotes 1.11.
+
+## First-time setup (API 1.20; sotes 1.11 + lists)
+
+A mod that needs to prepare data once — typically: find another game the user owns, read its files, convert them —
+ships **`setup.lua`** beside `init.lua` and describes the step in `mod.toml`:
+
+```toml
+[setup]
+version = "1"        # bump to make the step run again (new conversion, new files)
+summary = "Finds your Steam copy of X, reads ..., writes ... to mod_data\\<mod>. Changes nothing else."
+# another game as the data source (optional): one app, or a list tried in order (first found wins)
+needs_steam_app = [1381770, 203510]               # or = 1381770
+needs_dir       = ["sotes", "Fortune Summoners"]  # steamapps\common\<dir> fallback; parallel to the apps, or one for all
+needs_marker    = "sotes.exe"                     # a file that must exist in the folder; parallel list or one for all
+needs_config    = "source_dir"                    # the mod's config key naming the folder by hand (set = no check)
+```
+
+At bring-up (the game's main thread, inside its first `Direct3DCreate8`: the window exists, no device yet; the game
+waits), per Lua mod with a `setup.lua` whose `mod_data\<mod>\setup.state` doesn't match `[setup] version`:
+
+1. **Source check** (`needs_steam_app`): the loader's own finder (`mod.steam.app`, no mod code runs) tries each app —
+   its appmanifest in any library, else `needs_dir` under `steamapps\common` — with the marker.  None found and the
+   `needs_config` key unset → the mod stays off with **one log line, no dialog** (checked again every start).
+2. **Consent**: a top-most dialog owned by the game window names the mod, its author, its folder and `summary`, with a
+   **security warning** (mods are programs with the game's access to the computer).  *No* (the default button) = the
+   game starts **without that mod** and asks again next time.  Nothing of the mod has run at that point.
+3. On *Yes* `setup.lua` runs in the mod's env behind a progress window: `mod.setup.progress(frac[, text])`.  The game
+   is not up: use `mod.fs`, `mod.steam`, `mod.image`, `mod.config`, `mod.log` (no `mod.store`; engine calls / hooks
+   don't belong here).  Write results to **`mod.data_dir`** (`<game>\mod_data\<mod>\`, outside the mod's folder so
+   updates keep it).
+4. Success (no error, not `return false[, why]`) is recorded in `setup.state`; `init.lua` is then deferred as usual.
+   An error shows the message, skips the mod this session and offers the step again next start.
+
+`mod.setup` = `{ done, needed, running, version, progress, source }` (`source` = `{appid, dir}` of the app the finder
+picked, or `{dir}` from `needs_config`; set in setup.lua and in init.lua of that session).  `init.lua` should start
+with `if not mod.setup.done then return end` when it depends on the data.  Older loaders ignore `[setup]` (and run
+`init.lua` at once): declare `[loader] api = "1.20"`.
+
+**Automation / tests only:** `rml_loader.cfg` `setup_trust = <mod>,<mod>` (or `*`) runs those setups without the
+dialog (and without the error box) — never ship a cfg with it.  `RML_STEAM` (env, `:`/`;`-separated folders; unix
+paths become wine `Z:` paths) adds Steam roots / libraries to the finder.
+
+```
+mod.fs      exists(p) / is_dir(p) / size(p) / read(p[, off[, len]]) → bytes | nil, err / write(p, data) (parents made) /
+            list(dir) → {{name, dir, size}} sorted / mkdir(p) (recursive) / remove(p) (file or empty folder) /
+            join(a, b, …), .game_dir (trailing \)
+mod.steam   root() / libraries() / app(appid[, {dir = "Folder", marker = "file.exe"}]) → {dir, library, name, appid} | nil, why
+            / hint(path).  Looks in: hints, the registry, the library this game is in, Proton's
+            STEAM_COMPAT_CLIENT_INSTALL_PATH / STEAM_COMPAT_LIBRARY_PATHS, RML_STEAM, ~/.steam/steam,
+            ~/.local/share/Steam, the Flatpak Steam (through wine's Z:), Program Files; + libraryfolders.vdf of each
+mod.image   new(w, h) / decode(bytes) (BMP 8 / 24 / 32, TGA 24 / 32 raw or RLE, 8-bit grey) / quantize(img[, {colors,
+            alpha}]) → indexed {w, h, pal[0..255], px} / pack_indexed / unpack_indexed;
+            img.w / h / px (RGBA, top-down); img:get / set / crop / blit / flip_h / scale / key(r, g, b[, tol]) / bounds;
+            img:tga([{rle, bottom_up}]) → a 32-bit TGA (alpha kept: what retail's loader reads for UI pictures);
+            img:bmp([key]) → a 24-bit BMP (transparent pixels → key colour, default magenta)
+```
+Test: `tests/mods/setup_*` + `tests/lua/setup.lua` (TESTING "Commands (S20)").
 
 ## API surface (S = session that lands it; ✅ = landed)
 
@@ -134,6 +193,7 @@ Native mods: `rml_mod_api.h` (`RmlApi`, append-only; API 1.1 added `on_tick/on_r
 | `mod.game.guild` | 1.17: `recipe([r])` → {index, output, parts {id, qty}} (records `0x9640650 + 48·r`; cursor `0x9642c30`); `fusion_plan(policy [, recipe])` → {uses {handles}, plus, short} — what Yes consumes ("retail" = `0x469155`'s rule: the exact +N left, else the smallest above, else the largest below, from a budget of 15; "plain" = the lowest +N copy); `fusion_policy("retail" \| "plain")` (the call `0x492ea4` replaced: our pick + retail's one-handle removal `0x469241`; changes the sim); `on_fusion_box(fn(e{recipe, text}))` → the box's text ("Fusing %s.<BR>Continue?", `0x434def` at `0x49302f`; two rows) | S18 ✅ (tests/lua/fusion.lua) |
 | `mod.game.dungeon` | 1.17: `on_drop(fn(e))` — an enemy's drop roll (`0x42e1a6`, sites `0x42ea2b` / `0x431337`): e = {actor, type, variant, items {[0..2] = the enemy's own ids by rarity}, weights {[0..4]}}; return new weights (floats `0x438bef4`) for that roll, retail's come back after it; `on_drop_done(fn(e{…, x, y, z, boss}))` after the roll; `drop_weights()`, `drop_items(type, variant)`, `is_boss(type)` (`0x431990`), `spawn_drop(x, y, z, id [, unappraised])` (retail's `0x44b0f3`, 5 rand draws), `rand()` (retail's CRT rand `0x471084`); `on_chest(fn(e{tier, id, x, y, z, candidates {id, w}}))` → another id (the tier pick's spawn call `0x4385ea`), `chest_tier_list(tier + 1)`, `rng_state()` (`0x6023a0`, read only); `on_leave(fn(e{kind, keep_all, kept, bag}))` (the result screen's leave, before its teardown call `0x48f9da`), `keep(h)` (retail's per-item keep: brought list / found log `0x460083` / storage `0x468d22` / score `0x48f8bb`); `heal_state()` {hp, sp, max_hp, max_sp, can (the menu's Use would be allowed on the field)}, `heals(h)` → HP, SP, `is_food(h)`, `use_item(h)` (the bag's item used as the menu's Use: food `0x4849a6` / medicine `0x484bcb`, off the bag, the gain popped `0x44b1c0`) → dHP, dSP. Change the sim when used | S18 ✅ (tests/lua/drops.lua) |
 | `mod.game.dungeon` | 1.19: `floor_end()` → kind (`0x438be98`: 0 in play, 1 the party fell, 2 / 3 a return), timer (`0x438be94`; 119 opens the result screen); `hold_floor_end(t)` (every tick); `snapshot()` → {dungeon, floor, stage, hp, sp, chara, bag, brought, record} (bag `0x438b5ec`[38], brought list `0x438b684`[38], the active chara's 0x6c record: level, exp, gear); `restore(s)`; `reload_floor()` → retail's own floor change to the same floor (`0x452f16(0x438b4dc, 0, 0, 0x438b4cc)`: fade, the stage loader, the boss + its intro), the floor end and the leader's down state cleared; false while a load is busy. `mod.ui.native.yes_no(text [, sel])` (retail's box `0x434def(text, 1, sel)`, rows at `<BR>`) / `yes_no_poll()` (from on_tick: nil up, true Yes, false No / Button 2; `0x434ed2(1)`) / `yes_no_up()`. Change the sim when used | S19 ✅ (tests/lua/boss_retry.lua) |
+| `mod.setup`, `mod.data_dir`, `mod.fs`, `mod.steam`, `mod.image` | 1.20: first-time setup (`[setup]` + `setup.lua`; consent, progress, `setup.state`, `needs_steam_app` lists → `source`); files, the user's Steam games, true-colour images (TGA / BMP out) — section "First-time setup" | S20 ✅ |
 | `mod.mem` | 1.17: `thunk(bytes)` → va: a copy in loader-owned executable memory (RWX, 64 KiB arena, never freed) for small native detours that must run where Lua can't | S18 ✅ |
 | `mod.game.customers` | 1.16: `on_combo_break(fn(e))` — the Just Combo `0x730b5c4` going to 0, read after the tick (no patch): e = {reason, combo, kind, customer, state, cancellable}; reasons `haggle` (8), `over_budget` (40), `no_goods` (pickup without the goods), `no_stock` (a request answered "Nothing"), `wrong_item`, `lowball` (a seller sent away by your offer: the only way to turn one down), `overpriced`, `late`, `patience`, `later_offer`, `session` (not cancellable), `other`; a handler returning true keeps the streak (written back each tick until the visit is over) | S17 ✅ (tests/lua/combo_late.lua) |
 | `mod.game.time` | 1.13: `period()` (0 morning .. 3 evening), `owed()` (a town stop will be charged on the walk home), `on_map()`, `cursor()` (the map's destination 0..6: `HOME`, `MARKET`, `MERCHANTS_GUILD`, `ADVENTURERS_GUILD`), `dest(d)` → state 0 off / 1 open / 2 highlighted, closed; `cost(d)` → {now, later, dungeon}: home = what the walk takes now; a place = what it adds to the walk home; the Adventurers' Guild = a whole run (2, or 3 with a stop owed) | S14 ✅ (tests/lua/world_time.lua) |

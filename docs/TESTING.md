@@ -282,3 +282,18 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   rebalance.boss_retry=true`, `tools/rml test R tests/lua/boss_retry.lua --timeout 3600` (the real crown-slime wipe at
   f36152; ~40 min under wine).
 - Movies with the sim rows on replay differently: det / other tests with `rebalance.gear_upgrades=false` too.
+
+## Commands (S20)
+
+- First-time setup (API 1.20): `RML_STEAM=$PWD/tests/fixtures/steamlib tools/rml up R --mods
+  setup_demo,setup_fail,setup_nosteam,setup_nosteam1,setup_list --cfg setup_trust=setup_demo,setup_fail,setup_list`,
+  `tools/rml test R tests/lua/setup.lua` — setup.lua writes TGA / RLE TGA / BMP / text into `mod.data_dir` (mod.fs +
+  mod.image), `setup.state`, mod.setup in setup.lua vs init.lua (no mod.store there), a failing setup (off, no state),
+  missing Steam apps single + list (off, one log line, no dialog: those two are NOT trusted, so a dialog would hold
+  bring-up and `up` would time out), a list's second app found (marker for all) → `mod.setup.source`, symbols still
+  verified (25 checks).  `tests/fixtures/steamlib` = a fake Steam library (app 4242002 by appmanifest; 4242001's folder
+  lacks the marker).
+- `setup_trust = a,b | *` (rml_loader.cfg) is the headless consent: test-only, never shipped.  The real dialogs under
+  Xvfb: `tools/rml up R --mods setup_demo --timeout 20` (times out: bring-up waits), then `DISPLAY=:N xdotool key --window
+  $(xdotool search --name "first-time mod setup") y` (n = decline; the failure box: `--name "mod setup failed"`,
+  Return); `xwd -root` to look.
