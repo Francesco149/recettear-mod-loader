@@ -303,3 +303,15 @@ Facts: openrecet `probes/mod-loader-s18-adventurer-gear.md`, `-debt-and-trips.md
   `*0x68dd2f0` (0 house); drop queue `0x438b550` / `0x438b554[20]` (read `0x48b844`, cleared `0x47f2f6`, `0x436623`).
 - **Tables**: origins `Bd 0xb384 + 2t`, types `0x438bfcc`, count `0x438bfb4`, tier `Bd 0xb378`, defaults `0x5cf864`,
   cell map `0x74b28e8` (20 × 15, built by `0x48960d`); load into the working bank `0x490259`.
+
+## Load-thread IO, anim rows, skill start, ice record, guild menu art (S24)
+
+openrecet `docs/findings/probes/mod-loader-s24-polish.md`.
+- **Load thread**: nowload `0x6a49958`, dialogue load `0x6a49960`; retail's CRT is single-threaded — its loader
+  `0x47193c` / archive reader `0x4346bf` (decompress `0x4349e5`) must not run on the engine thread while either is set.
+- **Anim rec** (party `0x56da1b8 + 2352`): `+0` shown row, `+20` the id the setter `0x482a51` compares; tick
+  `0x482a71`; LUT rows 20 × `0x100` dwords, `0x3ff` = hold, `−1` = loop; free rows: kensi 6.., caillou 5.., felm 7...
+- **Skills**: keys `0x489d52` → start `0x489c79` (index `party + 3872`); Caillou's attack state `0x497e3a` (charge
+  `+3644`, released flag `+3648`); record 97 (ice) timer `+0x98` (rises at 70).
+- **Guild menu**: render `0x49404b` (panel `item_win.tga` (0, 0, 400, 320) at (256, −8)), hand slot `0x73cc770`
+  (`0x435747`), event window slot `0x735dc30`, chrname slot `0x73a3dd8`; map layout `0x5fd590 + 12·i`.
