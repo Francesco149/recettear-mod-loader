@@ -16,6 +16,10 @@
 //        deleted with their manifest lines, so the loader stops using them
 //        incremental: a picture whose source CRC is in the manifest with the same scale / engine is skipped (the
 //        manifest's last line for a picture is the one that counts); --models is needed only when the model may run
+//        [--widen DIR]   wide-background strips (DIR/index.txt as the wide-backgrounds mod's: `<game path> <left>
+//        <right> [x y w h] [inset=k]`, native-scale strips): [left | the picture's columns k..w-k | right] is
+//        upscaled as one image by the same engine, the HD strips are cut out of it → <out>/widebg/<strip file>.png
+//        (the loader prefers them: the model treats both sides of the seam alike); kept by --prune
 //
 // Engine: ncnn (ncnn.dll / libncnn.so from --bin, C API, loaded at run time) running Real-ESRGAN's
 // realesr-animevideov3 (BSD-3) in tiles; a GPU whose output fails the self-test (a lost device gives zeros) falls
@@ -60,6 +64,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
 #define STBI_ONLY_TGA
+#define STBI_ONLY_JPEG
 #include "vendor/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "vendor/stb_image_write.h"
@@ -386,15 +391,38 @@ static int run_tiles(const uint8_t *src, int stride, int pix, int w, int h, uint
         int x0 = tx * T, y0 = ty * T, x1 = x0 + T < w ? x0 + T : w, y1 = y0 + T < h ? y0 + T : h;
         int px0 = x0 - P < 0 ? 0 : x0 - P, py0 = y0 - P < 0 ? 0 : y0 - P;
         int px1 = x1 + P > w ? w : x1 + P, py1 = y1 + P > h ? h : y1 + P;
-        np in = N.from_roi(src, pix, w, h, stride, px0, py0, px1 - px0, py1 - py0, NULL);
-        if (!in) return 0;
-        N.norm(in, NULL, nv);
-        np ex = N.ex_create(g_net), out = NULL;
-        int ok = N.ex_input(ex, "data", in) == 0 && N.ex_extract(ex, "output", &out) == 0 && out;
-        N.mat_destroy(in);
-        if (!ok || N.mat_c(out) != 3) { N.ex_destroy(ex); if (out) N.mat_destroy(out); return 0; }
-        int ow = N.mat_w(out);
-        const float *c[3] = { N.mat_ch(out, 0), N.mat_ch(out, 1), N.mat_ch(out, 2) };
+        // a GPU now and then hands back a tile with a block of NaN / zeros (Intel UHD 630, the last partial tile column,
+        // only some pictures of a batch; the start-up self-test passed): black where the input is not dark = run the
+        // tile again (twice at most)
+        int dark_in = 0, cpp = (pix & 0xffff) == 4 ? 4 : 3;
+        if (!alpha_only) for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {   // (the alpha pass: 1 channel)
+            const uint8_t *q = src + (size_t)y * stride + (size_t)x * cpp;
+            if (q[0] + q[1] + q[2] < 8) dark_in++;
+        }
+        np ex = NULL, out = NULL;
+        const float *c[3] = { NULL, NULL, NULL };
+        int ow = 0;
+        for (int attempt = 0; ; attempt++) {
+            np in = N.from_roi(src, pix, w, h, stride, px0, py0, px1 - px0, py1 - py0, NULL);
+            if (!in) return 0;
+            N.norm(in, NULL, nv);
+            ex = N.ex_create(g_net); out = NULL;
+            int ok = N.ex_input(ex, "data", in) == 0 && N.ex_extract(ex, "output", &out) == 0 && out;
+            N.mat_destroy(in);
+            if (!ok || N.mat_c(out) != 3) { N.ex_destroy(ex); if (out) N.mat_destroy(out); return 0; }
+            ow = N.mat_w(out);
+            c[0] = N.mat_ch(out, 0); c[1] = N.mat_ch(out, 1); c[2] = N.mat_ch(out, 2);
+            if (alpha_only || attempt == 2) break;
+            int zero = 0, nan = 0;
+            for (int y = y0 * s; y < y1 * s; y++) for (int x = x0 * s; x < x1 * s; x++) {
+                int o = (y - py0 * s) * ow + (x - px0 * s);
+                if (c[0][o] != c[0][o] || c[1][o] != c[1][o] || c[2][o] != c[2][o]) nan++;
+                else if (c[0][o] < 0.002f && c[1][o] < 0.002f && c[2][o] < 0.002f) zero++;
+            }
+            if (!nan && zero <= dark_in * s * s * 2 + 256) break;
+            fprintf(stderr, "rml-hd: a tile came back with %d NaN + %d black pixels (input %d dark): again\n", nan, zero, dark_in);
+            N.mat_destroy(out); N.ex_destroy(ex);
+        }
         for (int y = y0 * s; y < y1 * s; y++) {
             int oy = y - py0 * s;
             for (int x = x0 * s; x < x1 * s; x++) {
@@ -405,7 +433,7 @@ static int run_tiles(const uint8_t *src, int stride, int pix, int w, int h, uint
                     d[3] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5f);
                 } else for (int q = 0; q < 3; q++) {
                     float v = c[q][oy * ow + ox] * 255.f;
-                    d[q] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5f);
+                    d[q] = (uint8_t)(!(v > 0) ? 0 : v > 255 ? 255 : v + 0.5f);   // (NaN → 0, defined)
                 }
             }
         }
@@ -707,7 +735,8 @@ static int manifest_has(const char *name, uint32_t crc, const char *engine) {
 // --prune: the outputs of pictures this run does not want are deleted, their manifest lines dropped
 static void manifest_prune(const char *out) {
     int drop = 0;
-    for (int i = 0; i < g_nman; i++) if (!wanted(g_man[i].name)) drop++;
+#define KEEP(n) (wanted(n) || !strncmp(n, "widebg/", 7))   // --widen's entries are not game paths
+    for (int i = 0; i < g_nman; i++) if (!KEEP(g_man[i].name)) drop++;
     if (!drop) return;
     char mp[1100], tmp[1110];
     path_join(mp, sizeof mp, out, "manifest.txt");
@@ -716,7 +745,7 @@ static void manifest_prune(const char *out) {
     if (!f) return;
     int k = 0, removed = 0;
     for (int i = 0; i < g_nman; i++) {
-        if (wanted(g_man[i].name)) { fputs(g_man[i].line, f); g_man[k++] = g_man[i]; continue; }
+        if (KEEP(g_man[i].name)) { fputs(g_man[i].line, f); g_man[k++] = g_man[i]; continue; }
         char dst[1300];
         path_join(dst, sizeof dst, out, g_man[i].name);
         strcat(dst, ".png");
@@ -784,13 +813,122 @@ static void tick(double f) {
 }
 
 static int g_prune;
+
+// ── --widen: HD wide-background strips, upscaled together with the picture they continue ─────────────────────────
+typedef struct { char path[132], left[160], right[160]; int rect[4], inset; uint32_t crc; double mp; } wjob_t;
+static const char *g_widen;
+static wjob_t *g_wj; static int g_nwj;
+static const char *base_name(const char *p) { const char *b = p; for (; *p; p++) if (*p == '/' || *p == '\\') b = p + 1; return b; }
+static uint8_t *load_rgba(const char *file, int *w, int *h) {
+    size_t n = 0;
+    uint8_t *b = slurp(file, &n);
+    if (!b) return NULL;
+    int c;
+    uint8_t *px = stbi_load_from_memory(b, (int)n, w, h, &c, 4);
+    free(b);
+    return px;
+}
+static void widen_list(const char *model_engine) {
+    char ix[1100], line[600];
+    path_join(ix, sizeof ix, g_widen, "index.txt");
+    FILE *f = fopen(ix, "r");
+    if (!f) { fprintf(stderr, "rml-hd: --widen: no %s\n", ix); return; }
+    while (fgets(line, sizeof line, f)) {
+        wjob_t j; memset(&j, 0, sizeof j);
+        if (line[0] == '#' || sscanf(line, "%131s %159s %159s", j.path, j.left, j.right) != 3) continue;
+        j.rect[2] = 640; j.rect[3] = 480;
+        char *rest = line;
+        for (int k = 0; k < 3; k++) { rest += strspn(rest, " \t"); rest += strcspn(rest, " \t\r\n"); }
+        int x, y, w, h;
+        if (sscanf(rest, "%d %d %d %d", &x, &y, &w, &h) == 4) { j.rect[0] = x; j.rect[1] = y; j.rect[2] = w; j.rect[3] = h; }
+        const char *in = strstr(rest, "inset=");
+        if (in) j.inset = atoi(in + 6);
+        // the CRC covers the picture, both strips and the line (a changed inset / rect rebuilds)
+        size_t n = 0;
+        uint8_t *b = game_read(j.path, &n);
+        if (!b) { fprintf(stderr, "rml-hd: --widen: %s: not in the game\n", j.path); continue; }
+        j.crc = crc32(b, n) ^ crc32((const uint8_t *)line, strlen(line));
+        free(b);
+        int ok = 1;
+        for (int s = 0; s < 2 && ok; s++) {
+            char fp[1300];
+            path_join(fp, sizeof fp, g_widen, s ? j.right : j.left);
+            size_t m = 0;
+            uint8_t *sb = slurp(fp, &m);
+            if (!sb) { ok = 0; break; }
+            j.crc = j.crc * 31u ^ crc32(sb, m);
+            free(sb);
+        }
+        if (!ok) { fprintf(stderr, "rml-hd: --widen: %s: a strip file is missing\n", j.path); continue; }
+        char key[200];
+        snprintf(key, sizeof key, "widebg/%s", base_name(j.left));
+        if (manifest_has(key, j.crc, model_engine)) continue;
+        j.mp = (double)(j.rect[2] + 2 * 240) * j.rect[3] / 1e6;
+        g_wj = realloc(g_wj, sizeof *g_wj * (size_t)(g_nwj + 1));
+        g_wj[g_nwj++] = j;
+    }
+    fclose(f);
+}
+// one strip pair: 0 = written
+static int widen_one(const char *out, const wjob_t *j, const char *model_engine, const char *manifest) {
+    int pw = 0, ph = 0, lw = 0, lh = 0, rw = 0, rh = 0;
+    uint8_t *pic = load_keyed(j->path, 0, &pw, &ph, NULL);
+    char fl[1300], fr[1300];
+    path_join(fl, sizeof fl, g_widen, j->left);
+    path_join(fr, sizeof fr, g_widen, j->right);
+    uint8_t *L = load_rgba(fl, &lw, &lh), *R = load_rgba(fr, &rw, &rh);
+    int x0 = j->rect[0], y0 = j->rect[1], w = j->rect[2], h = j->rect[3], k = j->inset, rc = 1;
+    if (!pic || !L || !R) fprintf(stderr, "rml-hd: --widen: %s: cannot decode\n", j->path);
+    else if (lh != h || rh != h || x0 + w > pw || y0 + h > ph || 2 * k >= w || k > lw || k > rw)
+        fprintf(stderr, "rml-hd: --widen: %s: strips %dx%d / %dx%d do not fit the picture's %dx%d (native-scale strips)\n",
+                j->path, lw, lh, rw, rh, w, h);
+    else {
+        int W = lw + (w - 2 * k) + rw;
+        uint8_t *c = malloc((size_t)W * h * 4);
+        for (int y = 0; y < h; y++) {
+            uint8_t *row = c + (size_t)y * W * 4;
+            memcpy(row, L + (size_t)y * lw * 4, (size_t)lw * 4);
+            memcpy(row + (size_t)lw * 4, pic + ((size_t)(y + y0) * pw + x0 + k) * 4, (size_t)(w - 2 * k) * 4);
+            memcpy(row + (size_t)(lw + w - 2 * k) * 4, R + (size_t)y * rw * 4, (size_t)rw * 4);
+        }
+        for (size_t i = 0; i < (size_t)W * h; i++) c[4 * i + 3] = 255;
+        g_cur_mp = (double)W * h / 1e6;
+        uint8_t *up = g_classic ? upscale_classic(c, W, h, 1) : upscale(c, W, h, 1, tick);
+        free(c);
+        if (up) {
+            int S = g_scale, H = h * S;
+            rc = 0;
+            for (int side = 0; side < 2; side++) {
+                int sx = side ? (lw + w - 2 * k) * S : 0, sw = (side ? rw : lw) * S;
+                uint8_t *o = malloc((size_t)sw * H * 4);
+                for (int y = 0; y < H; y++) memcpy(o + (size_t)y * sw * 4, up + ((size_t)y * W * S + sx) * 4, (size_t)sw * 4);
+                char dst[1400];
+                snprintf(dst, sizeof dst, "%s%cwidebg%c%s.png", out, SEP, SEP, base_name(side ? j->right : j->left));
+                mkdirs(dst);
+                stbi_write_png_compression_level = 6;
+                if (!stbi_write_png(dst, sw, H, 4, o, sw * 4)) rc = 1;
+                free(o);
+            }
+            free(up);
+            if (!rc) {
+                FILE *mf = fopen(manifest, "a");
+                if (mf) { fprintf(mf, "widebg/%s %08x %d %s %d %d\n", base_name(j->left), j->crc, g_scale, model_engine, W, h); fclose(mf); }
+            }
+        }
+    }
+    if (pic) stbi_image_free(pic);
+    if (L) stbi_image_free(L);
+    if (R) stbi_image_free(R);
+    return rc;
+}
+
 static int build(const char *out, int list_only, int force_cpu) {
     archives_open();
     list_names();
     manifest_load(out);
     mkdirs(out);
     if (g_prune && !list_only) manifest_prune(out);
-    int need_model = 0;   // the model / classic engine only when a wanted picture is not a pixel-art one
+    int need_model = g_widen != NULL;   // the model / classic engine only when a wanted picture is not a pixel-art one
     for (int i = 0; i < g_nnames; i++) if (wanted(g_names[i].name) && !pixel_mode(g_names[i].name)) need_model = 1;
     if (need_model && !g_models && !list_only) die("--models DIR is needed");
     double spm = list_only || !need_model ? 1 : engine_start(force_cpu, 1);   // first: the engine decides what is up to date
@@ -828,7 +966,10 @@ static int build(const char *out, int list_only, int force_cpu) {
         jobs = realloc(jobs, sizeof *jobs * (size_t)(nj + 1));
         jobs[nj++] = j;
     }
+    if (g_widen) widen_list(model_engine);
+    for (int i = 0; i < g_nwj; i++) total += g_wj[i].mp;
     if (list_only) {
+        for (int i = 0; i < g_nwj; i++) printf("widebg %s %s %s inset %d\n", g_wj[i].path, g_wj[i].left, g_wj[i].right, g_wj[i].inset);
         for (int i = 0; i < nj; i++) printf("%s %dx%d crop %d,%d %dx%d%s%s%s%s\n", jobs[i].name, jobs[i].w, jobs[i].h, jobs[i].x0, jobs[i].y0, jobs[i].cw, jobs[i].ch, jobs[i].keyed ? " keyed" : "", jobs[i].opaque ? " opaque" : "", jobs[i].pix ? " " : "", g_pix_names[jobs[i].pix]);
         printf("%d pictures to do (%.1f MP of model work), %d up to date\n", nj, total, nskip);
         return 0;
@@ -837,7 +978,8 @@ static int build(const char *out, int list_only, int force_cpu) {
     char eng[96];
     snprintf(eng, sizeof eng, "%s%s%s", nj == npix ? "" : g_classic ? "classic filter" : g_use_gpu ? "AI on the GPU" : "AI on the CPU",
              npix && nj != npix ? " + " : "", npix ? "pixel-art filter" : nj ? "" : "nothing to do");
-    progress(0, "%d pictures to upscale x%d (%s, about %.0f min), %d up to date", nj, g_scale, eng, spm * total / 60 + 0.5, nskip);
+    if (g_nwj && nj == npix) snprintf(eng, sizeof eng, "%s", g_classic ? "classic filter" : g_use_gpu ? "AI on the GPU" : "AI on the CPU");
+    progress(0, "%d pictures to upscale x%d (%s, about %.0f min), %d up to date", nj + g_nwj, g_scale, eng, spm * total / 60 + 0.5, nskip);
     char mp[1100];
     path_join(mp, sizeof mp, out, "manifest.txt");
     int failed = 0;
@@ -887,6 +1029,12 @@ static int build(const char *out, int list_only, int force_cpu) {
         }
         free(full);
     }
+    for (int i = 0; i < g_nwj; i++) {
+        if (widen_one(out, &g_wj[i], model_engine, mp)) failed++;
+        g_done_mp += g_wj[i].mp;
+        tick(0);
+    }
+    nj += g_nwj;
     progress(1, "done: %d pictures in %.0f s, %d failed", nj - failed, now() - g_t0, failed);
     return failed ? 1 : 0;
 }
@@ -925,6 +1073,7 @@ int main(int argc, char **argv) {
         }
         else if (OPT("--pixel-include")) { if (g_npinc < MAXINC) g_pinc[g_npinc++] = v; }
         else if (!strcmp(a, "--prune")) g_prune = 1;
+        else if (OPT("--widen")) g_widen = v;
         else if (!strcmp(a, "--cpu")) cpu = 1;                    // no GPU even if there is one
         else if (!strcmp(a, "--cpu-ai")) g_ai_cpu = 1;            // without a GPU: the model on the CPU (slow)
         else if (!strcmp(a, "--classic")) { cpu = 1; g_ai_cpu = 0; }
