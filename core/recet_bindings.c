@@ -64,7 +64,7 @@ static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
 static void inst_party(lua_State *L)  { build(L, "party"); }
 #define W(n) static void inst_##n(lua_State *L) { build(L, #n); }
-W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events) W(debt) W(sprites) W(adventurers)
+W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events) W(debt) W(sprites) W(adventurers) W(dungeons)
 #undef W
 
 void recet_bindings_register(void) {
@@ -93,6 +93,7 @@ void recet_bindings_register(void) {
         { "events", "event scripts: seen flags (bank +0x2d3a0), loop count 0xb0f9, fast-forward (0x46c320)", inst_events, 1 },
         { "sprites", "character sprites: descriptors 0x438ce88, formdata 0x438abe0, sheets 0x73a9b18 (overlay a custom one)", inst_sprites, 1 },
         { "adventurers", "adventurer variants: guild list 0x45c051 / 0x45cc85, names 0x5c65d4, records 0x5cc680, stats 0x73ae058, bank records +0x2ceb0", inst_adventurers, 1 },
+        { "dungeons", "dungeon variants: enemylist sections 0x53f8e8, enemy records 0x5c23f0, names 0x5c65f4, guild map 0x45c051", inst_dungeons, 1 },
         { "debt", "payments: the amount 0x48d997 (scale), the night's cache 0x74b2f4c, paid 0x74b2f48", inst_debt, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);

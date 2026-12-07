@@ -528,6 +528,52 @@ static int l_replace(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+// mod.assets.extract(path) → bytes | nil, err: a game file as retail reads it (the loose file beside the exe first, then
+// the archives: bmpdata.bin, lnkdatas.bin — 0x434585 size / 0x4346bf read).  Main thread.
+#define VA_STORAGE_SIZE 0x434585u   // int __cdecl (const char *path): unpacked size, 0 = not there
+static int l_extract(lua_State *L) {
+    const char *path = luaL_checkstring(L, 1);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        char *b = sz > 0 && sz < (256 << 20) ? malloc((size_t)sz) : NULL;
+        if (b && fread(b, 1, (size_t)sz, f) == (size_t)sz) { fclose(f); lua_pushlstring(L, b, (size_t)sz); free(b); return 1; }
+        fclose(f); free(b);
+    }
+    int n = ((int (__cdecl *)(const char *))VA_STORAGE_SIZE)(path);
+    if (n <= 0 || n > (256 << 20)) { lua_pushnil(L); lua_pushliteral(L, "not in the game's files"); return 2; }
+    char *b = malloc((size_t)n + 64);
+    if (!b) { lua_pushnil(L); lua_pushliteral(L, "out of memory"); return 2; }
+    int got = ((int (__cdecl *)(const char *, void *))VA_STORAGE)(path, b);
+    if (got <= 0) { free(b); lua_pushnil(L); lua_pushliteral(L, "read failed"); return 2; }
+    lua_pushlstring(L, b, (size_t)(got < n ? got : n));
+    free(b);
+    return 1;
+}
+// mod.assets.list([glob]) → {path…}: the resident textures' paths (UI / sprite loads and mesh textures), sorted
+static int glob_match(const char *g, const char *s);
+static int cmpstr(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+static int l_list(lua_State *L) {
+    char g[128] = "*";
+    if (!lua_isnoneornil(L, 1)) norm(g, luaL_checkstring(L, 1), sizeof g);
+    const char **v = malloc(sizeof *v * NMAP);
+    int n = 0;
+    EnterCriticalSection(&g_cs);
+    for (unsigned i = 0; i < NMAP && v; i++)
+        if (g_map[i].tex && g_map[i].path[0] && glob_match(g, g_map[i].path)) {
+            int dup = 0;
+            for (int k = 0; k < n; k++) if (!strcmp(v[k], g_map[i].path)) { dup = 1; break; }
+            if (!dup) v[n++] = g_map[i].path;
+        }
+    if (v) qsort(v, (size_t)n, sizeof *v, cmpstr);
+    lua_createtable(L, n, 0);
+    for (int k = 0; k < n; k++) { lua_pushstring(L, v[k]); lua_rawseti(L, -2, k + 1); }
+    LeaveCriticalSection(&g_cs);
+    free(v);
+    return 1;
+}
 // mod.assets.replaced() → {path = {bytes, w, h, hits}}
 static int l_replaced(lua_State *L) {
     lua_newtable(L);
@@ -565,6 +611,8 @@ void assets_push_lua(lua_State *L) {
     lua_pushcfunction(L, l_free);        lua_setfield(L, -2, "free");
     lua_pushcfunction(L, l_replace);     lua_setfield(L, -2, "replace");
     lua_pushcfunction(L, l_replaced);    lua_setfield(L, -2, "replaced");
+    lua_pushcfunction(L, l_extract);     lua_setfield(L, -2, "extract");
+    lua_pushcfunction(L, l_list);        lua_setfield(L, -2, "list");
 }
 
 void assets_install(void) {

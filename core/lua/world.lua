@@ -2024,7 +2024,8 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   -- add(def) → true | nil, err.  def = {id, base (0..7), name, title (the list's "Level:N <title>"), profile {≤ 4
   -- lines}, portrait (a 512×512 picture file), sprite (a sprites def or .spr path; map = retail anim → def anim),
   -- stats {lv1 = {hp, sp, at, df, mt, mf, walk, dash, crit}, lv100 = {hp, sp, at, df, mt, mf}}, fee {base, per},
-  -- available = fn() → bool (default: always)}
+  -- textures = {[game picture path] = file} (swapped in while the variant is on: e.g. a copy of bmp/hpmp_base.tga with
+  -- the variant's face in the base's HUD circle), available = fn() → bool (default: always)}
   function A.add(def)
     if type(def) ~= 'table' or not def.id or not def.base or def.base < 0 or def.base > 7 then return nil, 'bad def' end
     if adv.by_id[def.id] then return nil, 'duplicate id ' .. def.id end
@@ -2093,6 +2094,7 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     if not ap.stale then mem.write_bytes(ap.rec, ap.base_rec) end
     mem.write_bytes(ADV.STATS + 0x40 * ap.base, ap.stats)
     SP.restore(SP.ADVENTURER_CHR[ap.base])
+    if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil); assets.reload(path) end end
     if mem.read_i32(ADV.MODE) ~= 11 then for b in pairs(adv.names) do labels_off(b) end end
     adv.applied = nil
     adv.trip, adv.departing = false, false
@@ -2120,6 +2122,12 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
     if v.sprite then
       local ok, err = SP.overlay(SP.ADVENTURER_CHR[base], v.sprite, v.sprite.map)
       if not ok then log('[adventurers] sprite ' .. v.id .. ': ' .. tostring(err)) end
+    end
+    if assets then
+      for path, f in pairs(v.textures or {}) do
+        local ok, err = assets.replace(path, f)
+        if ok then assets.reload(path) else log('[adventurers] ' .. path .. ': ' .. tostring(err)) end
+      end
     end
     adv.applied = { base = base, v = v, rec = ra, base_rec = base_rec, stats = stats }
     fire('apply', v, base)
@@ -2232,6 +2240,240 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   end
   install()
   return A
+end
+
+-- ── dungeons (API 1.20): variants — a new dungeon run through one of retail's six ──────────────────────────────
+-- The save keeps the dungeon index (work 0xb37f), its deepest floor and floor-group flags, so a new dungeon rides on a
+-- base dungeon's floors 1..N (its generator, floor events and boss-floor code), with its own name (0x5c65f4 + 4·d: the
+-- map plate and the HUD), enemy lists (the parsed enemylist sections 0x53f8e8 + (60·d + i)·0x2f0: floor range, 31 ×
+-- {type, variant, count}, 31 × 3 drop ids — openrecet tables_enemylist.h), enemy stats / skins (records 0x5c23f0 +
+-- 0x68·type: +0x24 char id, +0x2c HP, EXP, AT, DF, MA, MD, +0x44 size), textures (mod.assets.replace) and its own
+-- progress in mod.store.  On the guild's dungeon map Up on the base cycles base → variants (retail uses Up only from
+-- dungeon 5).  The base dungeon's own progress (deepest floor, floor-group dwords) is put back after the trip; on the
+-- variant's last floor the boss floor raises only the return portal (0x44b2e6(0) skipped).
+local DNG = { NAMES = 0x5c65f4, SECT = 0x53f8e8, SSIZE = 0x2f0, NSECT = 60, ENEMY = 0x5c23f0, ESIZE = 0x68,
+              MAPON = 0x6a49b48, FLOORS_ON = 0x6a49b4c, CURSOR = 0x6a49b50, ROWS = 0x6a49b2c, MODE = 0x438b1c0,
+              STAGE = 0x438b4dc, DUNGEON = 0x438b4c8, FLOOR = 0x438b4cc, COMMIT = 0x6a49b44, EDGE = 0x73dddd4, UP = 0x40000 }
+local dng = { list = {}, by_id = {}, sel = {}, applied = nil, installed = false, departing = false, trip = false, keep = {}, fns = {} }
+function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local D = {}
+  local SP = B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local store = extras and extras.store and extras.store.view and extras.store.view('rml.dungeons')
+  local assets = extras and extras.assets
+  local SE = ffi.cast(FN_I_I, 0x499519)
+  local function fire(ev, ...) for _, f in ipairs(dng.fns[ev] or {}) do pcall(f, ...) end end
+  local function cstr(s) local b = ffi.new('char[?]', #s + 1, s) dng.keep[#dng.keep + 1] = b return tonumber(ffi.cast('uint32_t', b)) end
+  local function bk_dword(i) return bank(mem) + 4 * i end
+  -- add(def) → true | nil, err.  def = {id, base (0..4), name, floors (1..: base floors 0..floors−1), sections =
+  -- {{lo, hi (0-based floors), enemies = {{type, variant, count}…} (≤ 30), drops = {{id, id, id}…}}…}, stats = {[type]
+  -- = {hp, exp, at, df, ma, md, size}}, skins = {[type] = sprite def}, textures = {[game path] = file (+ w, h: {file,
+  -- w, h})}, available = fn() → bool}
+  function D.add(def)
+    if type(def) ~= 'table' or not def.id or not def.base or def.base < 0 or def.base > 4 then return nil, 'bad def' end
+    if dng.by_id[def.id] then return nil, 'duplicate id' end
+    def.floors = def.floors or 5
+    dng.by_id[def.id] = def
+    dng.list[def.base] = dng.list[def.base] or {}
+    table.insert(dng.list[def.base], def)
+    return true
+  end
+  function D.on(ev, fn) dng.fns[ev] = dng.fns[ev] or {} table.insert(dng.fns[ev], fn) end   -- 'apply' / 'revert' / 'start' / 'end'
+  function D.active() return dng.applied and dng.applied.v or nil end
+  function D.selected(base) local v = dng.sel[base] return v and v.id or nil end
+  function D.trip() return dng.trip end
+  function D.progress(id) return store and store.get('prog.' .. id) or nil end
+  function D.section(d, i)   -- a parsed enemylist section
+    local a = DNG.SECT + (DNG.NSECT * d + i) * DNG.SSIZE
+    local t = { lo = mem.read_i32(a), hi = mem.read_i32(a + 4), enemies = {}, drops = {} }
+    for k = 0, 30 do
+      local id = mem.read_i32(a + 8 + 12 * k)
+      if id == -1 then break end
+      t.enemies[k + 1] = { id, mem.read_i32(a + 12 + 12 * k), mem.read_i32(a + 16 + 12 * k) }
+      t.drops[k + 1] = { mem.read_i32(a + 0x17c + 12 * k), mem.read_i32(a + 0x180 + 12 * k), mem.read_i32(a + 0x184 + 12 * k) }
+    end
+    return t
+  end
+  function D.enemy(t)
+    local a = DNG.ENEMY + DNG.ESIZE * t
+    return { chr = mem.read_i32(a + 0x24), hp = mem.read_i32(a + 0x2c), exp = mem.read_i32(a + 0x30), at = mem.read_i32(a + 0x34),
+             df = mem.read_i32(a + 0x38), ma = mem.read_i32(a + 0x3c), md = mem.read_i32(a + 0x40), size = mem.read_f32(a + 0x44),
+             boss = mem.read_i32(a + 0x20), drops = { mem.read_i32(a + 0x60), mem.read_i32(a + 0x64) } }
+  end
+
+  local function sect_bytes(sec)
+    local b = ffi.new('int32_t[188]')
+    b[0], b[1] = sec.lo, sec.hi
+    for k = 0, 30 do
+      local e = sec.enemies and sec.enemies[k + 1]
+      b[2 + 3 * k] = e and e[1] or -1
+      b[3 + 3 * k] = e and (e[2] or 0) or 0
+      b[4 + 3 * k] = e and (e[3] or 1) or 0
+      local dr = sec.drops and sec.drops[k + 1] or {}
+      b[95 + 3 * k], b[96 + 3 * k], b[97 + 3 * k] = dr[1] or -1, dr[2] or -1, dr[3] or -1
+    end
+    return ffi.string(b, 752)
+  end
+  local function revert()
+    local ap = dng.applied
+    if not ap then return end
+    mem.write_bytes(ap.sect_addr, ap.sect)
+    mem.write_u32(DNG.NAMES + 4 * ap.base, ap.name)
+    for t, bytes in pairs(ap.enemies) do mem.write_bytes(DNG.ENEMY + DNG.ESIZE * t, bytes) end
+    for c in pairs(ap.chrs) do SP.restore(c) end
+    if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil) end end
+    if ap.rows then mem.write_i32(DNG.ROWS + 4 * ap.base, ap.rows) end
+    dng.applied = nil
+    fire('revert', ap.v)
+  end
+  local function apply(base, v)
+    local ap = dng.applied
+    if ap and ap.v == v then return end
+    revert()
+    if not v then return end
+    ap = { base = base, v = v, enemies = {}, chrs = {} }
+    ap.sect_addr = DNG.SECT + DNG.NSECT * base * DNG.SSIZE
+    ap.sect = mem.read_bytes(ap.sect_addr, DNG.NSECT * DNG.SSIZE)
+    -- our sections, then empty ones (floor range −1)
+    local parts = {}
+    for i = 1, DNG.NSECT do
+      local sec = v.sections[i]
+      parts[i] = sec and sect_bytes(sec) or sect_bytes({ lo = -1, hi = -1 })
+    end
+    mem.write_bytes(ap.sect_addr, table.concat(parts))
+    ap.name = mem.read_u32(DNG.NAMES + 4 * base)
+    if v.name then mem.write_u32(DNG.NAMES + 4 * base, cstr(v.name)) end
+    for t, st in pairs(v.stats or {}) do
+      local a = DNG.ENEMY + DNG.ESIZE * t
+      ap.enemies[t] = ap.enemies[t] or mem.read_bytes(a, DNG.ESIZE)
+      if st.hp then mem.write_i32(a + 0x2c, st.hp) end
+      if st.exp then mem.write_i32(a + 0x30, st.exp) end
+      if st.at then mem.write_i32(a + 0x34, st.at) end
+      if st.df then mem.write_i32(a + 0x38, st.df) end
+      if st.ma then mem.write_i32(a + 0x3c, st.ma) end
+      if st.md then mem.write_i32(a + 0x40, st.md) end
+      if st.size then mem.write_f32(a + 0x44, st.size) end
+      if st.drops then mem.write_i32(a + 0x60, st.drops[1] or -1); mem.write_i32(a + 0x64, st.drops[2] or -1) end
+    end
+    for t, sdef in pairs(v.skins or {}) do
+      local a = DNG.ENEMY + DNG.ESIZE * t
+      ap.enemies[t] = ap.enemies[t] or mem.read_bytes(a, DNG.ESIZE)
+      local c = mem.read_i32(a + 0x24)
+      if c and c >= 0 and c < SP.N and not ap.chrs[c] then
+        local ok, err = SP.overlay(c, sdef, sdef.map)
+        if ok then ap.chrs[c] = true else log('[dungeons] skin type ' .. t .. ': ' .. tostring(err)) end
+      end
+    end
+    if assets then
+      for path, f in pairs(v.textures or {}) do
+        if type(f) == 'table' then assets.replace(path, f[1], f[2], f[3]) else assets.replace(path, f) end
+      end
+    end
+    local rows = mem.read_i32(DNG.ROWS + 4 * base)
+    if mem.read_i32(DNG.MODE) == 11 and rows then ap.rows = rows; mem.write_i32(DNG.ROWS + 4 * base, math.ceil(v.floors / 5)) end
+    dng.applied = ap
+    fire('apply', v)
+  end
+  local function avail(v) return not v.available or v.available() end
+  -- select(base, id | nil): what Up on the guild's dungeon map does (tests / mods)
+  function D.select(base, id)
+    local v = id and dng.by_id[id] or nil
+    if v and v.base ~= base then return false end
+    dng.sel[base] = v
+    apply(base, v)
+    return true
+  end
+  local function cycle(base)
+    local opts = { false }
+    for _, v in ipairs(dng.list[base] or {}) do if avail(v) then opts[#opts + 1] = v end end
+    if #opts < 2 then return false end
+    local cur = 1
+    for i, o in ipairs(opts) do if o == (dng.sel[base] or false) then cur = i end end
+    local nxt = opts[cur % #opts + 1]
+    dng.sel[base] = nxt or nil
+    apply(base, nxt or nil)
+    return true
+  end
+  function D.guild_cursor()   -- the dungeon under the guild map's cursor, nil when the map is not up
+    if mem.read_i32(DNG.MODE) ~= 11 or (mem.read_i32(DNG.MAPON) or 0) == 0 then return nil end
+    return mem.read_i32(DNG.CURSOR)
+  end
+  local snap   -- the base dungeon's progress dwords at the departure
+  local function progress_snapshot(base)
+    local s = { [0xb101 + base] = mem.read_i32(bk_dword(0xb101 + base)) }
+    for k = 0, 19 do s[0xb10a + 20 * base + k] = mem.read_i32(bk_dword(0xb10a + 20 * base + k)) end
+    return s
+  end
+  local function trip_end()
+    local ap = dng.applied
+    if ap and snap then
+      local deepest = (mem.read_i32(bk_dword(0xb101 + ap.base)) or -1)
+      if store then
+        local p = store.get('prog.' .. ap.v.id) or { deepest = -1, trips = 0, clears = 0 }
+        p.trips = (p.trips or 0) + 1
+        if deepest > (p.deepest or -1) then p.deepest = math.min(deepest, ap.v.floors - 1) end
+        if dng.cleared then p.clears = (p.clears or 0) + 1 end
+        store.set('prog.' .. ap.v.id, p)
+      end
+      for k, val in pairs(snap) do mem.write_i32(bk_dword(k), val) end
+    end
+    snap, dng.trip, dng.departing, dng.cleared = nil, false, false, false
+    fire('end', ap and ap.v)
+    revert()
+  end
+  function D.cleared() dng.cleared = true end   -- a mod marks the run as a clear (its boss is down)
+
+  local function install()
+    if dng.installed or not hook then return end
+    dng.installed = true
+    hook.typed(0x45c051, 'char __cdecl (void)', { pre = function()
+      if mem.read_i32(DNG.MODE) ~= 11 then return end
+      local c = D.guild_cursor()
+      if (mem.read_i32(DNG.COMMIT) or 0) == 1 and dng.applied and mem.read_i32(DNG.CURSOR) == dng.applied.base then
+        if not dng.departing then dng.departing = true; snap = progress_snapshot(dng.applied.base) end
+      end
+      if c and c >= 0 and c <= 4 and (mem.read_i32(DNG.FLOORS_ON) or 0) == 0 then
+        local e = mem.read_u32(DNG.EDGE) or 0
+        if bit.band(e, DNG.UP) ~= 0 and dng.list[c] and cycle(c) then SE(326) end
+      end
+      -- the selection follows the cursor: another dungeon highlighted = the base's own look back
+      local ap = dng.applied
+      if c and ap and ap.base ~= c and not dng.departing then revert() end
+      if c and not dng.applied and dng.sel[c] then apply(c, dng.sel[c]) end
+    end })
+    -- the last floor's boss: only the return portal
+    for _, site in ipairs(hook.calls_to(0x44b2e6)) do
+      hook.callsite(site, { pre = function(ctx)
+        local ap = dng.applied
+        if not ap or not dng.trip then return end
+        if mem.read_i32(ctx.esp) == 0 and (mem.read_i32(DNG.FLOOR) or 0) >= ap.v.floors - 1 then ctx.skip = true; dng.cleared = true end
+      end })
+    end
+    if extras and extras.on_tick then
+      extras.on_tick(function()
+        local ap = dng.applied
+        if not ap then return end
+        local mode, stage = mem.read_i32(DNG.MODE) or 0, mem.read_i32(DNG.STAGE) or 0
+        if mode == 11 then return end
+        if mode == 0 then snap = nil; dng.trip, dng.departing = false, false; revert(); return end
+        if dng.departing or dng.trip then
+          if mode == 1 and stage >= 4 then
+            if not dng.trip then dng.trip = true; fire('start', ap.v) end
+            dng.departing = false
+          elseif dng.trip and (mode == 8 or (mode == 1 and stage < 4)) then trip_end() end
+        else
+          revert()
+        end
+      end)
+    end
+    if store then store.on_load(function(reason)
+      if reason ~= 'load' and reason ~= 'new' then return end
+      snap, dng.trip, dng.departing = nil, false, false
+      revert()
+      dng.sel = {}
+    end) end
+  end
+  install()
+  return D
 end
 
 return B
