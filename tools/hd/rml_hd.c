@@ -33,6 +33,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <direct.h>
+#include <process.h>
 #define MKDIR(p) _mkdir(p)
 #define SEP '\\'
 #else
@@ -648,6 +649,16 @@ static int build(const char *out, int list_only, int force_cpu) {
     return failed ? 1 : 0;
 }
 
+// leave without running the libraries' exit-time teardown: ncnn's Vulkan instance destructor crashes at process exit
+// on some drivers (0xC0000005 after a complete build, NVIDIA RTX 5060) — everything is written and closed by then
+static int finish(int rc) {
+    fflush(NULL);
+#ifdef _WIN32
+    TerminateProcess(GetCurrentProcess(), (UINT)rc);
+#endif
+    _exit(rc);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) die("usage: rml-hd probe|build [options] (see the top of rml_hd.c)");
     const char *mode = argv[1], *out = NULL;
@@ -673,12 +684,12 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "probe")) {
         double spm = engine_start(cpu, 1);
         for (int i = 0; i < g_ngpu; i++) printf("# vulkan %d: %s (type %d)\n", i, g_gpus[i].name, g_gpus[i].type);
-        if (spm <= 0) { printf("none\n"); return 1; }
-        return 0;
+        if (spm <= 0) { printf("none\n"); return finish(1); }
+        return finish(0);
     }
     if (!strcmp(mode, "build")) {
         if (!g_game || !out) die("build needs --game and --out");
-        return build(out, list, cpu);
+        return finish(build(out, list, cpu));
     }
     die("unknown mode %s", mode);
     return 2;
