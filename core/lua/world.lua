@@ -1994,4 +1994,244 @@ function B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
   return S
 end
 
+-- ── adventurers (API 1.20): variants — a new adventurer played through one of retail's eight slots ─────────────
+-- The save has eight adventurer records (bank +0x2ceb0 + 0x6c·id), so a new character can't get a ninth: a variant
+-- lives ON a base slot (its combat code / skills), with its own name, list title, profile, fee, portrait, stat
+-- curve, field sprite and its own record (level, EXP, gear) kept in mod.store.  In the Adventurers' Guild list
+-- (0x45c051; Left / Right are unused there) Left / Right on the base's row cycles base → variants.  While a variant
+-- is chosen its overlay is live (guild, the trip, its result screen); it comes off when the party leaves the guild
+-- without departing or the trip is over.  Retail's save write 0x4905a8 always sees the base's own record: saves stay
+-- vanilla.  Addresses: openrecet adventurers-guild-RE.md, tables_chara.h (stats 0x73ae058 + 0x40·id), the list
+-- strings 0x5c65d4 / profile 0x5c6550 + 16·id, records 0x5cc680 + 128·id (name, +0x28 fee, +0x2c fee per level),
+-- portraits 0x73da0a0 + 16·id (st_*.tga slots).
+local ADV = { NAMES = 0x5c65d4, PROFILE = 0x5c6550, REC = 0x5cc680, STATS = 0x73ae058, PORTRAIT = 0x73da0a0,
+              LIST_ON = 0x6a49b5c, ROW = 0x5c5a9c, IDS = 0x7477e70, EDGE = 0x73dddd4, MODE = 0x438b1c0,
+              STAGE = 0x438b4dc, COMMIT = 0x6a49b44, HIRED = 0x438b7d8, L = 0x20000, R = 0x10000 }
+local adv = { list = {}, by_id = {}, sel = {}, applied = nil, keep = {}, names = {}, installed = false,
+              departing = false, trip = false, ports = {}, fns = {} }
+function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local A = {}
+  local SP = B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local store = extras and extras.store and extras.store.view and extras.store.view('rml.adventurers')
+  local assets = extras and extras.assets
+  local SE = ffi.cast(FN_I_I, 0x499519)
+  local function rec_addr(id) return bank(mem) + 0x2ceb0 + 0x6c * id end
+  local function cstr(s) local b = ffi.new('char[?]', #s + 1, s) adv.keep[#adv.keep + 1] = b return tonumber(ffi.cast('uint32_t', b)) end
+  local function hex(s) return (s:gsub('.', function(c) return ('%02x'):format(c:byte()) end)) end
+  local function unhex(h) return (h:gsub('..', function(x) return string.char(tonumber(x, 16)) end)) end
+  local function fire(ev, ...) for _, f in ipairs(adv.fns[ev] or {}) do pcall(f, ...) end end
+
+  -- add(def) → true | nil, err.  def = {id, base (0..7), name, title (the list's "Level:N <title>"), profile {≤ 4
+  -- lines}, portrait (a 512×512 picture file), sprite (a sprites def or .spr path; map = retail anim → def anim),
+  -- stats {lv1 = {hp, sp, at, df, mt, mf, walk, dash, crit}, lv100 = {hp, sp, at, df, mt, mf}}, fee {base, per},
+  -- available = fn() → bool (default: always)}
+  function A.add(def)
+    if type(def) ~= 'table' or not def.id or not def.base or def.base < 0 or def.base > 7 then return nil, 'bad def' end
+    if adv.by_id[def.id] then return nil, 'duplicate id ' .. def.id end
+    if type(def.sprite) == 'string' then
+      local d, err = SP.load(def.sprite)
+      if not d then return nil, err end
+      def.sprite = d
+    end
+    adv.by_id[def.id] = def
+    adv.list[def.base] = adv.list[def.base] or {}
+    table.insert(adv.list[def.base], def)
+    return true
+  end
+  function A.variants(base) return adv.list[base] or {} end
+  function A.selected(base) local v = adv.sel[base] return v and v.id or nil end
+  function A.active() return adv.applied and adv.applied.v or nil end
+  function A.on(ev, fn) adv.fns[ev] = adv.fns[ev] or {} table.insert(adv.fns[ev], fn) end   -- 'apply' / 'revert' (v, base)
+  function A.record(id) local h = store and store.get('rec.' .. id) return h and unhex(h) or nil end
+  function A.trip() return adv.trip end
+
+  local function stats_bytes(st, base_bytes)
+    local b = ffi.new('uint8_t[64]')
+    ffi.copy(b, base_bytes, 64)
+    local i32 = ffi.cast('int32_t *', b)
+    local f32 = ffi.cast('float *', b)
+    local l1, l100 = st.lv1 or {}, st.lv100 or {}
+    if l1.hp then i32[1] = l1.hp end; if l1.sp then i32[2] = l1.sp end
+    if l1.at then i32[3] = l1.at end; if l1.df then i32[4] = l1.df end
+    if l1.mt then i32[5] = l1.mt end; if l1.mf then i32[6] = l1.mf end
+    if l1.walk then f32[7] = l1.walk end; if l1.dash then f32[8] = l1.dash end; if l1.crit then f32[9] = l1.crit end
+    if l100.hp then i32[10] = l100.hp end; if l100.sp then i32[11] = l100.sp end
+    if l100.at then i32[12] = l100.at end; if l100.df then i32[13] = l100.df end
+    if l100.mt then i32[14] = l100.mt end; if l100.mf then i32[15] = l100.mf end
+    return ffi.string(b, 64)
+  end
+  -- labels (list title, profile, record name, fee): pointer / .data swaps, safe to leave on for any row
+  local function labels_on(base, v)
+    if adv.names[base] then return end
+    local bk = { title = mem.read_u32(ADV.NAMES + 4 * base), prof = {}, rec = mem.read_bytes(ADV.REC + 128 * base, 0x30) }
+    for i = 0, 3 do bk.prof[i] = mem.read_u32(ADV.PROFILE + 16 * base + 4 * i) end
+    adv.names[base] = bk
+    if v.title then mem.write_u32(ADV.NAMES + 4 * base, cstr(v.title)) end
+    if v.profile then
+      for i = 0, 3 do mem.write_u32(ADV.PROFILE + 16 * base + 4 * i, cstr(v.profile[i + 1] or '')) end
+    end
+    if v.name then mem.write_bytes(ADV.REC + 128 * base, v.name:sub(1, 0x27) .. '\0') end
+    if v.fee then
+      if v.fee.base then mem.write_i32(ADV.REC + 128 * base + 0x28, v.fee.base) end
+      if v.fee.per then mem.write_i32(ADV.REC + 128 * base + 0x2c, v.fee.per) end
+    end
+  end
+  local function labels_off(base)
+    local bk = adv.names[base]
+    if not bk then return end
+    mem.write_u32(ADV.NAMES + 4 * base, bk.title)
+    for i = 0, 3 do mem.write_u32(ADV.PROFILE + 16 * base + 4 * i, bk.prof[i]) end
+    mem.write_bytes(ADV.REC + 128 * base, bk.rec)
+    adv.names[base] = nil
+  end
+  -- the full overlay (record, stats, sprite) for one base at a time
+  local function revert()
+    local ap = adv.applied
+    if not ap then return end
+    local cur = mem.read_bytes(ap.rec, 0x6c)
+    if cur and store and not ap.stale then store.set('rec.' .. ap.v.id, hex(cur)) end
+    if not ap.stale then mem.write_bytes(ap.rec, ap.base_rec) end
+    mem.write_bytes(ADV.STATS + 0x40 * ap.base, ap.stats)
+    SP.restore(SP.ADVENTURER_CHR[ap.base])
+    if mem.read_i32(ADV.MODE) ~= 11 then for b in pairs(adv.names) do labels_off(b) end end
+    adv.applied = nil
+    adv.trip, adv.departing = false, false
+    fire('revert', ap.v, ap.base)
+  end
+  local function apply(base, v)
+    local ap = adv.applied
+    if ap and ap.base == base and ap.v == v then return end
+    revert()
+    if not v then return end
+    local ra = rec_addr(base)
+    local base_rec = mem.read_bytes(ra, 0x6c)
+    local stats = mem.read_bytes(ADV.STATS + 0x40 * base, 0x40)
+    if not base_rec or not stats then return end
+    local mine = A.record(v.id)
+    if not mine or #mine ~= 0x6c then        -- first time: the base's level / EXP, nothing worn or kept
+      local b = ffi.new('uint8_t[0x6c]')
+      ffi.copy(b, base_rec, 0x6c)
+      local d = ffi.cast('int32_t *', b)
+      for k = 1, 10 do d[k] = -1 end
+      mine = ffi.string(b, 0x6c)
+    end
+    mem.write_bytes(ra, mine)
+    if v.stats then mem.write_bytes(ADV.STATS + 0x40 * base, stats_bytes(v.stats, stats)) end
+    if v.sprite then
+      local ok, err = SP.overlay(SP.ADVENTURER_CHR[base], v.sprite, v.sprite.map)
+      if not ok then log('[adventurers] sprite ' .. v.id .. ': ' .. tostring(err)) end
+    end
+    adv.applied = { base = base, v = v, rec = ra, base_rec = base_rec, stats = stats }
+    fire('apply', v, base)
+  end
+  local function choose(base, v)
+    adv.sel[base] = v
+    labels_off(base)
+    if v then labels_on(base, v) end
+  end
+  -- select(base, id | nil): what the guild's Left / Right does (tests / mods)
+  function A.select(base, id)
+    local v = id and adv.by_id[id] or nil
+    if v and v.base ~= base then return false end
+    choose(base, v)
+    if adv.applied and adv.applied.base == base or v then apply(base, v) end
+    return true
+  end
+  local function avail(v) return not v.available or v.available() end
+  local function cycle(base, dir)
+    local opts = { false }
+    for _, v in ipairs(adv.list[base] or {}) do if avail(v) then opts[#opts + 1] = v end end
+    if #opts < 2 then return false end
+    local cur = 1
+    for i, o in ipairs(opts) do if o == (adv.sel[base] or false) then cur = i end end
+    local nxt = opts[(cur - 1 + dir) % #opts + 1]
+    choose(base, nxt or nil)
+    apply(base, nxt or nil)
+    return true
+  end
+  function A.guild_row()   -- the base id under the guild list's cursor (nil = "Leave" / not listing)
+    if mem.read_i32(ADV.MODE) ~= 11 then return nil end
+    local row = mem.read_i32(ADV.ROW) or 0
+    if row <= 0 then return nil end
+    return mem.read_i32(ADV.IDS + 4 * row)
+  end
+
+  local function install()
+    if adv.installed or not hook then return end
+    adv.installed = true
+    hook.typed(0x45c051, 'char __cdecl (void)', { pre = function()
+      if mem.read_i32(ADV.MODE) ~= 11 then return end
+      if (mem.read_i32(ADV.COMMIT) or 0) == 1 then adv.departing = true end
+      local base = A.guild_row()
+      if not base then return end
+      if (mem.read_i32(ADV.LIST_ON) or 0) ~= 0 then
+        local e = mem.read_u32(ADV.EDGE) or 0
+        local dir = bit.band(e, ADV.R) ~= 0 and 1 or bit.band(e, ADV.L) ~= 0 and -1 or 0
+        if dir ~= 0 and adv.list[base] and cycle(base, dir) then SE(326) end
+      end
+      for b, v in pairs(adv.sel) do if v and not adv.names[b] then labels_on(b, v) end end
+      local want = adv.sel[base]
+      if want and not avail(want) then choose(base, nil) want = nil end
+      local ap = adv.applied
+      if (want or nil) ~= (ap and ap.base == base and ap.v or nil) or (ap and ap.base ~= base) then apply(base, want) end
+    end })
+    -- the portrait: our picture in the base's slot while the guild draws
+    local swapped = {}
+    hook.typed(0x45cc85, 'void __cdecl (void)', { pre = function()
+      for base, v in pairs(adv.sel) do
+        if v and v.portrait and assets then
+          local slot = adv.ports[v.id]
+          if slot == nil then slot = assets.load(v.portrait, 512, 512) or false; adv.ports[v.id] = slot end
+          if slot then
+            local a = ADV.PORTRAIT + 16 * base
+            swapped[#swapped + 1] = { a, mem.read_u32(a) }
+            mem.write_u32(a, mem.read_u32(slot))
+          end
+        end
+      end
+    end, post = function()
+      for i = #swapped, 1, -1 do mem.write_u32(swapped[i][1], swapped[i][2]); swapped[i] = nil end
+    end })
+    -- saves: retail always writes the base's own record
+    local held
+    hook.typed(0x4905a8, 'void __cdecl (int)', { pre = function()
+      local ap = adv.applied
+      if not ap or ap.stale then return end
+      held = mem.read_bytes(ap.rec, 0x6c)
+      mem.write_bytes(ap.rec, ap.base_rec)
+    end, post = function()
+      local ap = adv.applied
+      if held and ap then mem.write_bytes(ap.rec, held) end
+      held = nil
+    end })
+    -- the trip: on from the departure into a dungeon, off once the party is home / on the map / at the title
+    if extras and extras.on_tick then
+      extras.on_tick(function()
+        local ap = adv.applied
+        local mode, stage = mem.read_i32(ADV.MODE) or 0, mem.read_i32(ADV.STAGE) or 0
+        if not ap then     -- labels only live in the guild (the record name is printed elsewhere too)
+          if mode ~= 11 and next(adv.names) then for b in pairs(adv.names) do labels_off(b) end end
+          return
+        end
+        if mode == 11 then return end
+        if mode == 0 then ap.stale = true; revert(); return end   -- the title: that bank is gone
+        if adv.departing or adv.trip then
+          if mode == 1 and stage >= 4 then adv.trip, adv.departing = true, false
+          elseif adv.trip and (mode == 8 or (mode == 1 and stage < 4)) then revert() end
+        else
+          revert()      -- left the guild without departing
+        end
+      end)
+    end
+    if store then store.on_load(function(reason)
+      if reason ~= 'load' and reason ~= 'new' then return end   -- 'restore' = retail's own bank backups (its save path)
+      if adv.applied then adv.applied.stale = true; revert() end
+      for base in pairs(adv.names) do labels_off(base) end
+      adv.sel = {}
+    end) end
+  end
+  install()
+  return A
+end
+
 return B

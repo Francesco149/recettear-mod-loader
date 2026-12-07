@@ -4,6 +4,7 @@
 #include "game_bindings.h"
 #include "lua_host.h"
 #include "assets.h"
+#include "executor.h"
 #include "loader_internal.h"
 #include "mem.h"
 #include "sym.h"
@@ -52,7 +53,8 @@ static void build(lua_State *L, const char *id) {
     lua_pushcfunction(L, l_log); lua_pushcfunction(L, l_cfg_get); lua_pushcfunction(L, l_cfg_set);
     lua_newtable(L); interp_push_lua(L);   // extras: the gfx interp functions (camera: interp_view)
     store_push_module(L); lua_setfield(L, -2, "store");
-    assets_push_lua(L); lua_setfield(L, -2, "assets");    // sprites: sheet replacement + reload   // + the mod.store module (save: the run identity)
+    assets_push_lua(L); lua_setfield(L, -2, "assets");    // sprites: sheet replacement + reload
+    exec_push_on_ev(L, EXEC_EV_TICK); lua_setfield(L, -2, "on_tick");   // adventurers: the trip watch   // + the mod.store module (save: the run identity)
     if (lua_pcall(L, 7, 1, 0) != 0) { ml_log("[game] binding %s failed: %s", id, lua_tostring(L, -1)); lua_pop(L, 1); lua_newtable(L); }
 }
 static void inst_title(lua_State *L) { build(L, "title"); }
@@ -62,7 +64,7 @@ static void inst_options(lua_State *L) { build(L, "options"); }
 static void inst_camera(lua_State *L) { build(L, "camera"); }
 static void inst_party(lua_State *L)  { build(L, "party"); }
 #define W(n) static void inst_##n(lua_State *L) { build(L, #n); }
-W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events) W(debt) W(sprites)
+W(items) W(inventory) W(shop) W(customers) W(dialog) W(audio) W(guild) W(encyclopedia) W(news) W(calendar) W(dungeon) W(actors) W(orders) W(time) W(text) W(events) W(debt) W(sprites) W(adventurers)
 #undef W
 
 void recet_bindings_register(void) {
@@ -90,6 +92,7 @@ void recet_bindings_register(void) {
         { "text", "Tear's lessons (tuto records 0x5d1fc8): read / replace a line", inst_text, 1 },
         { "events", "event scripts: seen flags (bank +0x2d3a0), loop count 0xb0f9, fast-forward (0x46c320)", inst_events, 1 },
         { "sprites", "character sprites: descriptors 0x438ce88, formdata 0x438abe0, sheets 0x73a9b18 (overlay a custom one)", inst_sprites, 1 },
+        { "adventurers", "adventurer variants: guild list 0x45c051 / 0x45cc85, names 0x5c65d4, records 0x5cc680, stats 0x73ae058, bank records +0x2ceb0", inst_adventurers, 1 },
         { "debt", "payments: the amount 0x48d997 (scale), the night's cache 0x74b2f4c, paid 0x74b2f48", inst_debt, 1 },
     };
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++) gb_register(&D[i]);

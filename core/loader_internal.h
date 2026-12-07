@@ -14,9 +14,9 @@
 // The mod API version — the loader<->mod contract, MAJOR.MINOR, independent of the host version.
 // MAJOR bumps on a breaking change; MINOR on an additive one.  A mod declares what it needs in
 // mod.toml `[loader] api = "MAJ.MIN"` (absent = "1.0").  Native mods: RML_ABI_VERSION (rml_mod_api.h).
-#define RML_API_VERSION "1.19"
+#define RML_API_VERSION "1.20"
 #define RML_API_MAJOR   1
-#define RML_API_MINOR   19  // keep in step with RML_API_VERSION
+#define RML_API_MINOR   20  // keep in step with RML_API_VERSION
 
 #ifdef __cplusplus
 extern "C" {
