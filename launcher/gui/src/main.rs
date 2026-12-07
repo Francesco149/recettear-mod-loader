@@ -783,6 +783,19 @@ impl App {
             .collect();
 
         let mut install_click: Option<String> = None;
+        // the recommended set (the Linux setup's list): one click for the ones not installed yet
+        let missing: Vec<&str> = gamemode::DEFAULT_MODS
+            .iter()
+            .copied()
+            .filter(|id| !self.manifest.mods.contains_key(*id) && self.latest_available(id).is_some())
+            .collect();
+        let mut install_all = false;
+        if has_game && !missing.is_empty() {
+            ui.horizontal(|ui| {
+                install_all = ui.button(format!("Install recommended mods ({})", missing.len())).clicked();
+                ui.label(egui::RichText::new(missing.join(", ")).color(DIM));
+            });
+        }
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (name, rows) in &sections {
                 ui.add_space(4.0);
@@ -796,6 +809,13 @@ impl App {
 
         if let Some(id) = install_click {
             self.begin_install(&id);
+        }
+        if install_all {
+            let ids: Vec<String> = missing.iter().map(|s| s.to_string()).collect();
+            for id in ids {
+                let v = self.latest_available(&id).unwrap_or_default();
+                self.do_install(&id, &v, Default::default());
+            }
         }
     }
 

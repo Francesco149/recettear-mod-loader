@@ -638,9 +638,11 @@ impl App {
     }
 }
 
-/// Installed by the first-run setup.
-/// Every mod we ship; rebalance's balance options are off by default in its own mod.toml (QoL on).
-pub const DEFAULT_MODS: &[&str] = &["display", "wardrobe", "free-camera", "first-person", "unlock-menu", "rebalance"];
+/// Installed by the first-run setup (and the full launcher's "Install recommended mods").
+/// Every mod we ship; rebalance's balance options are off by default in its own mod.toml (QoL on); hd-textures leaves
+/// the pixel-art sprites alone unless asked; summoners stays off by itself without Fortune Summoners.
+pub const DEFAULT_MODS: &[&str] = &["display", "wardrobe", "free-camera", "first-person", "unlock-menu", "rebalance",
+                                     "wide-backgrounds", "hd-textures", "summoners"];
 
 /// The setup screen opens when the downloaded copy (not the installed one) starts on Linux: a first install, or
 /// a newer download that refreshes the loader and the launcher.  "Skip" opens the full launcher.

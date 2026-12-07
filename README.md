@@ -27,8 +27,9 @@ You need Recettear on Steam (English, version 1.108), installed.
    **outside** the game folder (Desktop is fine).
 2. Run **`recettear-launcher.exe`**. It finds your Steam install by itself; if it does not, point it at the folder
    that holds `recettear.exe`. (It is not signed: Windows SmartScreen may ask — *More info* → *Run anyway*.)
-3. Open the **Browse** tab and press *Install* on the mods you want: `display`, `free-camera`, `first-person`,
-   `wardrobe`, `unlock-menu`, `rebalance` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
+3. Open the **Browse** tab and press **Install recommended mods** (or *Install* on the ones you want): `display`,
+   `free-camera`, `first-person`, `wardrobe`, `unlock-menu`, `rebalance`, `wide-backgrounds`, `hd-textures`,
+   `summoners` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
 4. Open the **Launch** tab and press **Launch game**. From now on, start the game from the launcher or from Steam as
    usual: the mods stay on.
 5. In the game:
@@ -54,8 +55,9 @@ Steam library. Return to Gaming Mode.
 **In Game Mode** open *Recettear Mods* (Non-Steam in your library) — or Recettear's own **Launch Configuration Tool**,
 which now opens the same screen: **Play with mods**, **Play stock** (the game exactly as shipped — if something
 broke), **Mods** on / off, **Settings**, **Game settings** (the old tool's graphics options), **Update mods**. D-pad +
-A / B, or touch.  Installed by default: Display, Wardrobe, Free Camera, First Person, Unlock Menu and Rebalance + QoL
-(its balance changes start off).
+A / B, or touch.  Installed by default: Display, Wardrobe, Free Camera, First Person, Unlock Menu, Rebalance + QoL
+(its balance changes start off), Wide Backgrounds, HD Textures and Fortune Summoners: Elemental Guests (needs your
+Fortune Summoners on Steam; off without it).
 The choice sticks: Recettear's own tile starts the same way. **Hold L1 while the game starts** for a one-time stock run
 without opening anything.
 

@@ -158,8 +158,9 @@ registry API), with **Game settings** = the tool's options that still matter (`r
 window position and the FPS limit are listed as handled by the loader.  Play from there starts `recettear.exe` in the
 same Proton session.  Tested on the Deck: tool → launcher full screen, pad nav, a recet.ini toggle, Play (loader up).
 
-**Default mods:** all six registry mods (display, wardrobe, free-camera, first-person, unlock-menu, rebalance —
-rebalance's balance options are off in its own mod.toml, its QoL on).  Setup updates an installed mod only to a newer
+**Default mods:** every mod we ship (display, wardrobe, free-camera, first-person, unlock-menu, rebalance,
+wide-backgrounds, hd-textures, summoners — rebalance's balance options are off in its own mod.toml, its QoL on;
+hd-textures leaves the pixel-art sprites alone unless asked; summoners stays off without Fortune Summoners).  Setup updates an installed mod only to a newer
 version (never a downgrade).
 
 **Game Mode** (the shortcut; also any gamescope session): Play with mods / Play stock / Mods on-off / Settings
