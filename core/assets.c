@@ -198,6 +198,39 @@ static int repl_dims(const char *k, int *w, int *h) {
     return ok;
 }
 
+// ---- HD pictures (mod.assets.hd, S9): <dir><game path>.png at N× the texels, the logical size kept ----------------
+// A UI / sprite load (0x47193c) whose path has a file in the HD folder gets that file's bytes, created at N× the size
+// retail asks D3DX for; afterwards the slot gets back the size the original would have had (the UVs divide by it), so
+// retail draws the same rectangles from a sharper texture.  A recolour transform (wardrobe) wins over HD.
+static char g_hd_dir[MAX_PATH];
+static unsigned g_hd_hits, g_hd_miss;
+static __thread int t_hd_w, t_hd_h;   // the logical size of the HD load in flight on this thread (0 = none)
+static unsigned pow2(unsigned v) { unsigned p = 1; while (p < v) p <<= 1; return p; }
+// the picture's own size from its header (BMP / TGA / PNG), 0 = unknown
+static int pic_dims(const uint8_t *b, size_t n, int *w, int *h) {
+    if (n > 26 && b[0] == 'B' && b[1] == 'M') { *w = *(const int32_t *)(b + 18); *h = abs(*(const int32_t *)(b + 22)); return *w > 0; }
+    if (n > 24 && b[0] == 0x89 && b[1] == 'P') { *w = b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19]; *h = b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23]; return *w > 0; }
+    if (n > 18 && (b[2] == 2 || b[2] == 10 || b[2] == 3 || b[2] == 11)) { *w = b[12] | b[13] << 8; *h = b[14] | b[15] << 8; return *w > 0; }
+    return 0;
+}
+static uint8_t *hd_take(const char *k, size_t *n) {
+    if (!g_hd_dir[0]) return NULL;
+    char f[MAX_PATH * 2];
+    _snprintf(f, sizeof f, "%s%s.png", g_hd_dir, k);
+    f[sizeof f - 1] = 0;
+    for (char *c = f; *c; c++) if (*c == '/') *c = '\\';
+    FILE *fp = fopen(f, "rb");
+    if (!fp) { g_hd_miss++; return NULL; }
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    uint8_t *b = sz > 24 && sz < (128 << 20) ? malloc((size_t)sz) : NULL;
+    if (b && fread(b, 1, (size_t)sz, fp) != (size_t)sz) { free(b); b = NULL; }
+    fclose(fp);
+    if (b) { *n = (size_t)sz; g_hd_hits++; }
+    return b;
+}
+
 static HRESULT WINAPI d3dx_detour(void *dev, const void *src, UINT n, UINT w, UINT h, UINT mips, DWORD usage,
                                   DWORD fmt, DWORD pool, DWORD filter, DWORD mipf, DWORD key, void *info,
                                   void *pal, void **tex) {
@@ -209,6 +242,18 @@ static HRESULT WINAPI d3dx_detour(void *dev, const void *src, UINT n, UINT w, UI
         if (rb) { src = rb; n = (UINT)rn; if (rw > 0 && rh > 0) { w = (UINT)rw; h = (UINT)rh; } }
         size_t nn = 0;
         uint8_t *buf = transform(path, src, n, &nn);
+        size_t hn = 0;
+        uint8_t *hb = !buf && !rb ? hd_take(path, &hn) : NULL;
+        int ow, oh, hw, hh;
+        if (hb && pic_dims((const uint8_t *)src, n, &ow, &oh) && pic_dims(hb, hn, &hw, &hh) && hw % ow == 0 && hw / ow >= 2 &&
+            hh == oh * (hw / ow)) {
+            int sc = hw / ow;
+            UINT lw = w ? w : pow2((unsigned)ow), lh = h ? h : pow2((unsigned)oh);
+            HRESULT hr = g_d3dx_orig(dev, hb, (UINT)hn, lw * sc, lh * sc, mips, usage, fmt, pool, filter, mipf, key, info, pal, tex);
+            free(hb);
+            if (SUCCEEDED(hr)) { t_hd_w = (int)lw; t_hd_h = (int)lh; return hr; }
+            g_hd_hits--; g_hd_miss++;
+        } else free(hb);
         if (!buf && rb) {
             HRESULT hr = g_d3dx_orig(dev, rb, (UINT)rn, w, h, mips, usage, fmt, pool, filter, mipf, key, info, pal, tex);
             free(rb);
@@ -231,8 +276,11 @@ static void __cdecl load_detour(int key, int *slot, const char *path, int w, int
     if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, k);
     // retail sizes its read buffer from w / h (w·h·8 for the ORIGINAL file): they stay; a replacement's own size goes to
     // D3DX (d3dx_detour) and into the slot afterwards (the UVs divide by slot[1] / slot[2])
+    t_hd_w = t_hd_h = 0;
     g_orig(key, slot, path, w, h);
     if (g_tls != TLS_OUT_OF_INDEXES) TlsSetValue(g_tls, prev);
+    if (slot && slot[0] && t_hd_w) { slot[1] = t_hd_w; slot[2] = t_hd_h; }   // HD: retail's logical size
+    t_hd_w = t_hd_h = 0;
     int rw, rh;
     if (slot && slot[0] && repl_dims(k, &rw, &rh)) { slot[1] = rw; slot[2] = rh; }
     if (slot && slot[0] && path) { put((const void *)(uintptr_t)slot[0], path); put_slot(slot, path); }
@@ -574,6 +622,27 @@ static int l_list(lua_State *L) {
     free(v);
     return 1;
 }
+// mod.assets.hd(dir | nil) — HD pictures from dir (files <dir><game path>.png, e.g. bmp/ivent/bg_hiro1.bmp.png) for
+// loads from now on (resident pictures: mod.assets.reload); nil = off.  mod.assets.hd_stats() → {dir, hits, misses}
+static int l_hd(lua_State *L) {
+    const char *d = luaL_optstring(L, 1, NULL);
+    if (!d) g_hd_dir[0] = 0;
+    else {
+        size_t n = strlen(d);
+        if (n + 2 >= sizeof g_hd_dir) return luaL_error(L, "hd: path too long");
+        memcpy(g_hd_dir, d, n + 1);
+        if (n && d[n - 1] != '\\' && d[n - 1] != '/') { g_hd_dir[n] = '\\'; g_hd_dir[n + 1] = 0; }
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_hd_stats(lua_State *L) {
+    lua_newtable(L);
+    lua_pushstring(L, g_hd_dir);           lua_setfield(L, -2, "dir");
+    lua_pushinteger(L, (lua_Integer)g_hd_hits); lua_setfield(L, -2, "hits");
+    lua_pushinteger(L, (lua_Integer)g_hd_miss); lua_setfield(L, -2, "misses");
+    return 1;
+}
 // mod.assets.replaced() → {path = {bytes, w, h, hits}}
 static int l_replaced(lua_State *L) {
     lua_newtable(L);
@@ -610,6 +679,8 @@ void assets_push_lua(lua_State *L) {
     lua_pushcfunction(L, l_load);        lua_setfield(L, -2, "load");
     lua_pushcfunction(L, l_free);        lua_setfield(L, -2, "free");
     lua_pushcfunction(L, l_replace);     lua_setfield(L, -2, "replace");
+    lua_pushcfunction(L, l_hd);          lua_setfield(L, -2, "hd");
+    lua_pushcfunction(L, l_hd_stats);    lua_setfield(L, -2, "hd_stats");
     lua_pushcfunction(L, l_replaced);    lua_setfield(L, -2, "replaced");
     lua_pushcfunction(L, l_extract);     lua_setfield(L, -2, "extract");
     lua_pushcfunction(L, l_list);        lua_setfield(L, -2, "list");
