@@ -29,6 +29,7 @@ void recet_bindings_register(void);
 #include "d3d9_shim.h"
 #include "wide.h"
 #include "widebg.h"
+#include "proc.h"
 #include "input.h"
 #include "lockstep.h"
 #include "sym.h"
@@ -387,6 +388,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
     lua_pushcfunction(L, l_tick);            lua_setfield(L, -2, "tick");     // game ticks since armed
     input_push_lua(L);                       lua_setfield(L, -2, "input");
     sym_push_lua(L);                         lua_setfield(L, -2, "sym");      // named retail symbols    // keys / mouse / pad filter
+    proc_push_lua(L);                        lua_setfield(L, -2, "proc");     // helper programs (S9)
     ls_install_lua(L, lua_gettop(L));                                         // mod.lockstep
     lua_newtable(L);
     lua_pushcfunction(L, l_shot);            lua_setfield(L, -2, "shot");
