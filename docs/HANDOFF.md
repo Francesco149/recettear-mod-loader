@@ -64,6 +64,20 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
 
+## S9.1 (2026-12-07): aluet seam, HD strips, pixel sprites, default set, loader 0.6.0
+
+- aluet: its picture has a bright 1-px border column → `widen` `inset` (strips cover k columns) + canvases from the
+  edge-fixed picture, regenerated (Qwen-Edit s2); strips now exported at native scale (`../recettear-mods/tools/widebg`
+  README "v6").  HD: `rml-hd --widen` upscales [L | picture | R] together → `<pack>widebg\<strip>.png`, the loader
+  prefers them (re-picked on assets.hd / reload).  rml-hd retries NaN / black-block tiles (Intel UHD 630 Vulkan).
+- hd-textures `pixel_sprites` = off (default) | sharp | mmpx (bmp/chr never through the AI model).
+- Default set (Linux setup, install.py, Browse → "Install recommended mods") + wide-backgrounds, hd-textures, summoners.
+- Fresh installs tested: Windows (`tools/win_launcher.py fresh_wide2 … --cfg display=borderless aspect=fill
+  setup_trust=summoners`: 9 mods, summoners setup, HD pack on the RTX 5060, title strips HD); Deck `--setup` from a
+  local registry (9 mods installed, handheld cfg; old install in `~/rml-backup-2026-12-07` on the Deck); wine
+  (consent dialog answered Yes by xdotool, setup 308 files).  Not yet: the game on the Deck (owner was playing).
+- Unreleased: wide-backgrounds / hd-textures / summoners need the strips + hd bin served (gitignored) and loader 0.6.0.
+
 ## Next: S9 follow-ups (owner decisions first), then the S12 leftovers
 
 - S9 open: how the strips ship (commit vs release asset) and where rml-hd's 20 MB bin lives (mod vs loader zip);
