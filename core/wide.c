@@ -316,15 +316,17 @@ static int widen_strips(const widebg_t *wb, const uint8_t *v, uint32_t n, uint32
     }
     float tw = slot && slot[1] > 0 ? (float)slot[1] : g_tex_w;
     float pxpt = (hi - lo) / ((uhi - ulo) * tw);   // screen px per picture texel
+    float ov = (float)widebg_inset(wb) * pxpt;       // the strips' inner part covering the picture's edge columns
+    float need = g_ox + ov;                          // screen px each strip spans (margin + overlap)
     int all = 1;
     for (int side = 0; side < 2; side++) {
         float sw_t, u1, v1;
         void *tex = widebg_tex(wb, side, g_strip_dev, &sw_t, &u1, &v1);
         if (!tex || g_nstrip >= MAX_STRIPS) { all = 0; continue; }
         float sw = sw_t * pxpt;
-        if (sw < g_ox && g_ox <= sw * 1.15f) sw = g_ox;   // a screen a bit wider than the strips: stretch them (≤ 15%)
-        float vis = sw < g_ox ? sw : g_ox;
-        if (sw < g_ox - 0.5f) all = 0;
+        if (sw < need && need <= sw * 1.15f) sw = need;   // a screen a bit wider than the strips: stretch them (≤ 15%)
+        float vis = sw < need ? sw : need;
+        if (sw < need - 0.5f) all = 0;
         strip_draw_t *d = &g_strip[g_nstrip++];
         d->tex = tex; d->prim = g_strip_prim; d->n = n; d->stride = stride;
         d->nprim = g_strip_prim == PT_TRIANGLELIST ? n / 3 : n - 2;
@@ -333,11 +335,11 @@ static int widen_strips(const widebg_t *wb, const uint8_t *v, uint32_t n, uint32
             uint8_t *o = d->v + (size_t)i * stride;
             int at_lo = *(const float *)(v + i * stride) == lo;
             float *x = (float *)o, *u = (float *)(o + g_uv_off), *vv = (float *)(o + g_uv_off + 4);
-            if (side == 0) {   // left: its right edge on the picture's left edge (lo + g_ox)
-                *x = at_lo ? lo + g_ox - vis : lo + g_ox;
+            if (side == 0) {   // left: its right edge on the picture's left edge (lo + g_ox), + the inset
+                *x = at_lo ? lo + g_ox + ov - vis : lo + g_ox + ov;
                 *u = at_lo ? u1 * (1.0f - vis / sw) : u1;
             } else {
-                *x = at_lo ? hi + g_ox : hi + g_ox + vis;
+                *x = at_lo ? hi + g_ox - ov : hi + g_ox - ov + vis;
                 *u = at_lo ? 0.0f : u1 * (vis / sw);
             }
             *vv = (*vv * th - (float)rect[1]) / (float)rect[3] * v1;

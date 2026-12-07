@@ -20,6 +20,7 @@ void        assets_forget(const void *tex); // a new texture was created at this
 unsigned    assets_count(void);             // textures seen
 int        *assets_slot(const char *path);  // the retail slot {texture, w, h} last loaded from path, if it still holds it
 int         assets_reload(const char *glob);// re-run retail's loader for resident slots matching glob (main thread)
+const char *assets_hd_dir(void);            // mod.assets.hd's folder ("" = none), ends in '\\'
 struct lua_State;
 void        assets_push_lua(struct lua_State *L);   // the mod.assets table
 

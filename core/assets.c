@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "assets.h"
+#include "widebg.h"
 #include "imgfile.h"
 #include "recolor.h"
 #include "MinHook.h"
@@ -213,6 +214,7 @@ static int pic_dims(const uint8_t *b, size_t n, int *w, int *h) {
     if (n > 18 && (b[2] == 2 || b[2] == 10 || b[2] == 3 || b[2] == 11)) { *w = b[12] | b[13] << 8; *h = b[14] | b[15] << 8; return *w > 0; }
     return 0;
 }
+const char *assets_hd_dir(void) { return g_hd_dir; }
 static uint8_t *hd_take(const char *k, size_t *n) {
     if (!g_hd_dir[0]) return NULL;
     char f[MAX_PATH * 2];
@@ -322,6 +324,7 @@ int assets_reload(const char *glob) {
         }
     LeaveCriticalSection(&g_cs);
     int done = 0;
+    widebg_flush();   // a finished HD pack is announced by a reload: the strips pick their files again too
     for (int i = 0; i < n; i++) {
         int *s = slot_live(todo[i].slot, todo[i].path);
         if (!s) continue;
@@ -633,6 +636,7 @@ static int l_hd(lua_State *L) {
         memcpy(g_hd_dir, d, n + 1);
         if (n && d[n - 1] != '\\' && d[n - 1] != '/') { g_hd_dir[n] = '\\'; g_hd_dir[n + 1] = 0; }
     }
+    widebg_flush();   // wide-background strips have HD versions in the pack (rml-hd --widen)
     lua_pushboolean(L, 1);
     return 1;
 }
