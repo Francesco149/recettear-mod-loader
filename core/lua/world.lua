@@ -1043,6 +1043,77 @@ function B.audio(mem, sym, hook, log)
     return true
   end
   function A.overridden() return ov end
+  -- load_track(path [, {loop = true}]) (API 1.20) → seg | nil, err: a WAV file (an absolute path; 16-bit PCM — e.g.
+  -- mod.media.to_wav's output) loaded as a DirectMusic segment by retail's own loader object 0x9643104
+  -- (LoadObjectFromFile, CLSID / IID at 0x51a5a0 / 0x51a0c0 as its init uses), repeats set, downloaded to the
+  -- performance 0x9643100; length + loop points set (as core/bgmloop does) so wine loops it without a gap.
+  -- set_track(t, seg | nil): retail's track t plays seg instead (swapped into 0x9643038[t]; nil = retail's own back);
+  -- t playing now restarts with it.  Main thread.
+  local VT = ffi.typeof('void ***')
+  local LOADF = ffi.typeof('int (__stdcall *)(void *, const void *, const void *, const uint16_t *, void **)')
+  local SETREP = ffi.typeof('int (__stdcall *)(void *, uint32_t)')
+  local DOWN = ffi.typeof('int (__stdcall *)(void *, void *)')
+  local SETLEN = ffi.typeof('int (__stdcall *)(void *, int32_t)')
+  local SETLP = ffi.typeof('int (__stdcall *)(void *, int32_t, int32_t)')
+  local swapped = {}
+  local function wav_seconds(path)
+    local f = io.open(path, 'rb')
+    if not f then return 0 end
+    local h = f:read(12)
+    if not h or h:sub(1, 4) ~= 'RIFF' or h:sub(9, 12) ~= 'WAVE' then f:close() return 0 end
+    local rate, align
+    while true do
+      local ck = f:read(8)
+      if not ck or #ck < 8 then break end
+      local id, sz = ck:sub(1, 4), ck:byte(5) + ck:byte(6) * 256 + ck:byte(7) * 65536 + ck:byte(8) * 16777216
+      if id == 'fmt ' then
+        local fm = f:read(sz)
+        rate = fm:byte(5) + fm:byte(6) * 256 + fm:byte(7) * 65536 + fm:byte(8) * 16777216
+        align = fm:byte(13) + fm:byte(14) * 256
+        if sz % 2 == 1 then f:read(1) end
+      elseif id == 'data' then f:close() return (rate and align and align > 0) and sz / align / rate or 0
+      else f:seek('cur', sz + sz % 2) end
+    end
+    f:close()
+    return 0
+  end
+  function A.load_track(path, o)
+    o = o or {}
+    local loader, perf = mem.read_u32(0x9643104) or 0, mem.read_u32(0x9643100) or 0
+    if loader == 0 or perf == 0 or (mem.read_u32(0x96430fc) or 0) == 0 then return nil, 'audio not up' end
+    local w = ffi.new('uint16_t[?]', #path + 1)
+    for i = 1, #path do w[i - 1] = path:byte(i) end
+    local out = ffi.new('void *[1]')
+    local vt = ffi.cast(VT, loader)[0]
+    local hr = ffi.cast(LOADF, vt[14])(ffi.cast('void *', loader), ffi.cast('void *', 0x51a5a0), ffi.cast('void *', 0x51a0c0), w, out)
+    if hr < 0 or out[0] == nil then return nil, ('LoadObjectFromFile 0x%08x'):format(bit.band(hr, 0xffffffff)) end
+    local seg = out[0]
+    local sv = ffi.cast(VT, seg)[0]
+    ffi.cast(SETREP, sv[6])(seg, o.loop == false and 0 or 0xffffffff)
+    ffi.cast(DOWN, sv[29])(seg, ffi.cast('void *', perf))
+    if o.loop ~= false then
+      local secs = wav_seconds(path)
+      if secs > 0 then
+        local ticks = math.floor(secs * 1536 + 0.5)
+        ffi.cast(SETLEN, sv[4])(seg, ticks); ffi.cast(SETLP, sv[23])(seg, 0, ticks)
+      end
+    end
+    return tonumber(ffi.cast('uint32_t', seg))
+  end
+  function A.set_track(t, seg)
+    if t < 0 or t > 20 then return false end
+    local a = 0x9643038 + 4 * t
+    if seg then
+      if swapped[t] == nil then swapped[t] = mem.read_u32(a) end
+      mem.write_u32(a, seg)
+    else
+      if swapped[t] == nil then return true end
+      mem.write_u32(a, swapped[t]); swapped[t] = nil
+    end
+    if A.bgm() == t then mem.write_i32(0x5d1960, -1); ffi.cast(FN_I_I, 0x499200)(t) end   -- restart with the new one
+    return true
+  end
+  function A.tracks_swapped() local r = {} for t in pairs(swapped) do r[#r + 1] = t end return r end
   function A.play_se(res) return ffi.cast(FN_I_I, 0x499519)(res) end   -- an SE by resource id (0x143 confirm, 0x146 cursor, 333 sale): played by sim_b
   function A.play_file(path) return ffi.cast(FN_I_S, 0x49933c)(path) ~= 0 end   -- the voice slot (one at a time)
   function A.fade_out(d) return ffi.cast(FN_I_I, 0x499538)(d) end
@@ -2017,7 +2088,7 @@ local ADV = { NAMES = 0x5c65d4, PROFILE = 0x5c6550, REC = 0x5cc680, STATS = 0x73
               LIST_ON = 0x6a49b5c, ROW = 0x5c5a9c, IDS = 0x7477e70, EDGE = 0x73dddd4, MODE = 0x438b1c0,
               STAGE = 0x438b4dc, COMMIT = 0x6a49b44, HIRED = 0x438b7d8, L = 0x20000, R = 0x10000 }
 local adv = { list = {}, by_id = {}, sel = {}, applied = nil, keep = {}, names = {}, installed = false,
-              departing = false, trip = false, ports = {}, fns = {} }
+              departing = false, trip = false, ports = {}, port_wait = {}, port_said = {}, fns = {} }
 function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local A = {}
   local SP = B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
@@ -2198,7 +2269,15 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
       for base, v in pairs(adv.sel) do
         if v and v.portrait and assets then
           local slot = adv.ports[v.id]
-          if slot == nil then slot = assets.load(v.portrait, 512, 512) or false; adv.ports[v.id] = slot end
+          if not slot then                -- a failed load (the guild's own textures still loading) is retried
+            adv.port_wait[v.id] = (adv.port_wait[v.id] or 0) - 1
+            if adv.port_wait[v.id] <= 0 then
+              local err
+              slot, err = assets.load(v.portrait, 512, 512)
+              if slot then adv.ports[v.id] = slot
+              else adv.port_wait[v.id] = 30; if not adv.port_said[v.id] then adv.port_said[v.id] = true; log('[adventurers] portrait ' .. v.id .. ': ' .. tostring(err)) end end
+            end
+          end
           if slot then
             local a = ADV.PORTRAIT + 16 * base
             swapped[#swapped + 1] = { a, mem.read_u32(a) }
@@ -2267,6 +2346,8 @@ local dng = { list = {}, by_id = {}, sel = {}, applied = nil, installed = false,
 function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
   local D = {}
   local SP = B.sprites(mem, sym, hook, log, cfg_get, cfg_set, extras)
+  local AU = B.audio(mem, sym, hook, log)
+  local segs = {}      -- wav path → loaded segment (kept: retail's loader caches it too)
   local store = extras and extras.store and extras.store.view and extras.store.view('rml.dungeons')
   local assets = extras and extras.assets
   local SE = ffi.cast(FN_I_I, 0x499519)
@@ -2276,7 +2357,7 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
   -- add(def) → true | nil, err.  def = {id, base (0..4), name, floors (1..: base floors 0..floors−1), sections =
   -- {{lo, hi (0-based floors), enemies = {{type, variant, count}…} (≤ 30), drops = {{id, id, id}…}}…}, stats = {[type]
   -- = {hp, exp, at, df, ma, md, size}}, skins = {[type] = sprite def}, textures = {[game path] = file (+ w, h: {file,
-  -- w, h})}, available = fn() → bool}
+  -- w, h})}, bgm = {[retail track] = wav file} (audio.load_track / set_track while on), available = fn() → bool}
   function D.add(def)
     if type(def) ~= 'table' or not def.id or not def.base or def.base < 0 or def.base > 4 then return nil, 'bad def' end
     if dng.by_id[def.id] then return nil, 'duplicate id' end
@@ -2331,6 +2412,7 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
     for c in pairs(ap.chrs) do SP.restore(c) end
     if assets then for path in pairs(ap.v.textures or {}) do assets.replace(path, nil); assets.reload(path) end end
     if ap.rows then mem.write_i32(DNG.ROWS + 4 * ap.base, ap.rows) end
+    for t in pairs(ap.v.bgm or {}) do AU.set_track(t, nil) end
     dng.applied = nil
     fire('revert', ap.v)
   end
@@ -2377,6 +2459,14 @@ function B.dungeons(mem, sym, hook, log, cfg_get, cfg_set, extras)
         if type(f) == 'table' then assets.replace(path, f[1], f[2], f[3]) else assets.replace(path, f) end
         assets.reload(path)
       end
+    end
+    for t, path in pairs(v.bgm or {}) do
+      if segs[path] == nil then
+        local seg, err = AU.load_track(path)
+        segs[path] = seg or false
+        if not seg then log('[dungeons] bgm ' .. path .. ': ' .. tostring(err)) end
+      end
+      if segs[path] then AU.set_track(t, segs[path]) end
     end
     local rows = mem.read_i32(DNG.ROWS + 4 * base)
     if mem.read_i32(DNG.MODE) == 11 and rows then ap.rows = rows; mem.write_i32(DNG.ROWS + 4 * base, math.ceil(v.floors / 5)) end

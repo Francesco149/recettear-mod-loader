@@ -17,7 +17,7 @@ LJ_LIB := $(LJ_DIR)/src/libluajit.a
 LJ_INC := $(LJ_DIR)/src
 LJ_HOSTCC ?= $(LUAJIT_HOST_CC)
 
-CSRC    := loader.c d3d8_wrap.c edition.c lua_host.c mem.c game_bindings.c executor.c config.c hooks.c \
+CSRC    := media.c loader.c d3d8_wrap.c edition.c lua_host.c mem.c game_bindings.c executor.c config.c hooks.c \
            native_bridge.c crashlog.c devserver.c callsite.c input.c lockstep.c sym.c gen/recet_syms.c recet_bindings.c \
            gfx.c d3d9_shim.c wide.c assets.c imgfile.c recolor.c interp.c pace.c label.c bgmloop.c setup.c widebg.c
 # backend=d3d9: vendored d3d8to9 (d3d8to9/PATCHES.md) + the ImGui dev overlay (DX9 + Win32 backends)
@@ -34,7 +34,7 @@ LUASRC  := $(wildcard lua/*.lua)
 CFLAGS  := -O2 -Wall -Wextra -I. -I$(OBJ) -I$(LJ_INC) -Iminhook/include -DDIRECT3D_VERSION=0x0800
 CXXFLAGS := -O2 -std=c++17 -I. -I$(OBJ) -I$(IMGUI) -DD3D8TO9NOLOG -DNOMINMAX -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS
 LDFLAGS := -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup
-LIBS    := $(LJ_LIB) -lkernel32 -luser32 -lgdi32 -lws2_32 -ldxguid -luuid -ld3d9 -ldwmapi -limm32
+LIBS    := $(LJ_LIB) -lkernel32 -luser32 -lgdi32 -lws2_32 -ldxguid -luuid -ld3d9 -ldwmapi -limm32 -lole32
 
 .PHONY: all clean clean-luajit
 all: $(OUT)

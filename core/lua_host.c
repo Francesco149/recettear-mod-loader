@@ -423,6 +423,7 @@ static void push_mod_table(lua_State *L, const char *name, const char *dir) {
         lua_pushstring(L, dd);               lua_setfield(L, -2, "data_dir");
         setup_push_lua(L, name, dir);        lua_setfield(L, -2, "setup");
     }
+    { void media_push_lua(lua_State *); media_push_lua(L); lua_setfield(L, -2, "media"); }   // mod.media (1.20)
     for (int i = 0; i < g_nlib; i++) {       // the pure-Lua shared modules: mod.fs / mod.steam / mod.image (1.20)
         lua_rawgeti(L, LUA_REGISTRYINDEX, g_lib[i].ref);
         lua_setfield(L, -2, g_lib[i].name);
