@@ -310,7 +310,7 @@ pub fn in_gamescope() -> bool {
 pub const LINUX_DEFAULT_CFG: &str = "display=borderless\naspect=fill\nvsync=on\npace=auto\npowersave=auto\n";
 
 /// A fresh Windows install (owner 2026-12-07): borderless at the desktop size, widescreen fill (the wide backgrounds
-/// show); hd-textures / its pixel-art option come from the mods' own defaults.
+/// show); the game's own pictures stay stock.
 pub const WINDOWS_DEFAULT_CFG: &str = "display=borderless\naspect=fill\n";
 
 /// The loader's first settings when the game has none yet (never touches an existing rml_loader.cfg).

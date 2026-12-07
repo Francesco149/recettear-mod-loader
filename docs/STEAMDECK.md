@@ -159,8 +159,8 @@ window position and the FPS limit are listed as handled by the loader.  Play fro
 same Proton session.  Tested on the Deck: tool → launcher full screen, pad nav, a recet.ini toggle, Play (loader up).
 
 **Default mods:** every mod we ship (display, wardrobe, free-camera, first-person, unlock-menu, rebalance,
-wide-backgrounds, hd-textures, summoners — rebalance's balance options are off in its own mod.toml, its QoL on;
-hd-textures leaves the pixel-art sprites alone unless asked; summoners stays off without Fortune Summoners).  Setup updates an installed mod only to a newer
+wide-backgrounds, summoners — rebalance's balance options are off in its own mod.toml, its QoL on; summoners stays
+off without Fortune Summoners; no upscaling: hd-textures is parked).  Setup updates an installed mod only to a newer
 version (never a downgrade).
 
 **Game Mode** (the shortcut; also any gamescope session): Play with mods / Play stock / Mods on-off / Settings
