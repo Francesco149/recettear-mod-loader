@@ -2125,6 +2125,7 @@ function B.adventurers(mem, sym, hook, log, cfg_get, cfg_set, extras)
   function A.on(ev, fn) adv.fns[ev] = adv.fns[ev] or {} table.insert(adv.fns[ev], fn) end   -- 'apply' / 'revert' (v, base)
   function A.record(id) local h = store and store.get('rec.' .. id) return h and unhex(h) or nil end
   function A.trip() return adv.trip end
+  function A.portraits() local t = {} for id, sl in pairs(adv.ports) do t[id] = { slot = sl, tex = mem.read_u32(sl) } end return t end
 
   local function stats_bytes(st, base_bytes)
     local b = ffi.new('uint8_t[64]')
