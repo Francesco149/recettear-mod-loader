@@ -9,7 +9,13 @@
 //        [--classic | --cpu-ai]   no usable GPU → the classic engine (Lanczos-3 + clamped sharpen, ~2 s/MP on one
 //        core) unless --cpu-ai (the model on the CPU, ~1–3 min/MP); --classic forces it
 //        [--include bmp/ [--include …]] [--exclude bmp/chr/ …] [--progress FILE] [--list]
-//        incremental: a picture whose source CRC is in the manifest with the same scale / model is skipped
+//        [--pixel sharp|mmpx --pixel-include bmp/chr/ [--pixel-include …]]   pictures under a --pixel-include prefix
+//        (and wanted by --include / --exclude) go through the pixel-art engine instead of the model: sharp = nearest
+//        neighbour ×N, mmpx = MMPX ×2 (×4 = twice; ×3 = ×4 picked down nearest) — CPU, no ncnn, the exact palette kept
+//        [--prune]   outputs of pictures this run does not want (left by an earlier run with other options) are
+//        deleted with their manifest lines, so the loader stops using them
+//        incremental: a picture whose source CRC is in the manifest with the same scale / engine is skipped (the
+//        manifest's last line for a picture is the one that counts); --models is needed only when the model may run
 //
 // Engine: ncnn (ncnn.dll / libncnn.so from --bin, C API, loaded at run time) running Real-ESRGAN's
 // realesr-animevideov3 (BSD-3) in tiles; a GPU whose output fails the self-test (a lost device gives zeros) falls
@@ -473,6 +479,132 @@ static uint8_t *upscale_classic(const uint8_t *rgba, int w, int h, int opaque) {
 }
 static int g_classic;   // the engine in use is the classic one
 
+// ── the pixel-art engine (--pixel): hard edges and the exact palette kept; transparent stays transparent ───────────
+// Input: RGBA with every transparent pixel exactly 0 (one "colour" for the rules); output: only the input's RGBA
+// values (a keyed BMP: alpha 0 or 255).  Retail point-samples the field sprites (POINT mag / min filter in the walker 0x4552d0 at 0x456055, the
+// people billboards at 0x456a76: openrecet engine-quirks §51), so sharp only evens the uneven texel widths of a
+// non-integer screen scale; mmpx also smooths the stair-steps of diagonals and curves.
+enum { PIX_NONE, PIX_SHARP, PIX_MMPX };
+static const char *const g_pix_names[] = { "", "pixel-sharp", "pixel-mmpx" };
+
+// MMPX ×2 — "MMPX Style-Preserving Pixel Art Magnification", Morgan McGuire & Mara Gagiu, Journal of Computer
+// Graphics Techniques 10(2), 2021 (https://casual-effects.com/research/McGuire2021PixelArt/).  Ported from the
+// authors' reference code via its C99 version (github.com/ITotalJustice/mmpx, mmpx.c): Copyright 2020 Morgan McGuire &
+// Mara Gagiu, available under the MIT license (permission is hereby granted, free of charge, to deal in the Software
+// without restriction, provided the copyright notice and this permission notice are included; the Software is
+// provided "as is", without warranty of any kind).  Changes: the border clamp fixed (the C99 clamp() never clamped
+// at the maximum), the source accessor made a plain function, output rows written with an explicit stride.
+static uint32_t mm_luma(uint32_t c) {
+    return (((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff) + 1) * (256 - (c >> 24));
+}
+#define MM_ALL2(B, a0, a1) ((((B) ^ (a0)) | ((B) ^ (a1))) == 0)
+#define MM_ALL3(B, a0, a1, a2) ((((B) ^ (a0)) | ((B) ^ (a1)) | ((B) ^ (a2))) == 0)
+#define MM_ALL4(B, a0, a1, a2, a3) ((((B) ^ (a0)) | ((B) ^ (a1)) | ((B) ^ (a2)) | ((B) ^ (a3))) == 0)
+#define MM_ANY3(B, a0, a1, a2) ((B) == (a0) || (B) == (a1) || (B) == (a2))
+#define MM_NONE2(B, a0, a1) ((B) != (a0) && (B) != (a1))
+#define MM_NONE4(B, a0, a1, a2, a3) ((B) != (a0) && (B) != (a1) && (B) != (a2) && (B) != (a3))
+static const uint32_t *mm_buf; static int mm_w, mm_h;
+static uint32_t mm_src(int x, int y) {
+    x = x < 0 ? 0 : x >= mm_w ? mm_w - 1 : x;
+    y = y < 0 ? 0 : y >= mm_h ? mm_h - 1 : y;
+    return mm_buf[(size_t)y * mm_w + x];
+}
+static void mmpx_2x(const uint32_t *in, int w, int h, uint32_t *dst) {   // dst = (2w)×(2h)
+    mm_buf = in; mm_w = w; mm_h = h;
+    const size_t W = (size_t)w * 2;
+    for (int y = 0; y < h; y++) {
+        uint32_t A = mm_src(-1, y - 1), B = mm_src(0, y - 1), C = mm_src(1, y - 1);
+        uint32_t D = mm_src(-1, y), E = mm_src(0, y), F = mm_src(1, y);
+        uint32_t G = mm_src(-1, y + 1), H = mm_src(0, y + 1), I = mm_src(1, y + 1);
+        uint32_t Q = mm_src(-2, y), R = mm_src(2, y);
+        for (int x = 0; x < w; x++) {
+            uint32_t J = E, K = E, L = E, M = E;
+            if (((A ^ E) | (B ^ E) | (C ^ E) | (D ^ E) | (F ^ E) | (G ^ E) | (H ^ E) | (I ^ E)) != 0) {
+                const uint32_t P = mm_src(x, y - 2), S = mm_src(x, y + 2);
+                const uint32_t Bl = mm_luma(B), Dl = mm_luma(D), El = mm_luma(E), Fl = mm_luma(F), Hl = mm_luma(H);
+                // 1:1 slope rules
+                if ((D == B && D != H && D != F) && (El >= Dl || E == A) && MM_ANY3(E, A, C, G) && ((El < Dl) || A != D || E != P || E != Q)) J = D;
+                if ((B == F && B != D && B != H) && (El >= Bl || E == C) && MM_ANY3(E, A, C, I) && ((El < Bl) || C != B || E != P || E != R)) K = B;
+                if ((H == D && H != F && H != B) && (El >= Hl || E == G) && MM_ANY3(E, A, G, I) && ((El < Hl) || G != H || E != S || E != Q)) L = H;
+                if ((F == H && F != B && F != D) && (El >= Fl || E == I) && MM_ANY3(E, C, G, I) && ((El < Fl) || I != H || E != R || E != S)) M = F;
+                // intersection rules
+                if ((E != F && MM_ALL4(E, C, I, D, Q) && MM_ALL2(F, B, H)) && (F != mm_src(x + 3, y))) K = M = F;
+                if ((E != D && MM_ALL4(E, A, G, F, R) && MM_ALL2(D, B, H)) && (D != mm_src(x - 3, y))) J = L = D;
+                if ((E != H && MM_ALL4(E, G, I, B, P) && MM_ALL2(H, D, F)) && (H != mm_src(x, y + 3))) L = M = H;
+                if ((E != B && MM_ALL4(E, A, C, H, S) && MM_ALL2(B, D, F)) && (B != mm_src(x, y - 3))) J = K = B;
+                if (Bl < El && MM_ALL4(E, G, H, I, S) && MM_NONE4(E, A, D, C, F)) J = K = B;
+                if (Hl < El && MM_ALL4(E, A, B, C, P) && MM_NONE4(E, D, G, I, F)) L = M = H;
+                if (Fl < El && MM_ALL4(E, A, D, G, Q) && MM_NONE4(E, B, C, I, H)) K = M = F;
+                if (Dl < El && MM_ALL4(E, C, F, I, R) && MM_NONE4(E, B, A, G, H)) J = L = D;
+                // 2:1 slope rules
+                if (H != B) {
+                    if (H != A && H != E && H != C) {
+                        if (MM_ALL3(H, G, F, R) && MM_NONE2(H, D, mm_src(x + 2, y - 1))) L = M;
+                        if (MM_ALL3(H, I, D, Q) && MM_NONE2(H, F, mm_src(x - 2, y - 1))) M = L;
+                    }
+                    if (B != I && B != G && B != E) {
+                        if (MM_ALL3(B, A, F, R) && MM_NONE2(B, D, mm_src(x + 2, y + 1))) J = K;
+                        if (MM_ALL3(B, C, D, Q) && MM_NONE2(B, F, mm_src(x - 2, y + 1))) K = J;
+                    }
+                }
+                if (F != D) {
+                    if (D != I && D != E && D != C) {
+                        if (MM_ALL3(D, A, H, S) && MM_NONE2(D, B, mm_src(x + 1, y + 2))) J = L;
+                        if (MM_ALL3(D, G, B, P) && MM_NONE2(D, H, mm_src(x + 1, y - 2))) L = J;
+                    }
+                    if (F != E && F != A && F != G) {
+                        if (MM_ALL3(F, C, H, S) && MM_NONE2(F, B, mm_src(x - 1, y + 2))) K = M;
+                        if (MM_ALL3(F, I, B, P) && MM_NONE2(F, H, mm_src(x - 1, y - 2))) M = K;
+                    }
+                }
+            }
+            uint32_t *o = dst + (size_t)(2 * y) * W + 2 * (size_t)x;
+            o[0] = J; o[1] = K; o[W] = L; o[W + 1] = M;
+            A = B; B = C; C = mm_src(x + 2, y - 1);
+            Q = D; D = E; E = F; F = R; R = mm_src(x + 3, y);
+            G = H; H = I; I = mm_src(x + 2, y + 1);
+        }
+    }
+}
+// nearest-neighbour resize (integer up, or a pick down from a larger integer multiple): pixel centres map to pixels
+static void nearest(const uint32_t *in, int w, int h, uint32_t *out, int W, int H) {
+    for (int y = 0; y < H; y++) {
+        int sy = (int)(((long long)y * 2 + 1) * h / (2LL * H));
+        for (int x = 0; x < W; x++) out[(size_t)y * W + x] = in[(size_t)sy * w + (int)(((long long)x * 2 + 1) * w / (2LL * W))];
+    }
+}
+// keyed: w×h RGBA, transparent pixels (alpha 0) exactly 0; fill: the same picture with transparent pixels dilated
+// (their colours = the nearest opaque ones) → malloc'd (w·s)×(h·s) RGBA: the pixel-art result, and every transparent
+// output pixel gets fill's colour under it at alpha 0 (a filtered sample at an edge never pulls in black or green)
+static uint8_t *upscale_pixel(const uint8_t *keyed, const uint8_t *fill, int w, int h, int mode) {
+    int s = g_scale, W = w * s, H = h * s;
+    uint32_t *out = malloc((size_t)W * H * 4);
+    if (!out) return NULL;
+    const uint32_t *in = (const uint32_t *)keyed;   // RGBA bytes as one word: the rules only compare and take luma
+    if (mode == PIX_SHARP) nearest(in, w, h, out, W, H);
+    else {
+        uint32_t *t2 = malloc((size_t)w * h * 16), *t4 = s > 2 ? malloc((size_t)w * h * 64) : NULL;
+        if (!t2 || (s > 2 && !t4)) { free(t2); free(t4); free(out); return NULL; }
+        mmpx_2x(in, w, h, t2);
+        if (s == 2) memcpy(out, t2, (size_t)W * H * 4);
+        else {
+            mmpx_2x(t2, w * 2, h * 2, t4);
+            if (s == 4) memcpy(out, t4, (size_t)W * H * 4);
+            else nearest(t4, w * 4, h * 4, out, W, H);   // ×3: picked from ×4
+        }
+        free(t2); free(t4);
+    }
+    uint8_t *o = (uint8_t *)out;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        uint8_t *p = o + 4 * ((size_t)y * W + x);
+        if (p[3]) continue;
+        const uint8_t *f = fill + 4 * ((size_t)(y / s) * w + x / s);
+        p[0] = f[0]; p[1] = f[1]; p[2] = f[2];
+    }
+    return o;
+}
+static int g_pixel;   // --pixel mode for pictures under a --pixel-include prefix
+
 // a test picture through the engine: 0 = wrong output (a GPU driver that loses the device returns zeros), else the
 // seconds per megapixel of input
 static double selftest(void) {
@@ -534,10 +666,14 @@ static double engine_start(int force_cpu, int verbose) {
 }
 
 // ── build ───────────────────────────────────────────────────────────────────────────────────────────────────────
-typedef struct { char name[132]; uint32_t crc; int w, h, x0, y0, cw, ch, opaque, keyed; double mp; } job_t;
+typedef struct { char name[132]; uint32_t crc; int w, h, x0, y0, cw, ch, opaque, keyed, pix; double mp; } job_t;
 #define MAXINC 32
-static const char *g_inc[MAXINC], *g_exc[MAXINC];
-static int g_ninc, g_nexc;
+static const char *g_inc[MAXINC], *g_exc[MAXINC], *g_pinc[MAXINC];
+static int g_ninc, g_nexc, g_npinc;
+static int pixel_mode(const char *name) {   // the pixel-art engine's mode for this picture, PIX_NONE = the model's
+    for (int i = 0; g_pixel && i < g_npinc; i++) if (!strncmp(name, g_pinc[i], strlen(g_pinc[i]))) return g_pixel;
+    return PIX_NONE;
+}
 static int wanted(const char *name) {
     int ok = !g_ninc;
     for (int i = 0; i < g_ninc; i++) if (!strncmp(name, g_inc[i], strlen(g_inc[i]))) ok = 1;
@@ -545,7 +681,7 @@ static int wanted(const char *name) {
     return ok;
 }
 // the manifest: "<name> <crc> <scale> <model> <w> <h>" per line
-typedef struct { char name[132]; uint32_t crc; int scale; char model[64]; } man_t;
+typedef struct { char name[132]; uint32_t crc; int scale; char model[64]; char line[512]; } man_t;
 static man_t *g_man; static int g_nman;
 static void manifest_load(const char *out) {
     char p[1100], line[512];
@@ -555,17 +691,42 @@ static void manifest_load(const char *out) {
     while (fgets(line, sizeof line, f)) {
         man_t m; memset(&m, 0, sizeof m);
         if (sscanf(line, "%131s %x %d %63s", m.name, &m.crc, &m.scale, m.model) == 4) {
+            snprintf(m.line, sizeof m.line, "%s", line);
             g_man = realloc(g_man, sizeof *g_man * (size_t)(g_nman + 1));
             g_man[g_nman++] = m;
         }
     }
     fclose(f);
 }
-static int manifest_has(const char *name, uint32_t crc) {
-    for (int i = 0; i < g_nman; i++)
-        if (!strcmp(g_man[i].name, name) && g_man[i].crc == crc && g_man[i].scale == g_scale &&
-            !strcmp(g_man[i].model, g_classic ? "classic" : g_model)) return 1;
-    return 0;
+// up to date = the picture's last manifest line (a later build of the picture appends) has its CRC, scale and engine
+static int manifest_has(const char *name, uint32_t crc, const char *engine) {
+    const man_t *last = NULL;
+    for (int i = 0; i < g_nman; i++) if (!strcmp(g_man[i].name, name)) last = &g_man[i];
+    return last && last->crc == crc && last->scale == g_scale && !strcmp(last->model, engine);
+}
+// --prune: the outputs of pictures this run does not want are deleted, their manifest lines dropped
+static void manifest_prune(const char *out) {
+    int drop = 0;
+    for (int i = 0; i < g_nman; i++) if (!wanted(g_man[i].name)) drop++;
+    if (!drop) return;
+    char mp[1100], tmp[1110];
+    path_join(mp, sizeof mp, out, "manifest.txt");
+    snprintf(tmp, sizeof tmp, "%s.tmp", mp);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    int k = 0, removed = 0;
+    for (int i = 0; i < g_nman; i++) {
+        if (wanted(g_man[i].name)) { fputs(g_man[i].line, f); g_man[k++] = g_man[i]; continue; }
+        char dst[1300];
+        path_join(dst, sizeof dst, out, g_man[i].name);
+        strcat(dst, ".png");
+        if (remove(dst) == 0) removed++;
+    }
+    fclose(f);
+    g_nman = k;
+    remove(mp);
+    rename(tmp, mp);
+    printf("# pruned %d pictures this build does not want\n", removed);
 }
 static void dilate(uint8_t *px, int w, int h) {   // transparent pixels take the mean of opaque / filled neighbours
     uint8_t *known = malloc((size_t)w * h), *next = malloc((size_t)w * h);
@@ -619,17 +780,23 @@ static void tick(double f) {
     char eta[48] = "";
     if (left >= 90) snprintf(eta, sizeof eta, ", about %.0f min left", left / 60);
     else if (left >= 0) snprintf(eta, sizeof eta, ", under 2 min left");
-    progress(done / g_total_mp, "upscaling %.0f / %.0f MP%s", done, g_total_mp, eta);
+    progress(done / g_total_mp, g_total_mp < 10 ? "upscaling %.1f / %.1f MP%s" : "upscaling %.0f / %.0f MP%s", done, g_total_mp, eta);
 }
 
+static int g_prune;
 static int build(const char *out, int list_only, int force_cpu) {
     archives_open();
     list_names();
     manifest_load(out);
     mkdirs(out);
-    double spm = list_only ? 1 : engine_start(force_cpu, 1);   // first: which engine decides what is up to date
+    if (g_prune && !list_only) manifest_prune(out);
+    int need_model = 0;   // the model / classic engine only when a wanted picture is not a pixel-art one
+    for (int i = 0; i < g_nnames; i++) if (wanted(g_names[i].name) && !pixel_mode(g_names[i].name)) need_model = 1;
+    if (need_model && !g_models && !list_only) die("--models DIR is needed");
+    double spm = list_only || !need_model ? 1 : engine_start(force_cpu, 1);   // first: the engine decides what is up to date
     if (spm <= 0) { progress(0, "no way to run the upscaler on this PC"); return 3; }
-    job_t *jobs = NULL; int nj = 0, nskip = 0;
+    const char *model_engine = g_classic ? "classic" : g_model;
+    job_t *jobs = NULL; int nj = 0, nskip = 0, npix = 0;
     double total = 0;
     for (int i = 0; i < g_nnames; i++) {
         const char *name = g_names[i].name;
@@ -637,10 +804,11 @@ static int build(const char *out, int list_only, int force_cpu) {
         job_t j; memset(&j, 0, sizeof j);
         snprintf(j.name, sizeof j.name, "%s", name);
         j.keyed = strlen(name) > 4 && !strcmp(name + strlen(name) - 4, ".bmp");
+        j.pix = pixel_mode(name);
         int w, h;
         uint8_t *px = load_keyed(name, j.keyed, &w, &h, &j.crc);
         if (!px) { fprintf(stderr, "rml-hd: %s: cannot read / decode\n", name); continue; }
-        if (manifest_has(name, j.crc)) { nskip++; stbi_image_free(px); continue; }
+        if (manifest_has(name, j.crc, j.pix ? g_pix_names[j.pix] : model_engine)) { nskip++; stbi_image_free(px); continue; }
         j.w = w; j.h = h;
         int x0 = w, y0 = h, x1 = -1, y1 = -1, opaque = 1;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
@@ -655,18 +823,21 @@ static int build(const char *out, int list_only, int force_cpu) {
         j.cw = (x1 + pad >= w ? w - 1 : x1 + pad) - j.x0 + 1; j.ch = (y1 + pad >= h ? h - 1 : y1 + pad) - j.y0 + 1;
         j.opaque = opaque;
         j.mp = (double)j.cw * j.ch / 1e6 * (opaque ? 1 : 2);   // the alpha is a second pass
+        if (j.pix) { j.mp *= 0.005; npix++; }                  // the pixel-art engine: ~200× faster than classic
         total += j.mp;
         jobs = realloc(jobs, sizeof *jobs * (size_t)(nj + 1));
         jobs[nj++] = j;
     }
     if (list_only) {
-        for (int i = 0; i < nj; i++) printf("%s %dx%d crop %d,%d %dx%d%s%s\n", jobs[i].name, jobs[i].w, jobs[i].h, jobs[i].x0, jobs[i].y0, jobs[i].cw, jobs[i].ch, jobs[i].keyed ? " keyed" : "", jobs[i].opaque ? " opaque" : "");
+        for (int i = 0; i < nj; i++) printf("%s %dx%d crop %d,%d %dx%d%s%s%s%s\n", jobs[i].name, jobs[i].w, jobs[i].h, jobs[i].x0, jobs[i].y0, jobs[i].cw, jobs[i].ch, jobs[i].keyed ? " keyed" : "", jobs[i].opaque ? " opaque" : "", jobs[i].pix ? " " : "", g_pix_names[jobs[i].pix]);
         printf("%d pictures to do (%.1f MP of model work), %d up to date\n", nj, total, nskip);
         return 0;
     }
     g_total_mp = total > 0 ? total : 1;
-    progress(0, "%d pictures to upscale x%d (%s, about %.0f min), %d up to date", nj, g_scale,
-             g_classic ? "classic filter" : g_use_gpu ? "AI on the GPU" : "AI on the CPU", spm * total / 60 + 0.5, nskip);
+    char eng[96];
+    snprintf(eng, sizeof eng, "%s%s%s", nj == npix ? "" : g_classic ? "classic filter" : g_use_gpu ? "AI on the GPU" : "AI on the CPU",
+             npix && nj != npix ? " + " : "", npix ? "pixel-art filter" : nj ? "" : "nothing to do");
+    progress(0, "%d pictures to upscale x%d (%s, about %.0f min), %d up to date", nj, g_scale, eng, spm * total / 60 + 0.5, nskip);
     char mp[1100];
     path_join(mp, sizeof mp, out, "manifest.txt");
     int failed = 0;
@@ -680,11 +851,18 @@ static int build(const char *out, int list_only, int force_cpu) {
         for (int y = 0; y < j->ch; y++)
             memcpy(crop + (size_t)y * j->cw * 4, px + ((size_t)(y + j->y0) * w + j->x0) * 4, (size_t)j->cw * 4);
         stbi_image_free(px);
+        uint8_t *keyed = NULL;
+        if (j->pix) {   // the pixel-art engine sees every transparent pixel as one value (0)
+            keyed = malloc((size_t)j->cw * j->ch * 4);
+            for (size_t k = 0; k < (size_t)j->cw * j->ch; k++)
+                memcpy(keyed + 4 * k, crop[4 * k + 3] ? crop + 4 * k : (const uint8_t *)"\0\0\0\0", 4);
+        }
         if (!j->opaque) dilate(crop, j->cw, j->ch);
         g_cur_mp = j->mp;
-        uint8_t *up = g_classic ? upscale_classic(crop, j->cw, j->ch, j->opaque) : upscale(crop, j->cw, j->ch, j->opaque, tick);
-        if (g_classic) tick(1);
-        free(crop);
+        uint8_t *up = j->pix ? upscale_pixel(keyed, crop, j->cw, j->ch, j->pix)
+                    : g_classic ? upscale_classic(crop, j->cw, j->ch, j->opaque) : upscale(crop, j->cw, j->ch, j->opaque, tick);
+        if (g_classic || j->pix) tick(1);
+        free(crop); free(keyed);
         g_done_mp += j->mp;
         if (!up) { failed++; continue; }
         int W = j->w * g_scale, H = j->h * g_scale, cw = j->cw * g_scale, ch = j->ch * g_scale;
@@ -705,7 +883,7 @@ static int build(const char *out, int list_only, int force_cpu) {
         if (!stbi_write_png(dst, W, H, 4, full, W * 4)) failed++;
         else {
             FILE *mf = fopen(mp, "a");
-            if (mf) { fprintf(mf, "%s %08x %d %s %d %d\n", j->name, j->crc, g_scale, g_classic ? "classic" : g_model, j->w, j->h); fclose(mf); }
+            if (mf) { fprintf(mf, "%s %08x %d %s %d %d\n", j->name, j->crc, g_scale, j->pix ? g_pix_names[j->pix] : model_engine, j->w, j->h); fclose(mf); }
         }
         free(full);
     }
@@ -739,6 +917,14 @@ int main(int argc, char **argv) {
         else if (OPT("--include")) { if (g_ninc < MAXINC) g_inc[g_ninc++] = v; }
         else if (OPT("--exclude")) { if (g_nexc < MAXINC) g_exc[g_nexc++] = v; }
         else if (OPT("--progress")) g_progress = v;
+        else if (OPT("--pixel")) {
+            if (!strcmp(v, "sharp")) g_pixel = PIX_SHARP;
+            else if (!strcmp(v, "mmpx")) g_pixel = PIX_MMPX;
+            else if (!strcmp(v, "off")) g_pixel = PIX_NONE;
+            else die("--pixel sharp|mmpx|off");
+        }
+        else if (OPT("--pixel-include")) { if (g_npinc < MAXINC) g_pinc[g_npinc++] = v; }
+        else if (!strcmp(a, "--prune")) g_prune = 1;
         else if (!strcmp(a, "--cpu")) cpu = 1;                    // no GPU even if there is one
         else if (!strcmp(a, "--cpu-ai")) g_ai_cpu = 1;            // without a GPU: the model on the CPU (slow)
         else if (!strcmp(a, "--classic")) { cpu = 1; g_ai_cpu = 0; }
@@ -746,8 +932,9 @@ int main(int argc, char **argv) {
         else die("unknown option %s", a);
     }
     if (g_scale < 2 || g_scale > 4) die("--scale 2..4");
-    if (!g_models) die("--models DIR is needed");
+    if (g_pixel && !g_npinc) die("--pixel needs --pixel-include PREFIX (the pictures it is for, e.g. bmp/chr/)");
     if (!strcmp(mode, "probe")) {
+        if (!g_models) die("--models DIR is needed");
         double spm = engine_start(cpu, 1);
         for (int i = 0; i < g_ngpu; i++) printf("# vulkan %d: %s (type %d)\n", i, g_gpus[i].name, g_gpus[i].type);
         if (spm <= 0) { printf("none\n"); return finish(1); }
