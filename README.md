@@ -30,7 +30,8 @@ You need Recettear on Steam (English, version 1.108), installed.
 3. Open the **Browse** tab and press **Install recommended mods** (or *Install* on the ones you want): `display`,
    `free-camera`, `first-person`, `wardrobe`, `unlock-menu`, `rebalance`, `wide-backgrounds`, `hd-textures`,
    `summoners` ([what each one does, with screenshots](https://github.com/Francesco149/recettear-mods#readme)).
-4. Open the **Launch** tab and press **Launch game**. From now on, start the game from the launcher or from Steam as
+4. Open the **Launch** tab and press **Launch game**. A first install starts borderless at your desktop size with the
+   wide backgrounds on (change it in Options → Display Settings or the launcher's Settings). From now on, start the game from the launcher or from Steam as
    usual: the mods stay on.
 5. In the game:
    - **Options** (title screen or pause menu) → press **Up** from the first row, then **Left / Right**: the mods'

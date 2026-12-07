@@ -983,7 +983,13 @@ impl App {
         ui.horizontal(|ui| {
             if ui.button("Install / refresh proxy").clicked() {
                 match self.proxy_installer().install(&g) {
-                    Ok(s) => { self.proxy = Some(s); self.status = "proxy installed".into(); }
+                    Ok(s) => {
+                        self.proxy = Some(s);
+                        self.status = "proxy installed".into();
+                        if let Ok(true) = platform::write_default_cfg(&g) {
+                            self.loader_cfg = KvFile::load(g.rml_loader_cfg()).unwrap_or_default();
+                        }
+                    }
                     Err(e) => self.status = format!("proxy install failed: {e:#}"),
                 }
             }
@@ -1076,6 +1082,9 @@ impl App {
             match self.proxy_installer().install(g) {
                 Ok(s) => {
                     self.proxy = Some(s);
+                    if let Ok(true) = platform::write_default_cfg(g) {
+                        self.loader_cfg = KvFile::load(g.rml_loader_cfg()).unwrap_or_default();
+                    }
                     "loader installed".to_owned()
                 }
                 Err(_) => {
@@ -1168,7 +1177,12 @@ impl App {
         if s.proxy {
             if let Some(g) = self.game.clone() {
                 match self.proxy_installer().install(&g) {
-                    Ok(st) => out += &format!("[smoke] proxy: {st:?} from {}\n", self.loader_dll),
+                    Ok(st) => {
+                        out += &format!("[smoke] proxy: {st:?} from {}\n", self.loader_dll);
+                        if let Ok(true) = platform::write_default_cfg(&g) {
+                            out += "[smoke] rml_loader.cfg: first-install defaults\n";
+                        }
+                    }
                     Err(e) => out += &format!("[smoke] proxy FAIL: {e:#}\n"),
                 }
             }

@@ -309,11 +309,16 @@ pub fn in_gamescope() -> bool {
 /// size, 16:10, pacing for low refresh rates, power saver.
 pub const LINUX_DEFAULT_CFG: &str = "display=borderless\naspect=fill\nvsync=on\npace=auto\npowersave=auto\n";
 
+/// A fresh Windows install (owner 2026-12-07): borderless at the desktop size, widescreen fill (the wide backgrounds
+/// show); hd-textures / its pixel-art option come from the mods' own defaults.
+pub const WINDOWS_DEFAULT_CFG: &str = "display=borderless\naspect=fill\n";
+
+/// The loader's first settings when the game has none yet (never touches an existing rml_loader.cfg).
 pub fn write_default_cfg(g: &GameDir) -> Result<bool> {
-    if cfg!(windows) || g.rml_loader_cfg().exists() {
+    if g.rml_loader_cfg().exists() {
         return Ok(false);
     }
-    std::fs::write(g.rml_loader_cfg(), LINUX_DEFAULT_CFG)?;
+    std::fs::write(g.rml_loader_cfg(), if cfg!(windows) { WINDOWS_DEFAULT_CFG } else { LINUX_DEFAULT_CFG })?;
     Ok(true)
 }
 
