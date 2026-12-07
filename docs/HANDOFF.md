@@ -76,7 +76,11 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   setup_trust=summoners`: 9 mods, summoners setup, HD pack on the RTX 5060, title strips HD); Deck `--setup` from a
   local registry (9 mods installed, handheld cfg; old install in `~/rml-backup-2026-12-07` on the Deck); wine
   (consent dialog answered Yes by xdotool, setup 308 files).  Not yet: the game on the Deck (owner was playing).
-- Owner 2026-12-07: backgrounds are NOT AI-upscaled (detail loss): hd-textures excludes bg_* / worldmap_* / title_bg2 /
+- Owner 2026-12-07 (later): **no upscaling ships at all** — hd-textures parked (`unlisted`, out of the default set): the
+  upscales look painted on the UI too.  The product = stock assets + widescreen + the wide backgrounds.
+- aluet v7: feathered seam (inset 8, PNG alpha ramp, the strip's own edge step removed; widebg `feather`): the right
+  seam's line and molding step gone in game (wine 2520×1080); page `/mnt/ephemeral/rml-hd/report/widebg_v7.html`.
+- Earlier the same day: backgrounds are NOT AI-upscaled (detail loss): hd-textures excludes bg_* / worldmap_* / title_bg2 /
   boukenguild_bg and no longer passes --widen (strips + pictures = the game's own magnification); the wide strips stay.
   A fresh Windows install = borderless + fill.  Setup dialogs take the pad (A = Yes, B = No; Deck-tested).
 - Deck (2026-12-07): fresh `--setup` → Game Mode: consent by pad, summoners setup, HD pack on the GPU under Proton
