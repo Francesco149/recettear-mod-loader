@@ -6,6 +6,8 @@
 //        the engine on this PC: a test picture through the model on the GPU (Vulkan), else on the CPU; prints
 //        "gpu <name>\t<s/MP>" or "cpu <threads>\t<s/MP>" and exits 0, or "none" and exits 1
 //   rml-hd build --game DIR --out DIR --models DIR [--bin DIR] [--scale 2] [--model realesr-animevideov3] [--cpu]
+//        [--classic | --cpu-ai]   no usable GPU → the classic engine (Lanczos-3 + clamped sharpen, ~2 s/MP on one
+//        core) unless --cpu-ai (the model on the CPU, ~1–3 min/MP); --classic forces it
 //        [--include bmp/ [--include …]] [--exclude bmp/chr/ …] [--progress FILE] [--list]
 //        incremental: a picture whose source CRC is in the manifest with the same scale / model is skipped
 //
@@ -422,6 +424,55 @@ static uint8_t *upscale(const uint8_t *rgba, int w, int h, int opaque, tick_fn t
     return dst;
 }
 
+// ── the classic engine (no usable GPU): Lanczos-3 ×N, then a sharpen clamped to each pixel's 3×3 range (no halos) ─
+#include <math.h>
+static float lanczos3(float x) {
+    if (x == 0) return 1;
+    if (x <= -3 || x >= 3) return 0;
+    float px = 3.14159265f * x;
+    return 3 * sinf(px) * sinf(px / 3) / (px * px);
+}
+// one axis: n source samples (stride ss) → n·s outputs (stride ds), 4 channels float
+static void resample_line(const float *src, int n, int ss, float *dst, int ds, int sc) {
+    for (int o = 0; o < n * sc; o++) {
+        float c = (o + 0.5f) / sc - 0.5f, acc[4] = { 0, 0, 0, 0 }, wsum = 0;
+        int i0 = (int)floorf(c) - 2;
+        for (int i = i0; i < i0 + 6; i++) {
+            float w = lanczos3(c - i);
+            int k = i < 0 ? 0 : i >= n ? n - 1 : i;
+            for (int q = 0; q < 4; q++) acc[q] += w * src[(size_t)k * ss + q];
+            wsum += w;
+        }
+        for (int q = 0; q < 4; q++) dst[(size_t)o * ds + q] = acc[q] / wsum;
+    }
+}
+static uint8_t *upscale_classic(const uint8_t *rgba, int w, int h, int opaque) {
+    int sc = g_scale, W = w * sc, H = h * sc;
+    float *a = malloc(sizeof(float) * 4 * (size_t)w * h), *b = malloc(sizeof(float) * 4 * (size_t)W * h);
+    float *c = malloc(sizeof(float) * 4 * (size_t)W * H);
+    uint8_t *out = malloc((size_t)W * H * 4);
+    if (!a || !b || !c || !out) { free(a); free(b); free(c); free(out); return NULL; }
+    for (size_t i = 0; i < (size_t)w * h * 4; i++) a[i] = rgba[i];
+    for (int y = 0; y < h; y++) resample_line(a + (size_t)y * w * 4, w, 4, b + (size_t)y * W * 4, 4, sc);
+    for (int x = 0; x < W; x++) resample_line(b + (size_t)x * 4, h, W * 4, c + (size_t)x * 4, W * 4, sc);
+    const float k = 0.5f;   // sharpen amount: out = v + k·(v − mean of the 3×3), kept inside the 3×3's min..max
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int q = 0; q < 4; q++) {
+        float v = c[((size_t)y * W + x) * 4 + q], mn = v, mx = v, sum = 0;
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            int xx = x + dx < 0 ? 0 : x + dx >= W ? W - 1 : x + dx, yy = y + dy < 0 ? 0 : y + dy >= H ? H - 1 : y + dy;
+            float t = c[((size_t)yy * W + xx) * 4 + q];
+            sum += t; if (t < mn) mn = t; if (t > mx) mx = t;
+        }
+        float r = v + k * (v - sum / 9);
+        r = r < mn ? mn : r > mx ? mx : r;
+        out[((size_t)y * W + x) * 4 + q] = (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r + 0.5f);
+    }
+    if (opaque) for (size_t i = 0; i < (size_t)W * H; i++) out[4 * i + 3] = 255;
+    free(a); free(b); free(c);
+    return out;
+}
+static int g_classic;   // the engine in use is the classic one
+
 // a test picture through the engine: 0 = wrong output (a GPU driver that loses the device returns zeros), else the
 // seconds per megapixel of input
 static double selftest(void) {
@@ -450,8 +501,14 @@ static double selftest(void) {
     return dt / ((double)n * n / 1e6);
 }
 // open the engine on the best device that gives correct pictures; prints the choice; 0 = none
+static int g_ai_cpu;    // --cpu-ai: the model on the CPU instead of the classic engine when there is no usable GPU
 static double engine_start(int force_cpu, int verbose) {
-    if (!ncnn_load()) { printf("none ncnn library not found\n"); return 0; }
+    if (!ncnn_load()) {
+        if (g_ai_cpu) { printf("none ncnn library not found\n"); return 0; }
+        g_classic = 1;
+        if (verbose) printf("classic (ncnn library not found)\t2 s/MP\n");
+        return 2.0;
+    }
     vk_list();
     double spm = 0;
     if (!force_cpu && has_gpu() && net_open(1)) {
@@ -464,6 +521,11 @@ static double engine_start(int force_cpu, int verbose) {
             return spm;
         }
         if (verbose) printf("# the GPU gave a wrong picture: using the CPU\n");
+    }
+    if (!g_ai_cpu) {   // no usable GPU: the classic engine (AI on a CPU runs ~1–3 min per megapixel)
+        g_classic = 1;
+        if (verbose) printf("classic (no usable GPU: Lanczos-3 + sharpen; --cpu-ai for the model on the CPU)\t2 s/MP\n");
+        return 2.0;
     }
     if (!net_open(0)) return 0;
     spm = selftest();
@@ -501,7 +563,8 @@ static void manifest_load(const char *out) {
 }
 static int manifest_has(const char *name, uint32_t crc) {
     for (int i = 0; i < g_nman; i++)
-        if (!strcmp(g_man[i].name, name) && g_man[i].crc == crc && g_man[i].scale == g_scale && !strcmp(g_man[i].model, g_model)) return 1;
+        if (!strcmp(g_man[i].name, name) && g_man[i].crc == crc && g_man[i].scale == g_scale &&
+            !strcmp(g_man[i].model, g_classic ? "classic" : g_model)) return 1;
     return 0;
 }
 static void dilate(uint8_t *px, int w, int h) {   // transparent pixels take the mean of opaque / filled neighbours
@@ -564,6 +627,8 @@ static int build(const char *out, int list_only, int force_cpu) {
     list_names();
     manifest_load(out);
     mkdirs(out);
+    double spm = list_only ? 1 : engine_start(force_cpu, 1);   // first: which engine decides what is up to date
+    if (spm <= 0) { progress(0, "no way to run the upscaler on this PC"); return 3; }
     job_t *jobs = NULL; int nj = 0, nskip = 0;
     double total = 0;
     for (int i = 0; i < g_nnames; i++) {
@@ -599,11 +664,9 @@ static int build(const char *out, int list_only, int force_cpu) {
         printf("%d pictures to do (%.1f MP of model work), %d up to date\n", nj, total, nskip);
         return 0;
     }
-    double spm = engine_start(force_cpu, 1);
-    if (spm <= 0) { progress(0, "no way to run the upscaler on this PC"); return 3; }
     g_total_mp = total > 0 ? total : 1;
-    progress(0, "%d pictures to upscale x%d on the %s (about %.0f min), %d up to date", nj, g_scale,
-             g_use_gpu ? "GPU" : "CPU", spm * total / 60 + 0.5, nskip);
+    progress(0, "%d pictures to upscale x%d (%s, about %.0f min), %d up to date", nj, g_scale,
+             g_classic ? "classic filter" : g_use_gpu ? "AI on the GPU" : "AI on the CPU", spm * total / 60 + 0.5, nskip);
     char mp[1100];
     path_join(mp, sizeof mp, out, "manifest.txt");
     int failed = 0;
@@ -619,7 +682,8 @@ static int build(const char *out, int list_only, int force_cpu) {
         stbi_image_free(px);
         if (!j->opaque) dilate(crop, j->cw, j->ch);
         g_cur_mp = j->mp;
-        uint8_t *up = upscale(crop, j->cw, j->ch, j->opaque, tick);
+        uint8_t *up = g_classic ? upscale_classic(crop, j->cw, j->ch, j->opaque) : upscale(crop, j->cw, j->ch, j->opaque, tick);
+        if (g_classic) tick(1);
         free(crop);
         g_done_mp += j->mp;
         if (!up) { failed++; continue; }
@@ -641,7 +705,7 @@ static int build(const char *out, int list_only, int force_cpu) {
         if (!stbi_write_png(dst, W, H, 4, full, W * 4)) failed++;
         else {
             FILE *mf = fopen(mp, "a");
-            if (mf) { fprintf(mf, "%s %08x %d %s %d %d\n", j->name, j->crc, g_scale, g_model, j->w, j->h); fclose(mf); }
+            if (mf) { fprintf(mf, "%s %08x %d %s %d %d\n", j->name, j->crc, g_scale, g_classic ? "classic" : g_model, j->w, j->h); fclose(mf); }
         }
         free(full);
     }
@@ -675,7 +739,9 @@ int main(int argc, char **argv) {
         else if (OPT("--include")) { if (g_ninc < MAXINC) g_inc[g_ninc++] = v; }
         else if (OPT("--exclude")) { if (g_nexc < MAXINC) g_exc[g_nexc++] = v; }
         else if (OPT("--progress")) g_progress = v;
-        else if (!strcmp(a, "--cpu")) cpu = 1;
+        else if (!strcmp(a, "--cpu")) cpu = 1;                    // no GPU even if there is one
+        else if (!strcmp(a, "--cpu-ai")) g_ai_cpu = 1;            // without a GPU: the model on the CPU (slow)
+        else if (!strcmp(a, "--classic")) { cpu = 1; g_ai_cpu = 0; }
         else if (!strcmp(a, "--list")) list = 1;
         else die("unknown option %s", a);
     }
