@@ -71,6 +71,11 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   title, `[boot] +N ms` timing lines.  cfg: `bootscreen`, `watermark`.
 - Owner checks (Deck): a start with the loading screen (no white 4:3 window); delete `mod_data\summoners\setup.state`
   for the consent screen by pad + touch; after a slow start, the `[boot]` lines of `rml.log` say where the time went.
+- **Released 2026-12-08 (owner): loader `v0.7.0`** (GitHub release: zip + `RecettearModLauncher`; master pushed).  The
+  mods repo is NOT pushed and summoners 0.4.0 / wide-backgrounds 0.2.0 are still not in the registry (the strips
+  release is the owner's call).  Installed: cutestation `C:\rml-play` (win_install) and the Deck (`RecettearModLauncher
+  --setup` over ssh, d3d8.dll sha = the build's); on both `mod_data\summoners\setup.state` was removed so the consent
+  screen shows at the next start (Deck backup of the state file: `/tmp/summoners.setup.state.bak`, gone at reboot).
 - [M] 3rd showcase (`tools/showcase/showcase3.py`, README "3rd showcase"): the summoners segments + every backdrop
   beat re-captured with wide-backgrounds.
 
