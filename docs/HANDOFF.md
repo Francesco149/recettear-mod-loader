@@ -71,11 +71,16 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   title, `[boot] +N ms` timing lines.  cfg: `bootscreen`, `watermark`.
 - Owner checks (Deck): a start with the loading screen (no white 4:3 window); delete `mod_data\summoners\setup.state`
   for the consent screen by pad + touch; after a slow start, the `[boot]` lines of `rml.log` say where the time went.
-- **Released 2026-12-08 (owner): loader `v0.7.0`** (GitHub release: zip + `RecettearModLauncher`; master pushed).  The
-  mods repo is NOT pushed and summoners 0.4.0 / wide-backgrounds 0.2.0 are still not in the registry (the strips
-  release is the owner's call).  Installed: cutestation `C:\rml-play` (win_install) and the Deck (`RecettearModLauncher
-  --setup` over ssh, d3d8.dll sha = the build's); on both `mod_data\summoners\setup.state` was removed so the consent
-  screen shows at the next start (Deck backup of the state file: `/tmp/summoners.setup.state.bak`, gone at reboot).
+- **Released 2026-12-08 (owner): loader `v0.7.0`** (GitHub release: zip + `RecettearModLauncher`), and in the registry
+  **summoners 0.4.1** + **wide-backgrounds 0.2.0** (first releases, min_loader 0.7.0; tags pushed; the strips are the
+  release `wide-backgrounds-strips-7`, a download from it tested under wine: 41 files, 20 pictures widened).  Both
+  repos pushed.  [M] `registry.py` now lists git-tracked files only.  The camp's own strips (`mods/summoners/strips`,
+  painted sides of Fortune Summoners' picture) are NOT shipped: registry installs get the mirrored sides.
+- summoners 0.4.1: the camp's cards keep Recette's standee pixels in place (1:1), so the wardrobe's position rules
+  recolour her whole head; the stage lifts the cards (`CARD.lift`) instead.
+- Installed: cutestation `C:\rml-play` (win_install) and the Deck (loader by `RecettearModLauncher --setup`, summoners
+  0.4.1 copied).  The summoners consent screen is still armed on cutestation (`setup.state` removed); the Deck's was
+  run by the owner.
 - [M] 3rd showcase (`tools/showcase/showcase3.py`, README "3rd showcase"): the summoners segments + every backdrop
   beat re-captured with wide-backgrounds.
 
