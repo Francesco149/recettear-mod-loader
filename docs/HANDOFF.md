@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-08, S24 done: summoners polish; API 1.24)
+## Where we are (2026-12-08, S25 done: boot screens; loader 0.7.0, API 1.25)
 
 - S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
   pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
@@ -63,6 +63,16 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
+
+## S25 (2026-12-08): loading screen, setup screens, title line (loader 0.7.0, API 1.25)
+
+- SESSIONS "S25 result".  [L] `core/bootui.c`: loading screen in the game's window from bring-up to the first frame,
+  first-time setup as full screens (mouse / touch, keyboard, pad) instead of message boxes, the loader's line on the
+  title, `[boot] +N ms` timing lines.  cfg: `bootscreen`, `watermark`.
+- Owner checks (Deck): a start with the loading screen (no white 4:3 window); delete `mod_data\summoners\setup.state`
+  for the consent screen by pad + touch; after a slow start, the `[boot]` lines of `rml.log` say where the time went.
+- [M] 3rd showcase (`tools/showcase/showcase3.py`, README "3rd showcase"): the summoners segments + every backdrop
+  beat re-captured with wide-backgrounds.
 
 ## S24 (2026-12-08): summoners polish (API 1.24, summoners 0.4.0)
 

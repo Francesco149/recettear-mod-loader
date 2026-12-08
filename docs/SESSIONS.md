@@ -44,6 +44,41 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S25 result (2026-12-08) — the start: loading screen, setup screens, title line (loader 0.7.0, API 1.25)
+
+Owner (2026-12-08, after S24 on the Deck: movesets feel good, backgrounds right, the Exit Game crash gone): no message
+boxes for the first-time setup — a screen like the Deck launcher's, with the mouse too; a loading screen in place of
+the frozen white 4:3 window (the start is sometimes abnormally long on the Deck, cause unknown); a mod loader line on
+the main menu; then the showcase video with the summoners content and wide backgrounds everywhere.
+- [L] `core/bootui.c`: every loader screen is drawn in the game's own window (gamescope shows one window per game).
+  Before the device: GDI (one DIB, blitted); from CreateDevice to the game's first BeginScene: the same picture
+  CopyRects'd to the back buffer + Present (no device state touched), pulsed from the wrapper's CreateTexture (≤ 10 /
+  s, main thread).  The window procedure is subclassed once and passes through when no screen is up; the class brush
+  goes black; `DisableProcessWindowsGhosting`.
+- Loading screen: up 55 ms after bring-up starts (before the safe-boot poll), status per step ("Loading mods (3 of 8):
+  summoners"), ends at the game's first BeginScene.  `bootscreen=0` off; never in lockstep runs.
+- Setup screens (consent / progress / failure) replace `MessageBoxW` + the progress window: full screen in the
+  launcher's Game Mode look (laid out for 1280×800, scaled), two rows, the cursor starts on **Not now**; mouse / touch
+  (hover = focus, click), keyboard (arrows, Enter, Esc, Y / N), any XInput pad (D-pad / stick, A / Start, B; a button
+  held at open counts after release; a second device's same press within 60 ms dropped).  The body text shrinks until
+  the column fits.  Face: Segoe UI / Tahoma / Verdana / Arial, else the embedded Comic Relief.
+- Bring-up order: `bring_up_early` (cfg, edition, enabled, loading screen, safe boot) → backend → `gfx_window_bringup`
+  (the window at its final size BEFORE the mods scan, so the screens are drawn at it) → `bring_up` (Lua, mods + setup,
+  sym_verify, lockstep, bgmloop, executor) → `gfx_bringup_late` (interp, pace) → `wide_install`.
+- Title line: "Recettear Mod Loader 0.7.0" + "N mods loaded", bottom left of the title (ui.lua's title render post;
+  the UI kit is now built at the first safepoint even with no mod, except in lockstep runs without one).  `watermark=0`.
+- `[boot] +N ms: …` lines in rml.log (N since the DLL attached): every status, "symbols verified", "music fix ready",
+  "device created", "the game's first frame".  **Measured:** the music-loop fix's `DirectSoundCreate8` at bring-up
+  takes 6.6–7.2 s under wine on maximus (no audio server answering), ~0 ms on Windows (cutestation first frame at
+  +1.4 s).  The Deck's long starts are not explained yet: its old logs have no times — read the `[boot]` lines of the
+  next slow start (candidate: that DirectSound open when PipeWire is slow to answer).
+- Gates (wine): setup.lua 25, hooks 11, gfx 14, wide 5, ui 17; `det title-options --mods display,ui_demo` IDENTICAL;
+  consent by mouse, keys and a uinput pad; the summoners setup behind the progress screen; failure screen.
+  cutestation (Steam exe, borderless 1080p, fps=auto): consent screen, loading screen → title.
+- Open: not seen on the Deck yet (the owner was playing): the screens under gamescope (the game window is Proton's
+  4:3 until `gfx_window_bringup` — 55 ms..~0.4 s), the pad there, touch.  The dots do not move while a single call
+  blocks (the DirectSound open); exclusive fullscreen not looked at.
+
 ## S24 result (2026-12-08) — summoners polish: the Exit Game crash, real attack clips, the camp as a guild-style place (API 1.24, summoners 0.4.0)
 
 Owner (2026-12-07, after playing 0.3.0 on the Deck): the camp label's plate is see-through behind the text; a hint +
