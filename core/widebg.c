@@ -196,7 +196,17 @@ static int l_widened(lua_State *L) {
     }
     return 1;
 }
+// mod.screen.widen_on([on]) (API 1.26): the strips are drawn (default) or not — one switch for every registered picture,
+// whatever the fullbg mode (which then only says what happens to pictures WITHOUT strips).  Returns the state.
+static int g_on = 1;
+int widebg_on(void) { return g_on; }
+static int l_widen_on(lua_State *L) {
+    if (!lua_isnoneornil(L, 1)) g_on = lua_toboolean(L, 1);
+    lua_pushboolean(L, g_on);
+    return 1;
+}
 void widebg_push_lua(lua_State *L) {
+    lua_pushcfunction(L, l_widen_on); lua_setfield(L, -2, "widen_on");
     lua_pushcfunction(L, l_widen);   lua_setfield(L, -2, "widen");
     lua_pushcfunction(L, l_widened); lua_setfield(L, -2, "widened");
 }

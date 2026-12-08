@@ -3,7 +3,7 @@
 Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.md](DESIGN.md) →
 [ENGINE-MAP.md](ENGINE-MAP.md). Engine facts live in `../openrecet` (record new ones there).
 
-## Where we are (2026-12-08, S25 done: boot screens; loader 0.7.0, API 1.25)
+## Where we are (2026-12-08, S25.1 done: boot screens, wide backgrounds' own switch; loader 0.7.1, API 1.26)
 
 - S9 round 1 (SESSIONS "S9 result", API 1.21): `mod.screen.widen` (outpainted side strips), `mod.assets.hd` (N×
   pictures, logical size kept), `mod.proc`; `tools/hd` rml-hd (the user's own files → Real-ESRGAN via ncnn, GPU else
@@ -63,6 +63,12 @@ Orient: this → [SESSIONS.md](SESSIONS.md) (pick the next session) → [DESIGN.
   `rml det market-buy-display --end-at 1640 --cfg-b fps=165 interp_census=1`.
 - Both repos public on GitHub since 2026-11-27 (owner): `Francesco149/recettear-mod-loader`, `Francesco149/recettear-mods`
   (MIT; per-mod tags `<id>-<version>` back the registry URLs). Push only when asked.
+
+## S25.1 (2026-12-08): wide backgrounds in every Backgrounds mode, the seam line (loader 0.7.1, API 1.26)
+
+- SESSIONS "S25.1".  [L] `mod.screen.widen_on`, strips in every `fullbg` mode, table rules over a widened picture,
+  half-texel seam overlap.  [M] display 0.3.1 (Wide Backgrounds row).  Released: loader `v0.7.1`, `display-0.3.1`.
+- Owner check: the title at 1080p on cutestation (no line at the right seam), the new row in Display Settings.
 
 ## S25 (2026-12-08): loading screen, setup screens, title line (loader 0.7.0, API 1.25)
 

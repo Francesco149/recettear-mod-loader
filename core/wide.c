@@ -38,6 +38,7 @@ static int   g_tex_kind;     // 0 none, 1 render target, 2 small (≤ 16 px: sol
 static const void *g_tex;
 static float g_tex_w, g_tex_h;
 static int   g_need_clear;   // a pillarboxed full-screen picture: clear the margins before drawing it
+static int   g_widened;      // this frame drew a picture with side strips (the table rules then apply in any fullbg mode)
 static int   g_margins_used; // this frame drew into the margins (3D, a stretched or anchored quad): a full-screen
                              // picture now is an overlay (pause_bg_rete.tga over the scene RT) — keep what is there
 static const char *g_tex_path;
@@ -316,7 +317,10 @@ static int widen_strips(const widebg_t *wb, const uint8_t *v, uint32_t n, uint32
     }
     float tw = slot && slot[1] > 0 ? (float)slot[1] : g_tex_w;
     float pxpt = (hi - lo) / ((uhi - ulo) * tw);   // screen px per picture texel
-    float ov = (float)widebg_inset(wb) * pxpt;       // the strips' inner part covering the picture's edge columns
+    // the strips' inner part covering the picture's edge columns: the inset, + half a texel and half a pixel — the
+    // picture's outermost screen column is filtered against the texel beyond its rectangle (the texture's padding: a
+    // dark 1-px line at the right seam at 1080p)
+    float ov = (float)widebg_inset(wb) * pxpt + 0.5f * pxpt + 0.5f;
     float need = g_ox + ov;                          // screen px each strip spans (margin + overlap)
     int all = 1;
     for (int side = 0; side < 2; side++) {
@@ -377,13 +381,16 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
         int fill = g_tex_kind != 3 || (uhi - ulo) * g_tex_w < 32.0f;
         int screen = ylo <= 0.5f && yhi >= g_h - 0.5f;
         // the table's per-picture choice applies in auto and cover (cover's exceptions: a C rule keeps the picture)
-        const rule_t *r = (!fill && g_nrule && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER))
+        // … and over a widened picture in any mode (g_widened: its frames / vignettes must reach the screen's edges too)
+        const rule_t *r = (!fill && g_nrule && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER || g_widened))
                         ? match(lo * kx, ylo * ky, hi * kx, yhi * ky) : NULL;
-        const widebg_t *wb = !fill && screen && g_tex_path && g_strip_prim && (g_fullbg == BG_AUTO || g_fullbg == BG_COVER)
-                           ? widebg_find(g_tex_path) : NULL;
-        if (fill || g_fullbg == BG_STRETCH) act = A_STRETCH;
+        // a picture with side strips is widened in every fullbg mode (1.26: its own switch, mod.screen.widen_on); the
+        // mode says what happens to the pictures that have none
+        const widebg_t *wb = !fill && screen && g_tex_path && g_strip_prim && widebg_on() ? widebg_find(g_tex_path) : NULL;
+        if (fill) act = A_STRETCH;
         else if (wb) {   // outpainted side strips: the picture centred, the strips beside it
             if (!widen_strips(wb, v, n, stride, lo, hi)) g_need_clear = 1;
+            g_widened = 1;
             for (uint32_t i = 0; i < n; i++) *(float *)(v + i * stride) += g_ox;
             g_margins_used = 1;
             g_census[1]++;
@@ -396,6 +403,7 @@ static char remap_group(uint8_t *v, uint32_t n, uint32_t stride) {
             }
             return A_WIDEN;
         }
+        else if (g_fullbg == BG_STRETCH) act = A_STRETCH;
         else if (r && (r->side == A_STRETCH || r->side == A_COVER || r->side == A_EXTEND)) act = r->side;
         else if (g_fullbg == BG_COVER && screen && !(r && r->side == A_CENTRE)) act = A_COVER;
         else if (screen && !g_margins_used) g_need_clear = 1;
@@ -584,7 +592,7 @@ void wide_frame(void) {
     g_cur ^= 1;
     g_ninv[g_cur] = 0;
     g_nprop[g_cur] = 0;
-    g_margins_used = 0;
+    g_margins_used = 0; g_widened = 0;
     g_covered = 0;
     g_covered_path = NULL;
     memset(g_ghit[g_cur], 0, sizeof g_ghit[g_cur]);
