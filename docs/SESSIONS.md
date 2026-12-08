@@ -44,6 +44,21 @@ path; S3–S5 are the graphics stack bottom-up (backend → geometry → UI to c
 upscale + picture extension) is built last** (owner 2026-11-26: after S12's release; the zoom + crop mode stands in); S10
 is research-heavy and last among the graphics items because nothing else depends on it.
 
+## S25.1 (2026-12-08) — owner: wide backgrounds hidden by a saved "Pillarbox", the option's wording, a line at the right seam of the title at 1080p
+
+- A Windows install that had `display.fullbg = pillar` saved from before the strips showed no wide backgrounds; and
+  with strips "Zoom+Crop" / "Stretch" no longer described what was drawn.  → the strips are their own option
+  (owner's second suggestion): [L] `mod.screen.widen_on` (API 1.26, loader 0.7.1) and a picture with strips is widened
+  in every `fullbg` mode; `fullbg` now only says what happens to pictures WITHOUT strips.  [M] display 0.3.1: a **Wide
+  Backgrounds** ON / OFF row under Backgrounds (live only when a mod registered strips; saved as `display.widebg`),
+  Backgrounds' help reads "Pictures without a wide version" while they are on.
+- Found on the way: over a widened picture in pillar mode the title's vignette frame stayed 4:3 (a white band at both
+  seams): the HUD table's rules now apply in any mode on a frame that widened a picture (`g_widened`).
+- The seam line: at 1080p the picture's last screen column (x 1679) was ~20 levels darker — bilinear against the texel
+  beyond the picture's rectangle (the texture's padding); at the Deck's 1.67× it is fainter.  The strips now overlap
+  the picture by half a texel + half a pixel on both sides (`widen_strips`).  wine 1080p: the column is level in
+  pillar / stretch / auto.
+
 ## S25 result (2026-12-08) — the start: loading screen, setup screens, title line (loader 0.7.0, API 1.25)
 
 Owner (2026-12-08, after S24 on the Deck: movesets feel good, backgrounds right, the Exit Game crash gone): no message

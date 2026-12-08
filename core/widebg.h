@@ -1,6 +1,6 @@
 // core/widebg.h — wide pictures from side strips (S9): a mod registers, for a 4:3 full-screen picture (a game path),
 // two strip pictures that continue it to the left and right (outpainted art).  In widescreen, when that picture is
-// drawn covering the whole 4:3 view (fullbg auto / cover), wide.c keeps it centred and the D3D8 wrapper draws the
+// drawn covering the whole 4:3 view (any fullbg mode, while widebg_on()), wide.c keeps it centred and the D3D8 wrapper draws the
 // strips beside it: same vertices (fade colour, winding) with x / u / v re-targeted, the strip texture bound, clamped
 // addressing.  Margins wider than the strips stay black (pillarbox).
 //
@@ -28,6 +28,7 @@ typedef struct widebg widebg_t;
 int  widebg_set(const char *path, const char *left, const char *right, const int rect[4], int inset, const char **err);
 const widebg_t *widebg_find(const char *path);   // NULL = none (path = assets_path's normalised form)
 int  widebg_count(void);
+int  widebg_on(void);                            // mod.screen.widen_on: the strips are drawn (default 1)
 // draw-time (the engine's render thread; dev8 = the device retail uses, for D3DX): the strip texture (created on first
 // use) and its geometry: *w = strip width in picture-rect texels, *u1 / *v1 = the image's extent in the texture
 // (non-power-of-two images sit in a bigger texture).  NULL = not loadable (logged once).
