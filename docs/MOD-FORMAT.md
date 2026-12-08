@@ -63,6 +63,7 @@ api          = "1.5"       # 1.1 = S2 (callsite, input, sym, lockstep, on_tick/o
                            # 1.24 = sprites extra animations, adventurers anims / on_skill / m.records, img:blit 'blend',
                            #        ui.native list_menu / hand / text op 'add', town wide / layout, widened() left /
                            #        right / rect, reloads wait for retail's load thread (S24)
+                           # 1.25 = the loader's own boot screens (loading, mod setup: no API change for mods)
 min_version  = "0.1.0"
 
 [presets]                  # optional, in menu order: id = "Label" (1.12)
@@ -105,10 +106,11 @@ waits), per Lua mod with a `setup.lua` whose `mod_data\<mod>\setup.state` doesn'
 1. **Source check** (`needs_steam_app`): the loader's own finder (`mod.steam.app`, no mod code runs) tries each app —
    its appmanifest in any library, else `needs_dir` under `steamapps\common` — with the marker.  None found and the
    `needs_config` key unset → the mod stays off with **one log line, no dialog** (checked again every start).
-2. **Consent**: a top-most dialog owned by the game window names the mod, its author, its folder and `summary`, with a
-   **security warning** (mods are programs with the game's access to the computer).  *No* (the default button) = the
-   game starts **without that mod** and asks again next time.  Nothing of the mod has run at that point.
-3. On *Yes* `setup.lua` runs in the mod's env behind a progress window: `mod.setup.progress(frac[, text])`.  The game
+2. **Consent**: a full screen in the game's own window (`core/bootui.c`; mouse / touch, keyboard, any XInput pad)
+   names the mod, its author, its folder and `summary`, with a **security warning** (mods are programs with the game's
+   access to the computer).  *Not now* (where the cursor starts; B / Esc too) = the game starts **without that mod**
+   and asks again next time.  Nothing of the mod has run at that point.
+3. On *Run the setup* `setup.lua` runs in the mod's env behind a progress screen: `mod.setup.progress(frac[, text])`.  The game
    is not up: use `mod.fs`, `mod.steam`, `mod.image`, `mod.config`, `mod.log` (no `mod.store`; engine calls / hooks
    don't belong here).  Write results to **`mod.data_dir`** (`<game>\mod_data\<mod>\`, outside the mod's folder so
    updates keep it).
@@ -121,7 +123,7 @@ with `if not mod.setup.done then return end` when it depends on the data.  Older
 `init.lua` at once): declare `[loader] api = "1.20"`.
 
 **Automation / tests only:** `rml_loader.cfg` `setup_trust = <mod>,<mod>` (or `*`) runs those setups without the
-dialog (and without the error box) — never ship a cfg with it.  `RML_STEAM` (env, `:`/`;`-separated folders; unix
+consent screen (and without the failure screen) — never ship a cfg with it.  `RML_STEAM` (env, `:`/`;`-separated folders; unix
 paths become wine `Z:` paths) adds Steam roots / libraries to the finder.
 
 ```

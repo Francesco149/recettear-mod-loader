@@ -20,7 +20,7 @@
 extern const char rml_font_comicrelief[], rml_font_comicrelief_end[], rml_font_comicrelief_bold[], rml_font_comicrelief_bold_end[];
 static int g_relief = 0;   // 0 = not tried, 1 = registered, -1 = failed
 
-static int relief_ready(void) {
+int label_relief_ready(void) {
     if (g_relief) return g_relief > 0;
     DWORD n1 = 0, n2 = 0;
     HANDLE a = AddFontMemResourceEx((void *)rml_font_comicrelief, (DWORD)(rml_font_comicrelief_end - rml_font_comicrelief), NULL, &n1);
@@ -43,7 +43,7 @@ static HFONT label_font(HDC dc, const label_style *st, int height) {
         HGDIOBJ o = SelectObject(dc, font);
         GetTextFaceA(dc, sizeof got, got);
         SelectObject(dc, o);
-        if (_stricmp(got, face) != 0 && relief_ready()) {
+        if (_stricmp(got, face) != 0 && label_relief_ready()) {
             HFONT alt = MKFONT("Comic Relief");
             if (alt) { DeleteObject(font); font = alt; }
         }

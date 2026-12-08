@@ -1,4 +1,4 @@
-// core/setup.c — first-time setup for mods: the source-game check, the consent dialog, the progress window.
+// core/setup.c — first-time setup for mods: the source-game check, consent, progress (the screens: core/bootui.c).
 // See setup.h for the model.  Ported from sotes-mod-loader core/setup.c (api 1.11 + 0.1.2's needs_steam_app); the boot
 // gate is gone (bring-up already runs on the game's main thread, before its first device), and needs_steam_app /
 // needs_dir / needs_marker take lists (several Steam apps of one game: the first one found wins).
@@ -6,6 +6,7 @@
 #include "setup.h"
 #include "config.h"
 #include "lua_host.h"
+#include "bootui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -158,158 +159,13 @@ static void src_set(const char *name, int appid, const char *dir) {
     _snprintf(g_src[i].dir, MAX_PATH, "%s", dir ? dir : ""); g_src[i].dir[MAX_PATH - 1] = 0;
 }
 
-// ── UI: the consent dialog, the progress window ──────────────────────────────────────────────────────────
-// The game's window (created before its Direct3DCreate8): owner of our dialogs, so they sit above it and it takes no
-// input meanwhile.  A visible top-level window of this thread; none → no owner (top-most still).
-static BOOL CALLBACK find_game_wnd(HWND h, LPARAM lp) {
-    if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
-    *(HWND *)lp = h;
-    return FALSE;
-}
-static HWND game_wnd(void) {
-    HWND h = NULL;
-    EnumThreadWindows(GetCurrentThreadId(), find_game_wnd, (LPARAM)&h);
-    return h;
-}
-static WCHAR *widen(const char *s) {                       // UTF-8 → UTF-16 (caller frees)
-    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
-    WCHAR *w = (WCHAR *)malloc(sizeof(WCHAR) * (size_t)(n > 0 ? n : 1));
-    if (!w) return NULL;
-    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n); else w[0] = 0;
-    return w;
-}
-// A controller answers our dialogs too (Steam Deck Game Mode: the pad is no keyboard there): a helper thread polls
-// XInput while the box is up; A = Yes / OK, B = No (a button already down when the box opens counts after release).
-typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } pad_t;
-typedef struct { DWORD packet; pad_t pad; } padstate_t;
-typedef DWORD (WINAPI *PFN_XGet)(DWORD, padstate_t *);
-static struct { volatile LONG stop; DWORD tid; const WCHAR *title; UINT kind; } g_pad;
-static BOOL CALLBACK find_box(HWND h, LPARAM lp) {
-    WCHAR t[200];
-    if (GetWindowTextW(h, t, 200) && !wcscmp(t, g_pad.title)) { *(HWND *)lp = h; return FALSE; }
-    return TRUE;
-}
-static DWORD WINAPI pad_thread(LPVOID unused) {
-    (void)unused;
-    static const char *dlls[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
-    PFN_XGet get = NULL;
-    for (unsigned d = 0; d < sizeof dlls / sizeof *dlls && !get; d++) {
-        HMODULE x = LoadLibraryA(dlls[d]);
-        if (x) get = (PFN_XGet)(void *)GetProcAddress(x, "XInputGetState");
-    }
-    if (!get) return 0;
-    WORD prev[4] = { 0xffff, 0xffff, 0xffff, 0xffff };   // all "down" at first: a held button needs a release
-    DWORD scan = 0;
-    while (!g_pad.stop) {
-        Sleep(30);
-        for (DWORD i = 0; i < 4; i++) {
-            if (prev[i] == 0x7777 && GetTickCount() - scan < 2000) continue;   // an empty slot: rescan every 2 s
-            padstate_t st;
-            if (get(i, &st) != 0) { prev[i] = 0x7777; scan = GetTickCount(); continue; }
-            WORD b = st.pad.buttons, down = prev[i] == 0x7777 ? 0 : (WORD)(b & ~prev[i]);
-            prev[i] = b;
-            int id = down & 0x1000 ? (g_pad.kind == MB_OK ? IDOK : IDYES)        // A
-                   : down & 0x2000 ? (g_pad.kind == MB_OK ? IDOK : IDNO) : 0;    // B
-            if (!id) continue;
-            HWND box = NULL;
-            EnumThreadWindows(g_pad.tid, find_box, (LPARAM)&box);
-            if (box) {
-                ml_log("[setup] pad %lu: %s", (unsigned long)i, id == IDNO ? "B = No" : "A = Yes / OK");
-                PostMessageW(box, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), (LPARAM)GetDlgItem(box, id));
-            }
-        }
-    }
-    return 0;
-}
-static int msgbox(const char *title, const char *text, UINT flags) {
-    WCHAR *wt = widen(title), *wx = widen(text);
-    g_pad.stop = 0; g_pad.tid = GetCurrentThreadId(); g_pad.title = wt ? wt : L""; g_pad.kind = flags & 0xf;
-    HANDLE th = CreateThread(NULL, 0, pad_thread, NULL, 0, NULL);
-    int r = MessageBoxW(game_wnd(), wx ? wx : L"", wt ? wt : L"", flags | MB_TOPMOST | MB_SETFOREGROUND);
-    g_pad.stop = 1;
-    if (th) { WaitForSingleObject(th, 1000); CloseHandle(th); }
-    free(wt); free(wx);
-    return r;
-}
-
-static struct {
-    HWND  hwnd;
-    char  title[160], text[256];
-    double frac;
-    DWORD last_pump;
-} g_pw;
-static LRESULT CALLBACK pw_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_PAINT) {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(h, &ps);
-        RECT rc; GetClientRect(h, &rc);
-        FillRect(dc, &rc, (HBRUSH)GetStockObject(WHITE_BRUSH));
-        HGDIOBJ of = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-        SetBkMode(dc, TRANSPARENT);
-        WCHAR *wt = widen(g_pw.title), *wx = widen(g_pw.text);
-        RECT r1 = { 16, 14, rc.right - 16, 34 }, r2 = { 16, 78, rc.right - 16, 98 };
-        if (wt) DrawTextW(dc, wt, -1, &r1, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (wx) DrawTextW(dc, wx, -1, &r2, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
-        free(wt); free(wx);
-        RECT bar = { 16, 44, rc.right - 16, 66 };
-        FrameRect(dc, &bar, (HBRUSH)GetStockObject(GRAY_BRUSH));
-        double f = g_pw.frac < 0 ? 0 : g_pw.frac > 1 ? 1 : g_pw.frac;
-        RECT fill = { bar.left + 2, bar.top + 2, bar.left + 2 + (int)((bar.right - bar.left - 4) * f), bar.bottom - 2 };
-        HBRUSH b = CreateSolidBrush(RGB(0x3a, 0x8e, 0xd6));
-        FillRect(dc, &fill, b);
-        DeleteObject(b);
-        SelectObject(dc, of);
-        EndPaint(h, &ps);
-        return 0;
-    }
-    if (m == WM_CLOSE) return 0;                           // no cancel: the step is short, a half-run is just redone
-    return DefWindowProcW(h, m, w, l);
-}
-// Only our window's messages: this is the game's main thread, and its own window must not run (or see a WM_QUIT
-// taken from it) in the middle of bring-up.
-static void pw_pump(void) {
-    MSG msg;
-    while (g_pw.hwnd && PeekMessageW(&msg, g_pw.hwnd, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
-    g_pw.last_pump = GetTickCount();
-}
-static void pw_open(const char *title) {
-    static int reg;
-    if (!reg) {
-        WNDCLASSW wc; memset(&wc, 0, sizeof wc);
-        wc.lpfnWndProc = pw_proc; wc.hInstance = GetModuleHandleW(NULL); wc.lpszClassName = L"RmlModSetupProgress";
-        wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_WAIT);
-        RegisterClassW(&wc);
-        reg = 1;
-    }
-    _snprintf(g_pw.title, sizeof g_pw.title, "%s", title); g_pw.title[sizeof g_pw.title - 1] = 0;
-    g_pw.text[0] = 0; g_pw.frac = 0;
-    int w = 480, h = 150;
-    int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-    g_pw.hwnd = CreateWindowExW(WS_EX_TOPMOST, L"RmlModSetupProgress", L"Recettear Mod Loader \x2014 mod setup",
-                                WS_POPUP | WS_CAPTION | WS_VISIBLE, x, y, w, h, game_wnd(), NULL, GetModuleHandleW(NULL), NULL);
-    if (g_pw.hwnd) { SetForegroundWindow(g_pw.hwnd); UpdateWindow(g_pw.hwnd); }
-    pw_pump();
-}
-static void pw_set(double frac, const char *text) {
-    if (frac >= 0) g_pw.frac = frac;
-    if (text) { _snprintf(g_pw.text, sizeof g_pw.text, "%s", text); g_pw.text[sizeof g_pw.text - 1] = 0; }
-    if (!g_pw.hwnd) return;
-    if (GetTickCount() - g_pw.last_pump < 30 && frac < 1) return;      // repaint at most ~30 times a second
-    InvalidateRect(g_pw.hwnd, NULL, FALSE);
-    UpdateWindow(g_pw.hwnd);
-    pw_pump();
-}
-static void pw_close(void) {
-    if (g_pw.hwnd) { pw_pump(); DestroyWindow(g_pw.hwnd); g_pw.hwnd = NULL; }
-}
-
 // ── mod.setup (Lua) ──────────────────────────────────────────────────────────────────────────────────────
 static int g_running;   // a setup.lua is executing
 int setup_running(void) { return g_running; }
 static int l_progress(lua_State *L) {
     double f = lua_isnumber(L, 1) ? lua_tonumber(L, 1) : -1;
     const char *t = lua_isstring(L, 2) ? lua_tostring(L, 2) : NULL;
-    pw_set(f, t);
+    bootui_progress(f, t);
     return 0;
 }
 void setup_push_lua(lua_State *L, const char *name, const char *dir) {
@@ -418,48 +274,34 @@ int setup_mod(const char *name, const char *dir) {
 
     int silent = trusted(name);
     if (!silent) {
-        char text[2400];
-        _snprintf(text, sizeof text,
-            "The mod \"%s\" needs to run a one-time setup step before it can be used.\n\n"
-            "Mod: %s %s%s%s\n"
-            "Folder: %s\n\n"
-            "What the mod says its setup does:\n%s\n\n"
-            "SECURITY WARNING\n"
-            "Mods are programs. This setup, and the mod itself, run with the same access to your files and your "
-            "computer as the game. The mod loader cannot check what a mod really does. Continue only if you trust "
-            "this mod and the place you got it from.\n\n"
-            "Run the setup now?\n\n"
-            "Yes: run the setup, then start the game with this mod.\n"
-            "No: start the game without this mod (you will be asked again next time).\n\n"
-            "On a controller: A = Yes, B = No.",
-            title, name, mver, authors[0] ? "  by " : "", authors, dir, summary);
-        text[sizeof text - 1] = 0;
+        BootAsk q = { title, name, mver, authors, dir, summary };
         ml_log("[setup] %s: asking for consent (setup version %s)", name, ver);
-        int r = msgbox("Recettear Mod Loader \xe2\x80\x94 first-time mod setup", text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
-        if (r != IDYES) { ml_log("[setup] %s: declined — the mod is skipped this session", name); return 0; }
+        if (!bootui_ask(&q)) { ml_log("[setup] %s: declined — the mod is skipped this session", name); return 0; }
         ml_log("[setup] %s: consent given", name);
     } else {
         ml_log("[setup] %s: pre-approved by rml_loader.cfg setup_trust (no dialog)", name);
     }
 
     char pt[200], err[700] = "";
-    _snprintf(pt, sizeof pt, "Setting up \"%s\" (one time only)\xe2\x80\xa6", title);
-    pw_open(pt);
+    _snprintf(pt, sizeof pt, "Setting up \xe2\x80\x9c%s\xe2\x80\x9d", title);
+    pt[sizeof pt - 1] = 0;
+    bootui_progress_open(pt);
     g_running = 1;
     DWORD t0 = GetTickCount();
     int ok = lh_run_setup(name, dir, sp, err, sizeof err);
     g_running = 0;
-    pw_close();
+    bootui_progress_close();
     if (!ok) {
         ml_log("[setup] %s: FAILED after %lu ms: %s", name, (unsigned long)(GetTickCount() - t0), err);
         if (!silent) {
-            char text[1400];
+            char head[300], text[1400];
+            _snprintf(head, sizeof head, "The setup of \xe2\x80\x9c%s\xe2\x80\x9d did not finish", title);
+            head[sizeof head - 1] = 0;
             _snprintf(text, sizeof text,
-                "The setup of \"%s\" did not finish:\n\n%s\n\n"
-                "The game will start without this mod. The setup is offered again next time.\n"
-                "(Details: rml.log beside the game.)", title, err);
+                "%s\n\nThe game starts without this mod. The setup is offered again next time.\n"
+                "(Details: rml.log beside the game.)", err);
             text[sizeof text - 1] = 0;
-            msgbox("Recettear Mod Loader \xe2\x80\x94 mod setup failed", text, MB_OK | MB_ICONERROR);
+            bootui_note(head, text);
         }
         return 0;
     }

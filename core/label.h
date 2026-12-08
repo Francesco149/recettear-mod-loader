@@ -15,4 +15,6 @@ typedef struct {
 // Build the label on the game's device (engine thread).  out = {texture, w, h, 0} — the shape of a retail texture
 // slot, so the 2D quad call takes it.  Returns 0 on failure.
 int label_make(void *dev8, const label_style *st, const char *text, int out[4]);
+// Register the embedded Comic Relief faces (process-private) on first need; 1 = usable.
+int label_relief_ready(void);
 #endif

@@ -17,6 +17,7 @@
 #include "d3d9_shim.h"
 #include "wide.h"
 #include "assets.h"
+#include "bootui.h"
 
 typedef struct WrapD3D { const IDirect3D8Vtbl       *lpVtbl; IDirect3D8       *real; } WrapD3D;
 typedef struct WrapDev { const IDirect3DDevice8Vtbl *lpVtbl; IDirect3DDevice8 *real; WrapD3D *d3d; } WrapDev;
@@ -43,6 +44,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_DrawIndexedPrimitiveUP(IDir
                                                                            CONST void *, D3DFORMAT, CONST void *, UINT);
 static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_CreateTexture(IDirect3DDevice8 *, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                                                   IDirect3DTexture8 **);
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_BeginScene(IDirect3DDevice8 *);
 
 #include "d3d8_fwd.h"   // generated: fwd_* thunks + g_IDirect3D8_vt / g_IDirect3DDevice8_vt
 
@@ -98,6 +100,7 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3D8_CreateDevice(IDirect3D8 *This, UI
     g_presents = 0;
     wide_set_target((uint32_t)g_gfx.game_w, (uint32_t)g_gfx.game_h);
     *out = (IDirect3DDevice8 *)d;
+    bootui_device(real);     // the loading screen moves from GDI to the device (until the game's first BeginScene)
     exec_device_created();   // mods init now: main thread, window + device exist, before any scene init
     return hr;
 }
@@ -270,8 +273,14 @@ static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_CreateTexture(IDirect3DDevi
         w = (UINT)g_gfx.game_w;
     }
     HRESULT hr = IDirect3DDevice8_CreateTexture(((WrapDev *)This)->real, w, h, lv, usage, fmt, pool, out);
+    if (bootui_active()) bootui_pulse();   // the game is loading its first pictures: keep the loading screen alive
     if (SUCCEEDED(hr) && out) assets_forget(*out);   // a new texture at a freed one's address is not that file
     return hr;
+}
+
+static HRESULT STDMETHODCALLTYPE my_IDirect3DDevice8_BeginScene(IDirect3DDevice8 *This) {
+    bootui_first_scene();                  // once: the loading screen ends where the game starts to draw
+    return IDirect3DDevice8_BeginScene(((WrapDev *)This)->real);
 }
 
 int d3dw_request_shot(const char *path, int which) {

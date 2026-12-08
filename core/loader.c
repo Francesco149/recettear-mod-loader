@@ -37,6 +37,7 @@
 #include "d3d9_shim.h"
 #include "bgmloop.h"
 #include "setup.h"
+#include "bootui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -228,29 +229,42 @@ static int safe_boot_held(void) {
 }
 
 // ── bring-up (first Direct3DCreate8, main thread) ────────────────────────────
-static int g_up;
+static int g_up, g_known;
 
-static void bring_up(void) {
+// Part 1: what must be known before anything is shown or loaded.  Returns 1 = the loader runs (not disabled, not safe boot).
+static int bring_up_early(void) {
     g_up = 1;
-    DWORD t0 = GetTickCount();
     cfg_once();
     mem_init();
-    int known = edition_detect();
+    g_known = edition_detect();
     ml_log("[loader] bring-up on thread %lu — edition %s (%s)", (unsigned long)GetCurrentThreadId(), edition_tag(),
            edition_packaging());
-    if (!config_get_bool("enabled", 1)) { ml_log("[loader] enabled=0 — pure passthrough"); return; }
+    if (!config_get_bool("enabled", 1)) { ml_log("[loader] enabled=0 — pure passthrough"); return 0; }
+    bootui_open(1);                       // the loading screen, in the game's window (white until now)
     if (config_get_bool("safeboot", 1) && safe_boot_held()) {
         g_safe = 1;
+        bootui_close();
         ml_log("[loader] safe boot — pure passthrough, no mods this run");
-        return;
+        return 0;
     }
+    return 1;
+}
+// Part 2 (the window already has its final size: gfx_bringup ran): Lua, mods (+ their first-time setup screens), hooks.
+static void bring_up(void) {
+    DWORD t0 = GetTickCount();
+    int known = g_known;
+    bootui_status("Starting the mod loader\xe2\x80\xa6");
     if (lh_init() != 0) ml_log("[loader] Lua host down — Lua mods skipped, native still load");
     else exec_defer_fn(lh_core_services);   // mod.store from the first safepoint, mods or not
     int nn = 0, nl = 0;
+    bootui_status("Checking mods\xe2\x80\xa6");
     scan_mods(&nn, &nl);
+    bootui_status("Starting the game\xe2\x80\xa6");
     if (known) sym_verify();              // code hashes BEFORE any hook patches code (invariant 11)
     if (known) ls_bringup();              // lockstep=1: deterministic run (clock / threads / time / movie)
+    bootui_mark("symbols verified");
     if (known) bgmloop_bringup();         // wine / Proton: BGM loops without a track-length gap (core/bgmloop.c)
+    bootui_mark("music fix ready");       // (opens a DirectSound device: seconds when the audio server is slow to answer)
     if (known && exec_bringup()) {
         input_bringup();
         ml_log("[loader] executor armed — %d native + %d Lua mod(s) init on the first frame", nn, nl);
@@ -294,7 +308,7 @@ __declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
     PFN_Create8 create = (PFN_Create8)(void *)GetProcAddress(g_real, "Direct3DCreate8");
     if (!create) { ml_log("[d3d] real Direct3DCreate8 missing"); return NULL; }
     int first = !g_up;
-    if (first) bring_up();
+    if (first) bring_up_early();
     if (!config_get_bool("enabled", 1) || g_safe) return create(sdk);
     IDirect3D8 *real = NULL;
     const char *be = config_get_str("backend", "d3d9");
@@ -305,7 +319,14 @@ __declspec(dllexport) IDirect3D8 *WINAPI Direct3DCreate8(UINT sdk) {
     int is9 = real != NULL;
     if (!real) real = create(sdk);
     ml_log("[d3d] Direct3DCreate8(%u) -> %p (backend d3d%d)", sdk, (void *)real, is9 ? 9 : 8);
-    if (first) { gfx_bringup(is9); if (edition_known()) wide_install(); }
+    if (first) {
+        // the window takes its final size first, so the loader's screens (loading, mod setup) are drawn at it
+        gfx_window_bringup(is9);
+        bootui_resized();
+        bring_up();
+        gfx_bringup_late();
+        if (edition_known()) wide_install();
+    }
     return d3dw_wrap_factory(real);
 }
 
@@ -318,6 +339,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved) {
         if (bs) bs[1] = 0; else g_gamedir[0] = 0;
         _snprintf(g_logpath, MAX_PATH, "%srml.log", g_gamedir);
         crashlog_init(g_logpath);
+        bootui_attach();
         char host[MAX_PATH] = "";
         GetModuleFileNameA(NULL, host, MAX_PATH);
         ml_log("[loader] %s %s — attach host=%s packaging=%s pid=%lu", RML_ML_NAME, RML_ML_VERSION, host,

@@ -3,6 +3,7 @@
 // unchanged; the bootstrap (window subclass + flip hook) is replaced by a tick hook armed at bring-up.
 
 #include "executor.h"
+#include "bootui.h"
 #include "interp.h"
 #include "mem.h"
 #include "lua_host.h"
@@ -87,7 +88,11 @@ static void run_deferred(void) {
         int rc = g_ndef[i].init(rml_api());
         ml_log("[exec] native mod init: %s -> %d", g_ndef[i].name, rc);
     }
-    for (int i = 0; i < g_ndefer; i++) lh_run_mod(g_defer[i].name, g_defer[i].dir, g_defer[i].path);
+    for (int i = 0; i < g_ndefer; i++) {
+        bootui_status("Loading mods (%d of %d): %s", i + 1, g_ndefer, g_defer[i].name);
+        lh_run_mod(g_defer[i].name, g_defer[i].dir, g_defer[i].path);
+    }
+    bootui_status("Loading the game\xe2\x80\xa6");
     for (int i = 0; i < g_ndeferfn; i++) g_deferfn[i]();
 }
 void exec_run_deferred_inline(void) { run_deferred(); }   // fallback (loader thread)

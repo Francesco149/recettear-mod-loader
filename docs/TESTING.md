@@ -293,10 +293,13 @@ ticks). Lanes of ≤ 3 runs at once on maximus (RAM).
   bring-up and `up` would time out), a list's second app found (marker for all) → `mod.setup.source`, symbols still
   verified (25 checks).  `tests/fixtures/steamlib` = a fake Steam library (app 4242002 by appmanifest; 4242001's folder
   lacks the marker).
-- `setup_trust = a,b | *` (rml_loader.cfg) is the headless consent: test-only, never shipped.  The real dialogs under
-  Xvfb: `tools/rml up R --mods setup_demo --timeout 20` (times out: bring-up waits), then `DISPLAY=:N xdotool key --window
-  $(xdotool search --name "first-time mod setup") y` (n = decline; the failure box: `--name "mod setup failed"`,
-  Return); `xwd -root` to look.
+- `setup_trust = a,b | *` (rml_loader.cfg) is the headless consent: test-only, never shipped.  The real screens under
+  Xvfb (drawn in the game window, `core/bootui.c`): `tools/rml up R --mods setup_demo --timeout 20` (times out: bring-up
+  waits), then `DISPLAY=:N xdotool key --window $(xdotool search --name Recettear | head -1) y` (n / Escape = not now;
+  Up + Return = the focused row; `xdotool mousemove X Y click 1` = a row; the failure screen: Return); a pad:
+  `tools/pad/xpad.py` (`axis HY -1` / `axis HY 0` = D-pad up, `press A 150`; "[boot] pad" lines); `tools/rml shot R
+  out.png --x` to look.  `bootscreen=0` = no loading screen (lockstep runs never have one); `[boot] +N ms` lines in
+  rml.log time the start (N since the DLL attached).
 
 - Custom content (S20): `tools/rml up R --movie dungeon0-wipe --end-at 1650 --mods spr_test,shot_frames` (frames.txt
   1600) — a packed sprite overlaid on Louie (chr 3): same frame as vanilla, sim identical; `--mods adv_test` — a variant

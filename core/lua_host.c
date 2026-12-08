@@ -181,6 +181,15 @@ extern const char rml_lua_ui[];
 static int l_anchor(lua_State *L);
 static int g_ui_ref = LUA_NOREF;
 static int l_ui_log(lua_State *L) { ml_log("%s", luaL_checkstring(L, 1)); return 0; }
+// The title screen's corner line ("Recettear Mod Loader 0.7.0" + "N mods"), or nothing: rml_loader.cfg watermark = 0.
+static int g_mods_ok;
+static int l_watermark(lua_State *L) {
+    if (!config_get_bool("watermark", 1)) return 0;
+    lua_pushstring(L, RML_ML_NAME " " RML_ML_VERSION);
+    if (g_mods_ok == 1) lua_pushstring(L, "1 mod loaded");
+    else lua_pushfstring(L, "%d mods loaded", g_mods_ok);
+    return 2;
+}
 static void push_ui(lua_State *L) {
     if (g_ui_ref == LUA_NOREF) {
         if (luaL_loadbuffer(L, rml_lua_ui, strlen(rml_lua_ui), "=ui.lua") != 0) {
@@ -192,6 +201,7 @@ static void push_ui(lua_State *L) {
         lua_pushcfunction(L, l_asset_slot); lua_setfield(L, -2, "slot");
         lua_pushcfunction(L, l_label); lua_setfield(L, -2, "label");
         lua_pushcfunction(L, l_anchor); lua_setfield(L, -2, "anchor");
+        lua_pushcfunction(L, l_watermark); lua_setfield(L, -2, "watermark");
         lua_pushcfunction(L, l_frame);
         if (lua_pcall(L, 6, 1, 0) != 0) { ml_log("[ui] ui.lua failed: %s", lua_tostring(L, -1)); lua_pop(L, 1); lua_pushnil(L); return; }
         g_ui_ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -221,7 +231,13 @@ void store_push_module(lua_State *L) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, g_store_ref);
 }
 // built at the first safepoint even with no mod installed: mod.game.save's run identity needs every load / save seen
-void lh_core_services(void) { if (g_L) { store_push_module(g_L); lua_pop(g_L, 1); } }
+void lh_core_services(void) {
+    if (!g_L) return;
+    store_push_module(g_L); lua_pop(g_L, 1);
+    // the UI kit too, mods or not: it draws the loader's line on the title screen (not in lockstep runs: a pinned run
+    // without mods stays free of our render hooks)
+    if (!ls_active() && edition_known() && config_get_bool("watermark", 1)) { push_ui(g_L); lua_pop(g_L, 1); }
+}
 static void push_store_view(lua_State *L, const char *id) {
     store_push_module(L);
     if (lua_isnil(L, -1)) return;
@@ -549,6 +565,7 @@ void lh_run_mod(const char *name, const char *dir, const char *init_lua_path) {
         lua_pop(g_L, 1);
         return;
     }
+    g_mods_ok++;
     ml_log("[lua] mod ok: %s", name);
 }
 

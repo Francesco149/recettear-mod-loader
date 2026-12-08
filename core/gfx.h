@@ -58,7 +58,9 @@ extern GfxCfg g_gfx;
 
 // Main thread, inside the first Direct3DCreate8 (window exists, device not yet created): read the cfg, pick the
 // backend's settings, resize/restyle the window, write the game-size globals.  `backend9` = the d3d9 path is up.
-void gfx_bringup(int backend9);
+void gfx_window_bringup(int backend9);
+// After the loader's bring-up (code hashes verified, lockstep known): frame interpolation + pacing.
+void gfx_bringup_late(void);
 
 // The game's (D3D8) present params, in place, at CreateDevice and Reset: game-buffer size; on d3d8 also the
 // window mode / interval / refresh (on d3d9 the shim builds the real params from g_gfx).

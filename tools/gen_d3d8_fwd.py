@@ -47,7 +47,7 @@ CUSTOM = {
     "IDirect3DDevice8": ("WrapDev", {"QueryInterface", "AddRef", "Release", "GetDirect3D", "Present", "Reset",
                                       "SetVertexShader", "SetRenderTarget", "SetTexture", "DrawPrimitive",
                                       "DrawIndexedPrimitive", "DrawPrimitiveUP", "DrawIndexedPrimitiveUP",
-                                      "CreateTexture"}),
+                                      "CreateTexture", "BeginScene"}),
 }
 
 def split_top(s):

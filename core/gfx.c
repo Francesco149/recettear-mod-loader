@@ -154,7 +154,7 @@ static int parse_vsync(const char *v) {
     return str_is(v, "on") || str_is(v, "1") ? 1 : str_is(v, "off") || str_is(v, "0") ? 0 : -1;
 }
 
-void gfx_bringup(int backend9) {
+void gfx_window_bringup(int backend9) {
     memset(&g_gfx, 0, sizeof g_gfx);
     HWND h = (HWND)(uintptr_t)*(volatile uint32_t *)DAT_HWND;
     g_gfx.backend = backend9 ? 9 : 8;
@@ -178,7 +178,9 @@ void gfx_bringup(int backend9) {
     g_gfx.menubar = config_get_bool("menubar", 0);
     g_gfx.overlay = backend9 && config_get_bool("overlay", 1);
     resolve(h, touched);
-    if (backend9) { interp_bringup(); pace_bringup(); }
+}
+void gfx_bringup_late(void) {
+    if (g_gfx.backend == 9) { interp_bringup(); pace_bringup(); }
 }
 
 // ── live apply (mod.gfx.apply) ──

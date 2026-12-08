@@ -9,7 +9,7 @@
 //
 // Recettear has no loader thread: bring-up runs on the game's MAIN thread inside its first Direct3DCreate8 (the window
 // exists, no device yet).  setup_mod() therefore runs synchronously there, during the mods scan — the game simply
-// waits; the dialogs are owned by the game's window and top-most so they never hide behind it.
+// waits; the consent / progress / failure screens are drawn in the game's own window (core/bootui.h; mouse, keyboard, pad).
 #ifndef RML_SETUP_H
 #define RML_SETUP_H
 

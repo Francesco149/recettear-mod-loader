@@ -137,6 +137,18 @@ default     = true
 label       = "Safe boot (hold L1 / Shift)"
 description = "Hold L1 on a controller (or Shift on a keyboard, Windows) while the game starts: that run starts without the loader and mods. The rescue if a mod breaks the game."
 
+[config.bootscreen]
+type        = "bool"
+default     = true
+label       = "Loading screen"
+description = "Show the mod loader's loading screen in the game window while the game starts (instead of a blank window)."
+
+[config.watermark]
+type        = "bool"
+default     = true
+label       = "Title screen line"
+description = "Show the mod loader's version and the number of mods in the corner of the title screen."
+
 [config.bgmloop]
 type        = "string"
 default     = "auto"

@@ -780,6 +780,14 @@ function N.install()
         local ok, err = pcall(render_header, 'title', st.slide)
         if not ok then log('[ui] header error: ' .. tostring(err)) end
       end
+      -- the loader's line, bottom-left of the title screen (assets.watermark: nil when rml_loader.cfg watermark = 0)
+      local w1, w2 = assets.watermark()
+      if w1 then
+        pcall(N.anchored, 'L', function()
+          N.text(8, 452, w1, 0xb07f7f7f, 0.5)
+          N.text(8, 464, w2, 0x907f7f7f, 0.5)
+        end)
+      end
     end })
   end
   -- the pause menu's entry: list build post, the nav's commit tick, the update post, the render's hand pre
