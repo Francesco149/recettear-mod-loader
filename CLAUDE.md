@@ -25,7 +25,7 @@ Native mod loader (`d3d8.dll` proxy + LuaJIT + native mods) for retail Recettear
   opensummoners' long tests still failed — assumed fine unless results look odd, owner 2026-11-26); S9 image models (upscale / outpaint) are tested on
   cutestation's RTX 5060 8 GB (owner 2026-11-26), not lame.
 - Human checks: one command to set up + exactly what to look for.
-- Subagents: the global rule (`model: "opus"`, `effort: "medium"`). Every brief carries the call budget: no tool call
-  blocks > ~4 min, no idle wait > ~4 min; long jobs detached + polled in ≤ 3 min steps.
+- A capability a mod needs lands as reusable core API here (`mod.game.*` / `mod.ui.*`: MOD-FORMAT row, ENGINE-MAP entry,
+  test); the mod keeps policy and numbers (owner, 2026-11-27).
 - Steam Deck (`ssh deck@steamdeck` / `root@`): `docs/STEAMDECK.md` (workflow, traps, Recettear results) +
   `tools/deck/deck` (shot / key / launch / refresh / tdp / power / lua). The owner may be using it: `deck shot` first.
