@@ -19,6 +19,8 @@ Native mod loader (`d3d8.dll` proxy + LuaJIT + native mods) for retail Recettear
 ## Rules
 - Invariants: `docs/DESIGN.md` (1–11). Saves stay vanilla; never ship or commit game data / derived
   assets / save blobs.
+- **No pictures or video of Fortune Summoners** in either Recettear repo, the site, releases or issues (owner 2026-12-22): the
+  crossover (`summoners`) is described in text. The site video = `showcase3.py --no-crossover`.
 - Terse prose (owner policy). Commit in logical units on master. Public on GitHub since 2026-11-27
   (`Francesco149/recettear-mod-loader`, MIT); push only when asked.
 - Hosts: wine on maximus first; cutestation (`RHOST_WIN=win-wifi`) for real-GPU / feel checks (its RAM: memslammer 2 h clean,
